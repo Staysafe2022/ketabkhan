@@ -443,7 +443,10 @@ public final class MainActivity extends Activity implements Exporter.Asker {
     /** Exporter.Asker: the «save as» screen for a file the core made. */
     @Override
     public void ask(Exporter.Saved s) {
-        if (Server.isLocked()) return;
+        if (Server.isLocked()) {
+            Exporter.askAborted();
+            return;
+        }
         saving = s;
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(s.mime())
                 .putExtra(Intent.EXTRA_TITLE, s.file.getName());

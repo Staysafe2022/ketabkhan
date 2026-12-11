@@ -143,7 +143,19 @@ public final class Exporter {
         asking = true;
         Saved s = waiting.peek();
         Asker a = asker;
-        main.post(() -> a.ask(s));
+        main.post(() -> {
+            synchronized (Exporter.class) {
+                if (asker != a || Server.isLocked()) {
+                    asking = false;
+                    return;
+                }
+            }
+            a.ask(s);
+        });
+    }
+
+    static synchronized void askAborted() {
+        asking = false;
     }
 
     /** The «save as» screen's answer: the place chosen, or null (cancelled: kept, offered again later). */

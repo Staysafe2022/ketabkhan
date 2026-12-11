@@ -60,7 +60,7 @@ jobs:
           $apk = if ("${{ matrix.edition }}" -eq "full") { "KetabKhan-Android.apk" } else { "KetabKhan-Android-lite.apk" }
           gh release download $env:MODELS_RELEASE --repo $env:GITHUB_REPOSITORY -p $apk -D apk
           if ($LASTEXITCODE -ne 0) { throw "Model package download failed" }
-          $expected = if ("${{ matrix.edition }}" -eq "full") { "1d334d54978d8b9072b5b693d68c28cf28fee78ec57bc52912c41b606a0efd78" } else { "b553447cab892e7c63096683dd74e1089e7bce9dcac2b67eca74170328693ab9" }
+          $expected = if ("${{ matrix.edition }}" -eq "full") { "f10d5ab20de451002069115e4f7fa2c16b3f01099b931eaaf3bacc027e94c2ea" } else { "43350b18da4407228d35f4e868c3d53c4ced01f25564fb76807e1e15214efcbb" }
           if ((Get-FileHash "apk/$apk" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw "Model package checksum mismatch" }
           Move-Item "apk/$apk" apk/models.zip
           Expand-Archive apk/models.zip -DestinationPath apk/x
