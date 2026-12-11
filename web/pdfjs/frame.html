@@ -1,0 +1,12 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src khana: khanapdf: http://khana.localhost https://khana-pdf.invalid/pdfjs/ blob:; worker-src khana: khanapdf: http://khana.localhost https://khana-pdf.invalid/pdfjs/ blob:; connect-src khana: khanapdf: http://khana.localhost https://khana-pdf.invalid/pdfjs/; img-src khana: khanapdf: http://khana.localhost https://khana-pdf.invalid/pdfjs/ blob: data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<!-- pdf.js's room, as GrapheneOS's PDF Viewer keeps it: a sandboxed frame with an origin of its own
+     (no access to the reader page or the app's requests), its own strict policy (sent with it by
+     the app), no permissions. It answers only the reader page's messages. -->
+<script type="module" src="frame.mjs"></script>
+</head>
+<body></body>
+</html>

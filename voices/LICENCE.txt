@@ -1,0 +1,17 @@
+seda14.wav: CC0 1.0 Universal (public domain dedication)
+
+This file is a 5-second recording of the voice of the owner of the Ketab Khan
+(کتاب‌خوان) project, recorded and cleaned by the owner.
+
+To the extent possible under law, the owner has dedicated this recording to the
+public domain worldwide under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
+Anyone may copy, change, share and use it for any purpose, including commercial
+use, without asking and without giving credit.
+
+Please note: the speech engine of the app can imitate a voice from a short
+sample like this one. By dedicating the recording to the public domain, the owner
+agrees that anyone may make speech in this voice. The owner's wish is that it is
+used kindly, but this is a wish and not a condition.
+
+Dedicated on 10 December 2026 (the owner confirmed it in the project's
+working session).

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The «ادامه‌ی خواندن» widget: the status and page, and one large play / pause button (at least 56dp, easy to hit). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:layoutDirection="rtl" android:padding="8dp"
+    android:background="@drawable/widget_bg">
+    <LinearLayout android:id="@+id/widget_text"
+        android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        android:orientation="vertical" android:gravity="center_vertical|start" android:paddingStart="8dp" android:paddingEnd="8dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="کتاب‌خوان" android:textColor="#FFFFFF" android:textSize="18sp" android:textStyle="bold" />
+        <TextView android:id="@+id/widget_status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="برای باز کردن کتاب‌خوان، ضربه بزنید" android:textColor="#F2FFFFFF" android:textSize="15sp" android:maxLines="2" />
+    </LinearLayout>
+    <ImageButton android:id="@+id/widget_button"
+        android:layout_width="64dp" android:layout_height="64dp"
+        android:src="@android:drawable/ic_media_play" android:scaleType="fitCenter" android:padding="10dp"
+        android:background="@drawable/widget_button_bg" android:contentDescription="ادامه‌ی خواندن" />
+</LinearLayout>

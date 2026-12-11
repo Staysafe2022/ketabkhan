@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Ketab Khan</string>
+	<key>CFBundleExecutable</key>
+	<string>KhanaReaderRust</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.khana.reader.rust</string>
+	<key>CFBundleName</key>
+	<string>Ketab Khan</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.81</string>
+	<key>CFBundleVersion</key>
+	<string>1.81</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSArchitecturePriority</key>
+	<array><string>arm64</string></array>
+	<key>LSEnvironment</key>
+	<dict>
+		<!-- large freed blocks go back to macOS at once: the translation model, let go after five
+		     idle minutes, otherwise stayed counted against the app (960 MB; with this 106 MB) -->
+		<key>MallocLargeCache</key>
+		<string>0</string>
+	</dict>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSQuitAlwaysKeepsWindows</key>
+	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ketab Khan records a short sample of your voice so it can read in your voice. The sample stays on this Mac.</string>
+</dict>
+</plist>

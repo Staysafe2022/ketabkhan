@@ -1,0 +1,2260 @@
+
+use crate::prosody;
+use crate::asr;
+use crate::audio::{self, median, rms};
+use crate::lexicon::LexiconG2P;
+use crate::onnx;
+use crate::planner::{self, Chunker, CHUNK_GAP, SENTENCE_GAP};
+use crate::pyre::*;
+use crate::spm::SentencePiece;
+use ort::{Session, Tensor};
+use rand::{RngExt, SeedableRng};
+use std::collections::{HashMap, VecDeque};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
+
+pub const RATE: usize = 24000;
+/// Minimum share of loud-enough 40 ms windows in a take that is accepted at once.
+/// 0.50 rejected most takes of quieter voices (voice 10: 174 of ~240 scored takes), forcing 2-3 takes per chunk.
+const MIN_SOLID_FRAC: f64 = 0.42;
+const PACE_LOW: f64 = 0.72;
+const PACE_HIGH: f64 = 1.6;
+const PACE_TRIES: usize = if cfg!(shell) { 3 } else { 4 };
+static MAX_TRIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(PACE_TRIES);
+static READ_RTF: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x4000_0000); // 2.0f32
+
+/// Records recent synthesis speed (speech_seconds / wall_seconds) so retries adapt to prevent stalls.
+pub fn set_read_rtf(rtf: f64) {
+    if rtf.is_finite() && rtf > 0.05 {
+        let clamped = (rtf as f32).clamp(0.1, 20.0);
+        READ_RTF.store(clamped.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+fn read_rtf() -> f64 {
+    f32::from_bits(READ_RTF.load(std::sync::atomic::Ordering::Relaxed)) as f64
+}
+
+pub static PROFILE: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
+/// Why a take was not used: 0 clearly truncated, 1 noisy, 2 frozen or stuttered, 3 no end marker (retried),
+/// 4 rejected while generating (exploded frame), 5 scored but not accepted (the best of the takes is kept),
+/// 6 rejected mid-generation by the frozen-latent check.
+/// 12-15 split «incomplete»: no end marker, short against the global estimate, short against the voice's
+/// learned pace, too long. 16 sums solid/expected (in %) over scored takes and 17 counts them.
+/// 18 sums the speech density (in %) over the same takes as 17.
+/// 19 a take that passed the sound checks but Vosk heard a repeated or skipped word (tablet).
+pub static REASONS: [std::sync::atomic::AtomicU64; 20] = [const { std::sync::atomic::AtomicU64::new(0) }; 20];
+fn reason(i: usize) {
+    REASONS[i].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+fn lap(slot: usize, t: std::time::Instant) {
+    PROFILE[slot].fetch_add(t.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+}
+
+static HEAT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn set_heat(level: u8) {
+    let prev = HEAT.swap(level.min(3), std::sync::atomic::Ordering::Relaxed);
+    if level < prev {
+        SLOTS.turn.notify_all();
+    }
+}
+
+pub fn heat() -> u8 {
+    HEAT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn cool_down() {
+    match heat() {
+        0 | 1 => {}
+        2 => std::thread::sleep(std::time::Duration::from_millis(250)),
+        _ => {
+            for _ in 0..150 {
+                if heat() < 3 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+        }
+    }
+}
+
+static LOW_BATTERY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_power(percent: u8, charging: bool) {
+    let low = LOW_BATTERY.load(std::sync::atomic::Ordering::Relaxed);
+    let now = !charging && (percent <= 20 || low && percent <= 25);
+    LOW_BATTERY.store(now, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn low_battery() -> bool {
+    LOW_BATTERY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn wait_for_power(cancelled: &dyn Fn() -> bool) {
+    while low_battery() && !cancelled() {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+}
+
+pub fn set_max_tries(n: usize) {
+    MAX_TRIES.store(n.clamp(1, PACE_TRIES), std::sync::atomic::Ordering::Relaxed);
+}
+pub const PARAGRAPH_GAP: f64 = 0.95;
+pub(crate) const MISSING_SPEECH: &str = "ساختن صدای بخشی از متن کامل نشد. دوباره تلاش کنید یا مدل صدا را عوض کنید.";
+
+static COMMA_PAUSE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F26_6666);
+
+pub fn set_comma_pause(kind: &str) {
+    let f: f32 = match kind {
+        "tight" => 0.12,
+        "short" => 0.3,
+        "long" => 1.0,
+        "wide" => 1.2,
+        _ => 0.65,
+    };
+    COMMA_PAUSE.store(f.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn comma_pause() -> f64 {
+    f32::from_bits(COMMA_PAUSE.load(std::sync::atomic::Ordering::Relaxed)) as f64
+}
+
+pub static LISTEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+pub static LISTEN_LIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The tablet's one-listen-per-take word check (repeats and skips); see generate_checked.
+pub static SHELL_LISTEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+
+struct Slots {
+    state: Mutex<(usize, Vec<u64>)>,
+    turn: std::sync::Condvar,
+}
+static SLOTS: Slots = Slots { state: Mutex::new((0, Vec::new())), turn: std::sync::Condvar::new() };
+static TICKETS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 62);
+pub fn mobile_low_ram() -> bool {
+    static LOW_RAM: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LOW_RAM.get_or_init(|| {
+        if !cfg!(shell) {
+            return false;
+        }
+        std::fs::read_to_string("/proc/meminfo")
+            .ok()
+            .and_then(|s| s.lines().find(|l| l.starts_with("MemTotal:")).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<u64>().ok()))
+            .is_some_and(|kb| kb < 5_200_000)
+    })
+}
+
+pub fn export_slots() -> usize {
+    if !cfg!(shell) { return 3; }
+    if mobile_low_ram() { return 2; }
+    static LARGE_MEMORY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static FAST_CORES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let large = *LARGE_MEMORY.get_or_init(|| {
+        std::fs::read_to_string("/proc/meminfo")
+            .ok()
+            .and_then(|s| s.lines().find(|l| l.starts_with("MemTotal:"))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|v| v.parse::<u64>().ok()))
+            .is_some_and(|kb| kb >= 7_000_000)
+    });
+    let cores = *FAST_CORES.get_or_init(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
+    let h = heat();
+    if large && cores >= 8 && h == 0 {
+        4
+    } else if large && h <= 1 {
+        3
+    } else {
+        2
+    }
+}
+
+fn slot_count() -> usize {
+    static CORES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let cores = *CORES.get_or_init(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
+    if cfg!(shell) {
+        // Use a third slot only on cool, higher-memory devices; fall back to two
+        // when memory or heat makes extra parallelism counterproductive.
+        export_slots()
+    } else {
+        cores.saturating_sub(2).clamp(2, 12)
+    }
+}
+pub fn wake_waiters() {
+    SLOTS.turn.notify_all();
+}
+struct Slot;
+impl Slot {
+    fn take(ticket: u64, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Slot, String> {
+        let mut st = SLOTS.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.1.push(ticket);
+        loop {
+            if cancel() {
+                if let Some(i) = st.1.iter().position(|t| *t == ticket) {
+                    st.1.swap_remove(i);
+                }
+                drop(st);
+                SLOTS.turn.notify_all();
+                return Err("cancelled".to_string());
+            }
+            if st.0 < slot_count() && st.1.iter().min() == Some(&ticket) {
+                break;
+            }
+            let (guard, _) = SLOTS.turn.wait_timeout(st, std::time::Duration::from_millis(60)).unwrap_or_else(|e| e.into_inner());
+            st = guard;
+        }
+        if let Some(i) = st.1.iter().position(|t| *t == ticket) {
+            st.1.swap_remove(i);
+        }
+        st.0 += 1;
+        drop(st);
+        SLOTS.turn.notify_all();
+        Ok(Slot)
+    }
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        SLOTS.state.lock().unwrap_or_else(|e| e.into_inner()).0 -= 1;
+        SLOTS.turn.notify_all();
+    }
+}
+
+
+#[derive(Clone)]
+pub enum Arr {
+    F32(Vec<usize>, Vec<f32>),
+    Bool(Vec<usize>, Vec<bool>),
+    I64(Vec<usize>, Vec<i64>),
+}
+
+fn parse_npy(b: &[u8]) -> Result<Arr, String> {
+    if b.len() < 10 || &b[..6] != b"\x93NUMPY" {
+        return Err("not npy".into());
+    }
+    let (hlen, off) = if b[6] == 1 { (u16::from_le_bytes([b[8], b[9]]) as usize, 10) } else { (u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize, 12) };
+    let header = std::str::from_utf8(&b[off..off + hlen]).map_err(|e| e.to_string())?;
+    let descr = header.split("'descr':").nth(1).and_then(|s| s.split('\'').nth(1)).ok_or("descr")?;
+    let shape_s = header.split("'shape':").nth(1).and_then(|s| s.split('(').nth(1)).and_then(|s| s.split(')').next()).ok_or("shape")?;
+    let shape: Vec<usize> = shape_s.split(',').map(|x| x.trim()).filter(|x| !x.is_empty()).map(|x| x.parse().unwrap()).collect();
+    let data = &b[off + hlen..];
+    let n: usize = shape.iter().product();
+    Ok(match descr {
+        "<f4" => Arr::F32(shape, data[..n * 4].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect()),
+        "|b1" => Arr::Bool(shape, data[..n].iter().map(|x| *x != 0).collect()),
+        "<i8" => Arr::I64(shape, data[..n * 8].chunks_exact(8).map(|c| i64::from_le_bytes(c.try_into().unwrap())).collect()),
+        d => return Err(format!("dtype {d}")),
+    })
+}
+
+pub fn load_npz(path: &Path) -> Result<Vec<(String, Arr)>, String> {
+    let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut z = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for i in 0..z.len() {
+        let mut e = z.by_index(i).map_err(|e| e.to_string())?;
+        let name = e.name().map(|s| s.to_string()).unwrap_or_default();
+        let mut b = Vec::new();
+        e.read_to_end(&mut b).map_err(|e| e.to_string())?;
+        out.push((name.trim_end_matches(".npy").to_string(), parse_npy(&b)?));
+    }
+    Ok(out)
+}
+
+fn f32s(a: &Arr) -> &[f32] {
+    match a {
+        Arr::F32(_, v) => v,
+        _ => panic!("not f32"),
+    }
+}
+
+fn input<'v>(v: &'v ort::DynValue) -> ort::SessionInputValue<'v> {
+    v.view().try_upgrade().map(ort::SessionInputValue::from).unwrap_or_else(ort::SessionInputValue::from)
+}
+
+fn tensor_f32(shape: Vec<usize>, data: Vec<f32>) -> ort::DynValue {
+    if shape.contains(&0) {
+        return crate::ffi::onnx::empty_f32(&shape);
+    }
+    Tensor::from_array((shape, data)).unwrap().into_dyn()
+}
+
+fn copy_value(v: &ort::DynValue) -> Result<ort::DynValue, String> {
+    let ort::ValueType::Tensor { ty, dimensions } = v.dtype() else { return Err("not a tensor".into()) };
+    let shape: Vec<usize> = dimensions.iter().map(|x| *x as usize).collect();
+    let e = |e: ort::Error| e.to_string();
+    Ok(match ty {
+        ort::TensorElementType::Float32 => {
+            if shape.contains(&0) { tensor_f32(shape, Vec::new()) } else { tensor_f32(shape, v.try_extract_raw_tensor::<f32>().map_err(e)?.1.to_vec()) }
+        }
+        ort::TensorElementType::Bool => value_of(&Arr::Bool(shape.clone(), if shape.contains(&0) { Vec::new() } else { v.try_extract_raw_tensor::<bool>().map_err(e)?.1.to_vec() })),
+        ort::TensorElementType::Int64 => value_of(&Arr::I64(shape.clone(), if shape.contains(&0) { Vec::new() } else { v.try_extract_raw_tensor::<i64>().map_err(e)?.1.to_vec() })),
+        t => return Err(format!("state type {t:?}")),
+    })
+}
+
+fn value_of(a: &Arr) -> ort::DynValue {
+    match a.clone() {
+        Arr::F32(s, v) => tensor_f32(s, v),
+        Arr::Bool(s, v) => {
+            if s.contains(&0) {
+                return tensor_f32(s, Vec::new());
+            }
+            Tensor::from_array((s, v)).unwrap().into_dyn()
+        }
+        Arr::I64(s, v) => Tensor::from_array((s, v)).unwrap().into_dyn(),
+    }
+}
+
+
+pub struct Engine {
+    pub sp: SentencePiece,
+    lut: Vec<f32>,
+    spk_proj: Vec<f32>,
+    bos_voice: Vec<f32>,
+    emb_std: Vec<f32>,
+    emb_mean: Vec<f32>,
+    ldim: usize,
+    dim: usize,
+    l: usize,
+    h: usize,
+    d: usize,
+    cap: usize,
+    steps_per_latent: usize,
+    decoder_frames: usize,
+    temp: f64,
+    tps_est: f64,
+    gen_pad: f64,
+    frame_rate: f64,
+    s_flow: Session,
+    flow_split_cache: bool,
+    s_enc: Session,
+    s_dec: Session,
+    s_dec_k8: Option<Session>,
+    s_dec_k16: Option<Session>,
+    dec_in: Vec<String>,
+    dec_init: Vec<Arr>,
+    cache_slots: Vec<usize>,
+    small_slots: Vec<usize>,
+    dec_out_small: Vec<usize>,
+    dec_out_kv: Vec<usize>,
+    voice_memo: Mutex<Vec<(String, Arc<(Vec<f32>, usize)>)>>,
+    voice_build: Mutex<()>,
+    flow_pool: Mutex<Vec<(Vec<ort::DynValue>, usize)>>,
+    dec_pool: Mutex<Vec<(ort::DynValue, Vec<ort::DynValue>)>>,
+    pub g2p: LexiconG2P,
+    pace: Mutex<HashMap<String, Vec<f64>>>,
+    /// Per voice: solid speech / the global token estimate, from clean finished takes (accepted or not).
+    /// Voices differ widely (one measured 0.43), so the length checks use this voice's own scale.
+    length_scale: Mutex<HashMap<String, Vec<f64>>>,
+    /// Per voice: share of loud 40 ms windows in clean finished takes. Some voices pause more inside a
+    /// clause, so the sparse-speech floor follows the voice's own typical density.
+    density: Mutex<HashMap<String, Vec<f64>>>,
+    pitch: Mutex<HashMap<String, Vec<f64>>>,
+    /// When the learned voice values were last written (ms since the epoch); see `save_stats`.
+    stats_saved: std::sync::atomic::AtomicU64,
+    pub natural: std::sync::atomic::AtomicBool,
+    rng: Mutex<rand::rngs::StdRng>,
+}
+
+enum ChunkGeneration {
+    Audio { latents: Vec<Vec<f32>>, hit_eos: bool },
+    DecoderLimit,
+    Rejected,
+}
+
+struct Voice<'a> {
+    id: &'a str,
+    cache: &'a [f32],
+    off: usize,
+    quick: bool,
+}
+
+type VoicePrompt = (Vec<f32>, usize);
+
+// Per export, in memory only. Reuse an identical, verified take of the same
+// phonemes and voice prompt, before applying this occurrence's cadence or gaps.
+#[derive(Default)]
+pub(crate) struct ExportSpeech {
+    cache: Mutex<(usize, VecDeque<ExportTake>)>,
+}
+
+struct ExportTake {
+    voice_id: String,
+    prompt: Weak<VoicePrompt>,
+    phonemes: String,
+    samples: Arc<[f32]>,
+}
+
+impl ExportSpeech {
+    const SAMPLE_BUDGET: usize = 2 * 1024 * 1024;
+    const MAX_TAKES: usize = 256;
+
+    fn take(&self, voice_id: &str, prompt: &Weak<VoicePrompt>, phonemes: &str) -> Option<Arc<[f32]>> {
+        let (_, takes) = &mut *self.cache.lock().unwrap();
+        let index = takes.iter().position(|v| {
+            v.voice_id == voice_id && v.prompt.ptr_eq(prompt) && v.phonemes == phonemes
+        })?;
+        let take = takes.remove(index).unwrap();
+        let audio = take.samples.clone();
+        takes.push_back(take);
+        Some(audio)
+    }
+
+    fn remember(&self, voice_id: &str, prompt: &Weak<VoicePrompt>, phonemes: &str, samples: &[f32]) {
+        if samples.is_empty() || samples.len() > Self::SAMPLE_BUDGET {
+            return;
+        }
+        let audio = Arc::from(samples);
+        let (used, takes) = &mut *self.cache.lock().unwrap();
+        if takes.iter().any(|v| v.voice_id == voice_id && v.prompt.ptr_eq(prompt) && v.phonemes == phonemes) {
+            return;
+        }
+        while *used + samples.len() > Self::SAMPLE_BUDGET || takes.len() >= Self::MAX_TAKES {
+            *used -= takes.pop_front().unwrap().samples.len();
+        }
+        *used += samples.len();
+        takes.push_back(ExportTake {
+            voice_id: voice_id.to_owned(),
+            prompt: prompt.clone(),
+            phonemes: phonemes.to_owned(),
+            samples: audio,
+        });
+    }
+}
+
+impl Engine {
+    pub fn new(parsigo: &Path) -> Result<Engine, String> {
+        let dir = parsigo.join("onnx");
+        let man: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("manifest.json")).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        let c = &man["constants"];
+        let u = |k: &str| c[k].as_u64().unwrap() as usize;
+        let f = |k: &str| c[k].as_f64().unwrap();
+        let w = load_npz(&dir.join("weights.npz"))?;
+        let get = |k: &str| f32s(&w.iter().find(|x| x.0 == k).unwrap().1).to_vec();
+        let enc_threads = std::env::var("KHANA_TTS_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(2usize);
+        // Both FlowLM and Mimi run 1 single frame/token step at a time (50+ sub-millisecond calls/sentence)
+        // across concurrent chunk workers sharing each Session: 1 intra-op thread eliminates ~4,500
+        // cross-core thread-pool barriers per sentence on both Apple Silicon and mobile big.LITTLE SoCs!
+        let step_threads = std::env::var("KHANA_TTS_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(1usize);
+        let opts = |p: &Path| onnx::session(p, Some(enc_threads)).map_err(|e| e.to_string());
+        let s_flow = onnx::session(&dir.join("flow_lm_step.onnx"), Some(step_threads)).map_err(|e| e.to_string())?;
+        let flow_split_cache = s_flow.inputs.iter().any(|i| i.name == "c0");
+        let s_dec = onnx::session_xnnpack(&dir.join("mimi_decoder_step_kv.onnx"), Some(step_threads)).map_err(|e| e.to_string())?;
+        let s_dec_k8 = dir.join("mimi_decoder_k8.onnx").is_file()
+            .then(|| onnx::session_xnnpack(&dir.join("mimi_decoder_k8.onnx"), Some(step_threads)).ok())
+            .flatten();
+        let dec_in: Vec<String> = s_dec.inputs.iter().map(|i| i.name.clone()).collect();
+        let k16 = dir.join("mimi_decoder_k16.onnx");
+        let s_dec_k16 = if k16.is_file() {
+            Some(onnx::session_xnnpack(&k16, Some(step_threads)).map_err(|e| e.to_string())?)
+        } else { None };
+        let dec_out: Vec<String> = s_dec.outputs.iter().map(|o| o.name.clone()).collect();
+        let init = load_npz(&dir.join("decode_state_init.npz"))?;
+        let n_state = dec_in.len() - 1;
+        let cache_slots: Vec<usize> = init.iter().enumerate().filter(|(_, (k, _))| k.ends_with(".cache")).map(|(i, _)| i).collect();
+        let steps_per_latent = u("mimi_steps_per_latent");
+        if steps_per_latent == 0 { return Err("invalid speech decoder step size".into()); }
+        let decoder_frames = cache_slots.iter().filter_map(|&i| match &init[i].1 {
+            Arr::F32(shape, _) => shape.get(2).map(|cap| cap / steps_per_latent),
+            _ => None,
+        }).min().filter(|&frames| frames > 1).ok_or("invalid speech decoder cache")?;
+        let small_slots: Vec<usize> = (0..n_state).filter(|i| !cache_slots.contains(i)).collect();
+        let dec_out_small: Vec<usize> = dec_out.iter().enumerate().filter(|(_, n)| n.ends_with('o') && *n != "audio").map(|(i, _)| i).collect();
+        let dec_out_kv: Vec<usize> = dec_out.iter().enumerate().filter(|(_, n)| n.starts_with("kv")).map(|(i, _)| i).collect();
+        let base = crate::g2p::OnnxG2P::new(&dir).map_err(|e| e.to_string())?;
+        let mut stats = load_stats();
+        Ok(Engine {
+            sp: SentencePiece::load(&parsigo.join("tokenizer_ph.model")).map_err(|e| e.to_string())?,
+            lut: get("lut_weight"),
+            spk_proj: get("speaker_proj"),
+            bos_voice: get("bos_before_voice"),
+            emb_std: get("emb_std"),
+            emb_mean: get("emb_mean"),
+            ldim: u("ldim"),
+            dim: u("dim"),
+            l: u("layers"),
+            h: u("heads"),
+            d: u("dim_per_head"),
+            cap: u("cache_capacity"),
+            steps_per_latent,
+            decoder_frames,
+            temp: f("temp"),
+            tps_est: f("tokens_per_second_estimate"),
+            gen_pad: f("gen_seconds_padding"),
+            frame_rate: f("frame_rate"),
+            s_flow,
+            flow_split_cache,
+            s_enc: opts(&dir.join("mimi_encoder.onnx"))?,
+            s_dec,
+            s_dec_k8,
+            s_dec_k16,
+            dec_in,
+            dec_init: init.into_iter().map(|x| x.1).collect(),
+            cache_slots,
+            small_slots,
+            dec_out_small,
+            dec_out_kv,
+            voice_memo: Mutex::new(Vec::new()),
+            voice_build: Mutex::new(()),
+            flow_pool: Mutex::new(Vec::new()),
+            dec_pool: Mutex::new(Vec::new()),
+            g2p: LexiconG2P::new(base),
+            pace: Mutex::new(stats.remove("pace").unwrap_or_default()),
+            length_scale: Mutex::new(stats.remove("length_scale").unwrap_or_default()),
+            density: Mutex::new(stats.remove("density").unwrap_or_default()),
+            pitch: Mutex::new(stats.remove("pitch").unwrap_or_default()),
+            stats_saved: std::sync::atomic::AtomicU64::new(0),
+            natural: std::sync::atomic::AtomicBool::new(true),
+            rng: Mutex::new(std::env::var("KHANA_TTS_SEED")
+                .ok()
+                .and_then(|value| value.parse::<u64>().ok())
+                .map(rand::rngs::StdRng::seed_from_u64)
+                .unwrap_or_else(rand::make_rng)),
+        })
+    }
+
+    fn kv_len(&self) -> usize {
+        self.l * 2 * self.cap * self.h * self.d
+    }
+
+    fn alloc_flow_cache(&self) -> Vec<ort::DynValue> {
+        if self.flow_split_cache {
+            let layer_len = 2 * self.cap * self.h * self.d;
+            (0..self.l).map(|_| Tensor::from_array(([2, self.cap, self.h, self.d], vec![0f32; layer_len])).unwrap().into_dyn()).collect()
+        } else {
+            vec![Tensor::from_array(([self.l, 2, self.cap, self.h, self.d], vec![0f32; self.kv_len()])).unwrap().into_dyn()]
+        }
+    }
+
+    fn flow_step(&self, seq: &[f32], seq_len: usize, text_emb: &[f32], text_len: usize, offset: usize, noise: &[f32], cache: &mut [ort::DynValue])
+        -> Result<(Vec<f32>, bool, usize), String> {
+        let s = seq_len + text_len;
+        if offset + s > self.cap {
+            return Err(format!("flow cache overflow: offset {offset} + {s} new tokens exceeds capacity {}", self.cap));
+        }
+        let sequence = tensor_f32(vec![1, seq_len, self.ldim], seq.to_vec());
+        let text = tensor_f32(vec![1, text_len, self.dim], text_emb.to_vec());
+        let offset_input = Tensor::from_array((Vec::<usize>::new(), vec![offset as i64]))
+            .map_err(|e| e.to_string())?.into_dyn();
+        let noise = tensor_f32(vec![1, self.ldim], noise.to_vec());
+        self.run_flow_step(&sequence, &text, &offset_input, &noise, offset, cache)
+    }
+
+    fn run_flow_step(
+        &self,
+        sequence: &ort::DynValue,
+        text: &ort::DynValue,
+        offset_input: &ort::DynValue,
+        noise: &ort::DynValue,
+        offset: usize,
+        cache: &mut [ort::DynValue],
+    ) -> Result<(Vec<f32>, bool, usize), String> {
+        const LAYER_NAMES: [&str; 6] = ["c0", "c1", "c2", "c3", "c4", "c5"];
+        let out = if self.flow_split_cache {
+            let mut feeds: Vec<(&str, ort::SessionInputValue)> = Vec::with_capacity(4 + self.l);
+            feeds.push(("sequence", input(sequence)));
+            feeds.push(("text_emb", input(text)));
+            feeds.push(("offset", input(offset_input)));
+            feeds.push(("noise", input(noise)));
+            for (li, c) in cache.iter().enumerate() {
+                feeds.push((LAYER_NAMES[li], input(c)));
+            }
+            self.s_flow.run(feeds).map_err(|e| e.to_string())?
+        } else {
+            self.s_flow.run(vec![
+                ("sequence", input(sequence)),
+                ("text_emb", input(text)),
+                ("offset", input(offset_input)),
+                ("noise", input(noise)),
+                ("cache", input(&cache[0])),
+            ]).map_err(|e| e.to_string())?
+        };
+        let lat = out[0].try_extract_raw_tensor::<f32>().map_err(|e| e.to_string())?.1.to_vec();
+        let eos = match out[1].try_extract_raw_tensor::<f32>() {
+            Ok((_, v)) => v.first().copied().unwrap_or(0.0) != 0.0,
+            Err(_) => out[1].try_extract_raw_tensor::<bool>().map_err(|e| e.to_string())?.1.first().copied().unwrap_or(false),
+        };
+        let (shape, kv) = out[2].try_extract_raw_tensor::<f32>().map_err(|e| e.to_string())?;
+        let kvs = shape[2] as usize;
+        let row = self.h * self.d;
+        // Frames for each cache lane are contiguous.
+        let frame_values = kvs * row;
+        if self.flow_split_cache {
+            for li in 0..self.l {
+                let (_, c) = cache[li].try_extract_raw_tensor_mut::<f32>().map_err(|e| e.to_string())?;
+                for kv_idx in 0..2 {
+                    let a = li * 2 + kv_idx;
+                    let src = a * frame_values;
+                    let dst = (kv_idx * self.cap + offset) * row;
+                    c[dst..dst + frame_values].copy_from_slice(&kv[src..src + frame_values]);
+                }
+            }
+        } else {
+            let (_, c) = cache[0].try_extract_raw_tensor_mut::<f32>().map_err(|e| e.to_string())?;
+            for a in 0..self.l * 2 {
+                let src = a * frame_values;
+                let dst = (a * self.cap + offset) * row;
+                c[dst..dst + frame_values].copy_from_slice(&kv[src..src + frame_values]);
+            }
+        }
+        Ok((lat, eos, offset + kvs))
+    }
+
+    pub fn warm_voice(&self, wav: &Path) {
+        let _ = self.voice_cache(wav);
+    }
+
+    fn voice_cache(&self, wav: &Path) -> Result<Arc<(Vec<f32>, usize)>, String> {
+        let mtime = std::fs::metadata(wav).and_then(|m| m.modified()).map(|t| format!("{t:?}")).unwrap_or_default();
+        let key = format!("{}|{mtime}", wav.display());
+        {
+            let mut memo = self.voice_memo.lock().unwrap();
+            if let Some(i) = memo.iter().position(|x| x.0 == key) {
+                let hit = memo.remove(i);
+                let v = hit.1.clone();
+                memo.push(hit);
+                return Ok(v);
+            }
+        }
+        let _one = self.voice_build.lock().unwrap_or_else(|e| e.into_inner());
+        {
+            let memo = self.voice_memo.lock().unwrap();
+            if let Some(hit) = memo.iter().find(|x| x.0 == key) {
+                return Ok(hit.1.clone());
+            }
+        }
+        let (mut a, sr) = audio::read_wav(wav)?;
+        if !(4000..=192_000).contains(&(sr as usize)) {
+            return Err(format!("unusable sample rate {sr}"));
+        }
+        if sr as usize != RATE {
+            let g = gcd(sr as usize, RATE);
+            a = audio::resample_poly(&a, RATE / g, sr as usize / g);
+        }
+        let mut a = audio::dehum(a, RATE);
+        // Trim leading/trailing dead air and cut >5s prompts (e.g. 10s donated_andrea / donated_aryobe)
+        // at a natural low-energy micro-pause instead of slicing mid-vowel at 5.000s.
+        if a.len() > 2 * RATE {
+            let (s0, e0) = self.speech_bounds(&a);
+            let start = if s0 > (0.35 * RATE as f64) as usize && e0.saturating_sub(s0) >= 2 * RATE { s0 } else { 0 };
+            let end = if e0 + (0.15 * RATE as f64) as usize <= a.len() && e0.saturating_sub(start) >= 2 * RATE {
+                (e0 + (0.08 * RATE as f64) as usize).min(a.len())
+            } else {
+                a.len()
+            };
+            if start > 0 || end < a.len() {
+                a = a[start..end].to_vec();
+            }
+        }
+        if a.len() > 5 * RATE {
+            let lo = (3.8 * RATE as f64) as usize;
+            let hi = (5.0 * RATE as f64) as usize;
+            let win = (0.025 * RATE as f64) as usize;
+            let step = (0.010 * RATE as f64) as usize;
+            let mut best_cut = 5 * RATE;
+            let mut best_rms = f64::INFINITY;
+            let mut pos = lo;
+            while pos + win <= hi {
+                let r = rms(&a[pos..pos + win]);
+                if r < best_rms {
+                    best_rms = r;
+                    best_cut = pos + win / 2;
+                }
+                pos += step;
+            }
+            a.truncate(best_cut);
+            let (_s0, e0) = self.speech_bounds(&a);
+            if e0 >= 2 * RATE && e0 + (0.12 * RATE as f64) as usize <= a.len() {
+                a.truncate(e0 + (0.08 * RATE as f64) as usize);
+            }
+        }
+        let mut a = trim_hot_onset(a);
+        // Normalize prompt loudness into the sweet spot [0.068..0.115] using soft tanh peak limiting so
+        // quiet prompts with a single plosive spike (e.g. donated_roscoe / donated_aryobe) get full body gain
+        // and never condition FlowLM to trail off into a whisper at the end of sentences.
+        let r_prompt = rms(&a);
+        if r_prompt > 1e-4 && !(0.068..=0.115).contains(&r_prompt) {
+            let target_rms = r_prompt.clamp(0.068, 0.115);
+            let gain = ((target_rms / r_prompt) as f32).clamp(0.5, 2.2);
+            for x in a.iter_mut() {
+                let y = *x * gain;
+                *x = if y.abs() <= 0.50 {
+                    y
+                } else {
+                    y.signum() * (0.50 + 0.18 * ((y.abs() - 0.50) / 0.18).tanh())
+                };
+            }
+        }
+        let tail_fade = ((0.012 * RATE as f64) as usize).min(a.len() / 8);
+        if tail_fade > 1 {
+            let n_a = a.len();
+            for i in 0..tail_fade {
+                a[n_a - tail_fade + i] *= 1.0 - (i as f32 / tail_fade as f32);
+            }
+        }
+        let n = a.len();
+        let lat = {
+            let out = self
+                .s_enc
+                .run(ort::inputs!["audio" => Tensor::from_array(([1usize, 1, n], a)).unwrap()].map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+            let (shape, v) = out[0].try_extract_raw_tensor::<f32>().map_err(|e| e.to_string())?;
+            (shape[1] as usize, v.to_vec())
+        };
+        let (t, lat) = lat;
+        let mut text_emb = self.bos_voice.clone();
+        for i in 0..t {
+            for o in 0..self.dim {
+                let mut s = 0f32;
+                for k in 0..self.ldim {
+                    s += lat[i * self.ldim + k] * self.spk_proj[o * self.ldim + k];
+                }
+                text_emb.push(s);
+            }
+        }
+        let mut cache = self.alloc_flow_cache();
+        let (_, _, off) = self.flow_step(&[], 0, &text_emb, t + 1, 0, &vec![0f32; self.ldim], &mut cache)?;
+        // Store only the active voice prefix (0..off) instead of the full 384-slot KV buffer (~3 MB vs ~18 MB),
+        // so all built-in voices + "صدای من" stay hot in RAM and switching voices is instant.
+        let row = self.h * self.d;
+        let mut compact = Vec::with_capacity(self.l * 2 * off * row);
+        if self.flow_split_cache {
+            for li in 0..self.l {
+                let full = cache[li].try_extract_raw_tensor::<f32>().map_err(|e| e.to_string())?.1;
+                for kv_idx in 0..2 {
+                    let src = kv_idx * self.cap * row;
+                    compact.extend_from_slice(&full[src..src + off * row]);
+                }
+            }
+        } else {
+            let full = cache[0].try_extract_raw_tensor::<f32>().map_err(|e| e.to_string())?.1;
+            for a in 0..self.l * 2 {
+                let src = a * self.cap * row;
+                compact.extend_from_slice(&full[src..src + off * row]);
+            }
+        }
+        let v = Arc::new((compact, off));
+        let mut memo = self.voice_memo.lock().unwrap();
+        memo.push((key, v.clone()));
+        while memo.len() > 12 {
+            memo.remove(0);
+        }
+        Ok(v)
+    }
+
+    fn decode_all(&self, latents: &[Vec<f32>], cancel: &(dyn Fn() -> bool + Sync)) -> Result<Vec<f32>, String> {
+        if latents.len() > self.decoder_frames {
+            return Err("speech decoder context limit exceeded".into());
+        }
+        struct DecGuard<'a> {
+            pool: &'a Mutex<Vec<(ort::DynValue, Vec<ort::DynValue>)>>,
+            item: Option<(ort::DynValue, Vec<ort::DynValue>)>,
+        }
+        impl Drop for DecGuard<'_> {
+            fn drop(&mut self) {
+                if let Some(it) = self.item.take() {
+                    let mut p = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+                    if p.len() < 12 {
+                        p.push(it);
+                    }
+                }
+            }
+        }
+        let pooled = self.dec_pool.lock().unwrap().pop();
+        let mut guard = DecGuard {
+            pool: &self.dec_pool,
+            item: Some(match pooled {
+                Some((latent, mut st)) => {
+                    for (dst, init) in st.iter_mut().zip(&self.dec_init) {
+                        match init {
+                            Arr::F32(_, v) => {
+                                if let Ok((_, d)) = dst.try_extract_raw_tensor_mut::<f32>() {
+                                    if d.len() == v.len() {
+                                        d.copy_from_slice(v);
+                                        continue;
+                                    }
+                                }
+                                *dst = value_of(init);
+                            }
+                            Arr::Bool(_, v) => {
+                                if let Ok((_, d)) = dst.try_extract_raw_tensor_mut::<bool>() {
+                                    if d.len() == v.len() {
+                                        d.copy_from_slice(v);
+                                        continue;
+                                    }
+                                }
+                                *dst = value_of(init);
+                            }
+                            Arr::I64(_, v) => {
+                                if let Ok((_, d)) = dst.try_extract_raw_tensor_mut::<i64>() {
+                                    if d.len() == v.len() {
+                                        d.copy_from_slice(v);
+                                        continue;
+                                    }
+                                }
+                                *dst = value_of(init);
+                            }
+                        }
+                    }
+                    (latent, st)
+                }
+                None => {
+                    let st: Vec<ort::DynValue> = self.dec_init.iter().map(value_of).collect();
+                    let latent = Tensor::from_array(([1, 1, self.ldim], vec![0f32; self.ldim]))
+                        .map_err(|e| e.to_string())?
+                        .into_dyn();
+                    (latent, st)
+                }
+            }),
+        };
+        let (latent, st) = guard.item.as_mut().unwrap();
+        let mut latent_k8 = if self.s_dec_k8.is_some() {
+            Some(Tensor::from_array(([1usize, 8, self.ldim], vec![0f32; 8 * self.ldim])).map_err(|e| e.to_string())?.into_dyn())
+        } else {
+            None
+        };
+        let mut out = Vec::with_capacity(latents.len() * 1920);
+        let mut latent_k16 = if self.s_dec_k16.is_some() && latents.len() >= 16 {
+            Some(tensor_f32(vec![1, 16, self.ldim], vec![0.0; 16 * self.ldim]))
+        } else { None };
+        let mut off = 0usize;
+        let mut idx = 0usize;
+        while idx < latents.len() {
+            if cancel() {
+                return Err("cancelled".to_string());
+            }
+            let batch = if idx + 16 <= latents.len() && self.s_dec_k16.is_some() {
+                self.s_dec_k16.as_ref().zip(latent_k16.as_mut()).map(|(s,t)| (16,s,t))
+            } else if idx + 8 <= latents.len() {
+                self.s_dec_k8.as_ref().zip(latent_k8.as_mut()).map(|(s,t)| (8,s,t))
+            } else { None };
+            let batch_k = batch.as_ref().map_or(1, |b| b.0);
+            let res = if let Some((_, session, l8)) = batch {
+                {
+                    let (_, values) = l8.try_extract_raw_tensor_mut::<f32>().map_err(|e| e.to_string())?;
+                    for b in 0..batch_k {
+                        let lt = &latents[idx + b];
+                        let base = b * self.ldim;
+                        for k in 0..self.ldim {
+                            values[base + k] = lt[k] * self.emb_std[k] + self.emb_mean[k];
+                        }
+                    }
+                }
+                let mut feeds: Vec<(&str, ort::SessionInputValue)> = Vec::with_capacity(1 + st.len());
+                feeds.push(("latent", input(l8)));
+                for (i, s) in st.iter().enumerate() {
+                    feeds.push((self.dec_in[1 + i].as_str(), input(s)));
+                }
+                session.run(feeds).map_err(|e| e.to_string())?
+            } else {
+                let lt = &latents[idx];
+                {
+                    let (_, values) = latent.try_extract_raw_tensor_mut::<f32>().map_err(|e| e.to_string())?;
+                    for (k, value) in values.iter_mut().enumerate() {
+                        *value = lt[k] * self.emb_std[k] + self.emb_mean[k];
+                    }
+                }
+                let mut feeds: Vec<(&str, ort::SessionInputValue)> = Vec::with_capacity(1 + st.len());
+                feeds.push(("latent", input(latent)));
+                for (i, s) in st.iter().enumerate() {
+                    feeds.push((self.dec_in[1 + i].as_str(), input(s)));
+                }
+                self.s_dec.run(feeds).map_err(|e| e.to_string())?
+            };
+            idx += batch_k;
+            out.extend_from_slice(res[0].try_extract_raw_tensor::<f32>().map_err(|e| e.to_string())?.1);
+            for (j, &o) in self.dec_out_small.iter().enumerate() {
+                let slot = self.small_slots[j];
+                let copied_in_place = if let (Ok((src_sh, src_s)), Ok((dst_sh, dst_s))) = (
+                    res[o].try_extract_raw_tensor::<f32>(),
+                    st[slot].try_extract_raw_tensor_mut::<f32>(),
+                ) {
+                    if src_sh == dst_sh && src_s.len() == dst_s.len() {
+                        dst_s.copy_from_slice(src_s);
+                        true
+                    } else {
+                        false
+                    }
+                } else if let (Ok((src_sh, src_s)), Ok((dst_sh, dst_s))) = (
+                    res[o].try_extract_raw_tensor::<i64>(),
+                    st[slot].try_extract_raw_tensor_mut::<i64>(),
+                ) {
+                    if src_sh == dst_sh && src_s.len() == dst_s.len() {
+                        dst_s.copy_from_slice(src_s);
+                        true
+                    } else {
+                        false
+                    }
+                } else if let (Ok((src_sh, src_s)), Ok((dst_sh, dst_s))) = (
+                    res[o].try_extract_raw_tensor::<bool>(),
+                    st[slot].try_extract_raw_tensor_mut::<bool>(),
+                ) {
+                    if src_sh == dst_sh && src_s.len() == dst_s.len() {
+                        dst_s.copy_from_slice(src_s);
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                if !copied_in_place {
+                    st[slot] = copy_value(&res[o])?;
+                }
+            }
+            let steps = self.steps_per_latent * batch_k;
+            let mut next_off = off + steps;
+            for (j, &o) in self.dec_out_kv.iter().enumerate() {
+                let slot = self.cache_slots[j];
+                let kv = res[o].try_extract_raw_tensor::<f32>().map_err(|e| e.to_string())?.1;
+                let (shape, c) = st[slot].try_extract_raw_tensor_mut::<f32>().map_err(|e| e.to_string())?;
+                let tcap = shape[2] as usize;
+                let row = (shape[3] * shape[4]) as usize;
+                let lead = (shape[0] * shape[1]) as usize;
+                let write_at = if off + steps <= tcap {
+                    off
+                } else {
+                    let keep = tcap.saturating_sub(steps);
+                    for a in 0..lead {
+                        let lane = a * tcap * row;
+                        c.copy_within(lane + steps * row..lane + tcap * row, lane);
+                    }
+                    next_off = tcap;
+                    keep
+                };
+                for a in 0..lead {
+                    let src = a * steps * row;
+                    let dst = (a * tcap + write_at) * row;
+                    let lane_end = (a + 1) * tcap * row;
+                    let count = (steps * row).min(lane_end.saturating_sub(dst));
+                    if count != 0 {
+                        c[dst..dst + count].copy_from_slice(&kv[src..src + count]);
+                    }
+                }
+            }
+            off = next_off;
+        }
+        Ok(out)
+    }
+
+    fn generate_chunk(&self, voice: &Voice, tokens: &[u32], temp_scale: f64, retry_available: bool, rng: &mut rand::rngs::StdRng, cancel: &(dyn Fn() -> bool + Sync)) -> Result<ChunkGeneration, String> {
+        let mut text_emb = Vec::with_capacity(tokens.len() * self.dim);
+        for &t in tokens {
+            let t = t as usize;
+            text_emb.extend_from_slice(&self.lut[t * self.dim..(t + 1) * self.dim]);
+        }
+        let sd = (self.temp * temp_scale).max(0.14).sqrt();
+        let mut noise = || -> Vec<f32> { (0..self.ldim).map(|_| (rng.sample::<f64, _>(rand_distr::StandardNormal) * sd) as f32).collect() };
+        let row = self.h * self.d;
+        struct FlowGuard<'a> {
+            pool: &'a Mutex<Vec<(Vec<ort::DynValue>, usize)>>,
+            cache: Option<Vec<ort::DynValue>>,
+            used: usize,
+        }
+        impl Drop for FlowGuard<'_> {
+            fn drop(&mut self) {
+                if let Some(c) = self.cache.take() {
+                    let mut p = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+                    if p.len() < 12 {
+                        p.push((c, self.used));
+                    }
+                }
+            }
+        }
+        let pooled = self.flow_pool.lock().unwrap().pop();
+        let mut guard = match pooled {
+            Some((mut cache, prev_used)) => {
+                let clear_to = prev_used.max(voice.off).min(self.cap);
+                if self.flow_split_cache {
+                    for li in 0..self.l {
+                        if let Ok((_, buf)) = cache[li].try_extract_raw_tensor_mut::<f32>() {
+                            for kv_idx in 0..2 {
+                                let a = li * 2 + kv_idx;
+                                let src = a * voice.off * row;
+                                let dst = kv_idx * self.cap * row;
+                                buf[dst..dst + voice.off * row].copy_from_slice(&voice.cache[src..src + voice.off * row]);
+                                if clear_to > voice.off {
+                                    buf[dst + voice.off * row..dst + clear_to * row].fill(0.0);
+                                }
+                            }
+                        }
+                    }
+                } else if let Ok((_, buf)) = cache[0].try_extract_raw_tensor_mut::<f32>() {
+                    for a in 0..self.l * 2 {
+                        let src = a * voice.off * row;
+                        let dst = a * self.cap * row;
+                        buf[dst..dst + voice.off * row].copy_from_slice(&voice.cache[src..src + voice.off * row]);
+                        if clear_to > voice.off {
+                            buf[dst + voice.off * row..dst + clear_to * row].fill(0.0);
+                        }
+                    }
+                }
+                FlowGuard { pool: &self.flow_pool, cache: Some(cache), used: voice.off }
+            }
+            None => {
+                let mut cache = self.alloc_flow_cache();
+                if self.flow_split_cache {
+                    for li in 0..self.l {
+                        if let Ok((_, buf)) = cache[li].try_extract_raw_tensor_mut::<f32>() {
+                            for kv_idx in 0..2 {
+                                let a = li * 2 + kv_idx;
+                                let src = a * voice.off * row;
+                                let dst = kv_idx * self.cap * row;
+                                buf[dst..dst + voice.off * row].copy_from_slice(&voice.cache[src..src + voice.off * row]);
+                            }
+                        }
+                    }
+                } else if let Ok((_, buf)) = cache[0].try_extract_raw_tensor_mut::<f32>() {
+                    for a in 0..self.l * 2 {
+                        let src = a * voice.off * row;
+                        let dst = a * self.cap * row;
+                        buf[dst..dst + voice.off * row].copy_from_slice(&voice.cache[src..src + voice.off * row]);
+                    }
+                }
+                FlowGuard { pool: &self.flow_pool, cache: Some(cache), used: voice.off }
+            }
+        };
+        let cache = guard.cache.as_mut().unwrap();
+        let nan = vec![f32::NAN; self.ldim];
+        let (lat, _, mut off) = self.flow_step(&nan, 1, &text_emb, tokens.len(), voice.off, &noise(), cache)?;
+        guard.used = off;
+        if exploded_frame(&lat) {
+            reason(4);
+            return Ok(ChunkGeneration::Rejected);
+        }
+        let mut latents = vec![lat];
+        // Generous post-EOS frames + adaptive minimum step floor prevent premature EOS spikes (especially in
+        // 8-bit quantized mobile FlowLM or fast-paced voices) from cutting off the final word or syllable.
+        let frames_after_eos = 5;
+        let est_tps = {
+            let p = self.pace.lock().unwrap();
+            p.get(voice.id).filter(|v| v.len() >= 4).map(|v| median(&mut v.clone()).clamp(2.0, 3.8)).unwrap_or(self.tps_est)
+        };
+        let min_eos_step = if tokens.len() >= 4 {
+            ((tokens.len() as f64 / (est_tps * 1.12)) * self.frame_rate).floor() as usize
+        } else {
+            (tokens.len() * 3).max(4)
+        };
+        let max_gen_len = (((tokens.len() as f64 / (est_tps * 0.65).max(1.65) + self.gen_pad + 1.4) * self.frame_rate).ceil() as usize)
+            .min(self.cap.saturating_sub(off + 1));
+        // A generated frame always has the same input shapes. Keep its tensors
+        // for the whole chunk instead of rebuilding four ONNX inputs per frame.
+        let empty_text = tensor_f32(vec![1, 0, self.dim], Vec::new());
+        let mut sequence = tensor_f32(vec![1, 1, self.ldim], vec![0.0; self.ldim]);
+        let mut noise_input = tensor_f32(vec![1, self.ldim], vec![0.0; self.ldim]);
+        let mut offset_input = Tensor::from_array((Vec::<usize>::new(), vec![0i64]))
+            .map_err(|e| e.to_string())?.into_dyn();
+        let tensor_error = |e: ort::Error| e.to_string();
+        let mut eos_step: Option<usize> = None;
+        for step in 0..max_gen_len {
+            let finished = eos_step.is_some_and(|end| step >= end + frames_after_eos);
+            // The last usable frame can also be the natural end of the chunk.
+            // Only request a split if another frame would exceed the decoder window.
+            if latents.len() == self.decoder_frames && !finished {
+                return Ok(ChunkGeneration::DecoderLimit);
+            }
+            if step % 2 == 1 && cancel() {
+                return Err("cancelled".to_string());
+            }
+            let last = latents.last().unwrap();
+            sequence.try_extract_raw_tensor_mut::<f32>().map_err(tensor_error)?.1.copy_from_slice(last);
+            offset_input.try_extract_raw_tensor_mut::<i64>().map_err(tensor_error)?.1[0] = off as i64;
+            for value in noise_input.try_extract_raw_tensor_mut::<f32>().map_err(tensor_error)?.1 {
+                *value = (rng.sample::<f64, _>(rand_distr::StandardNormal) * sd) as f32;
+            }
+            // The ending frame is discarded. Advance the RNG as before so a
+            // subsequent retry still receives the same noise sequence.
+            if finished {
+                break;
+            }
+            let (lat, eos, o) = self.run_flow_step(&sequence, &empty_text, &offset_input, &noise_input, off, cache)?;
+            off = o;
+            guard.used = off;
+            if eos && step >= min_eos_step && eos_step.is_none() {
+                eos_step = Some(step);
+            }
+            if exploded_frame(&lat) {
+                reason(4);
+                return Ok(ChunkGeneration::Rejected);
+            }
+            latents.push(lat);
+            // A frozen run outside the six frames excluded by the final check
+            // stays rejected even if the remaining frames recover. Keep the final
+            // take's original fallback behavior.
+            if retry_available && latents.len() >= 16 && latents.len() % 8 == 0
+                && has_frozen_latents(&latents, true)
+            {
+                reason(6);
+                return Ok(ChunkGeneration::Rejected);
+            }
+        }
+        Ok(ChunkGeneration::Audio { latents, hit_eos: eos_step.is_some() })
+    }
+
+
+    fn dead_air_regions(&self, p: &[f32], rel_floor: f64, win: f64, density: f64) -> Vec<(usize, usize)> {
+        let r = rms(p);
+        if !(r >= 1e-6) || p.len() < 3 {
+            return Vec::new();
+        }
+        let quiet: Vec<bool> = p.iter().map(|x| (x.abs() as f64) < rel_floor * r).collect();
+        let w = ((win * RATE as f64) as usize).max(1);
+        let dens = window_mean(&quiet.iter().map(|q| if *q { 1.0 } else { 0.0 }).collect::<Vec<f32>>(), w);
+        let solid: Vec<bool> = dens.iter().map(|d| *d as f64 >= density).collect();
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        let mut i = 0;
+        while i < solid.len() {
+            if solid[i] {
+                let a = i;
+                while i < solid.len() && solid[i] {
+                    i += 1;
+                }
+                let (mut s, mut e) = (a, i);
+                while s > 0 && quiet[s - 1] {
+                    s -= 1;
+                }
+                while e < p.len() && quiet[e] {
+                    e += 1;
+                }
+                out.push((s, e));
+            } else {
+                i += 1;
+            }
+        }
+        let mut merged: Vec<(usize, usize)> = Vec::new();
+        for (s, e) in out {
+            if let Some(m) = merged.last_mut() {
+                if s <= m.1 {
+                    m.1 = m.1.max(e);
+                    continue;
+                }
+            }
+            merged.push((s, e));
+        }
+        merged
+    }
+
+    fn solid_fraction(&self, speech: &[f32]) -> f64 {
+        if speech.len() < 3 {
+            return 1.0;
+        }
+        let w = ((0.04 * RATE as f64) as usize).max(1);
+        let n = speech.len() / w;
+        if n == 0 {
+            return 1.0;
+        }
+        let floor = 0.05f64.min(0.5 * rms(speech));
+        (0..n).filter(|i| rms(&speech[i * w..(i + 1) * w]) >= floor).count() as f64 / n as f64
+    }
+
+    fn speech_bounds(&self, p: &[f32]) -> (usize, usize) {
+        let r = rms(p);
+        if !(r >= 1e-6) {
+            return (0, p.len());
+        }
+        // Gentle boundary threshold + generous padding preserves soft Persian fricatives/plosives and quiet final words at chunk edges
+        let loud: Vec<f32> = p.iter().map(|x| if x.abs() as f64 >= 0.008 * r { 1.0 } else { 0.0 }).collect();
+        let w = ((0.025 * RATE as f64) as usize).max(1);
+        let dens = window_mean(&loud, 2 * w);
+        let idx: Vec<usize> = dens.iter().enumerate().filter(|(_, d)| **d >= 0.12).map(|(i, _)| i).collect();
+        if idx.is_empty() {
+            return (0, p.len());
+        }
+        let start = idx[0].saturating_sub((0.095 * RATE as f64) as usize);
+        let end = (idx[idx.len() - 1] + (0.210 * RATE as f64) as usize).min(p.len());
+        (start, end)
+    }
+
+    fn compress_pauses(&self, a: &[f32], max_pause: f64, keep: f64) -> Vec<f32> {
+        let regions: Vec<(usize, usize)> = self
+            .dead_air_regions(a, 0.03, 0.25, 0.90)
+            .into_iter()
+            .filter(|(s, e)| e - s > (max_pause * RATE as f64) as usize)
+            .collect();
+        if regions.is_empty() {
+            return a.to_vec();
+        }
+        let f = ((0.008 * RATE as f64) as usize).max(1);
+        let mut out = Vec::with_capacity(a.len());
+        let mut pos = 0;
+        for (s, e) in regions {
+            out.extend_from_slice(&a[pos.min(a.len())..s.max(pos).min(a.len())]);
+            let mut seg = a[s..(s + (keep * RATE as f64) as usize).min(e)].to_vec();
+            if seg.len() > 2 * f {
+                let ramp = audio::linspace(1.0, 0.0, f);
+                let n = seg.len();
+                for i in 0..f {
+                    seg[n - f + i] *= ramp[i];
+                }
+            }
+            out.extend(seg);
+            let nxt = &a[e.min(a.len())..(e + f).min(a.len())];
+            if nxt.len() == f {
+                let ramp = audio::linspace(0.0, 1.0, f);
+                out.extend(nxt.iter().zip(ramp.iter()).map(|(x, r)| x * r));
+            } else {
+                out.extend_from_slice(nxt);
+            }
+            pos = e + f;
+        }
+        if pos < a.len() {
+            out.extend_from_slice(&a[pos..]);
+        }
+        out
+    }
+
+    fn stitch(&self, segments: Vec<(Vec<f32>, f64)>) -> Vec<f32> {
+        if segments.is_empty() {
+            return Vec::new();
+        }
+        let mut levels: Vec<f64> = segments.iter().filter(|(p, _)| !p.is_empty()).map(|(p, _)| rms(p)).collect();
+        let target = if levels.is_empty() { 0.0 } else { median(&mut levels) };
+        let f = ((0.008 * RATE as f64) as usize).max(1);
+        let mut out = Vec::new();
+        for (mut p, gap) in segments {
+            let r = rms(&p);
+            if r > 1e-6 && target > 1e-6 {
+                let g = (target / r).clamp(0.4, 2.5) as f32;
+                for x in p.iter_mut() {
+                    *x *= g;
+                }
+            }
+            if p.len() > 2 * f {
+                let n = p.len();
+                let denom = f as f32;
+                for i in 0..f {
+                    let w = 0.5 * (1.0 - (std::f32::consts::PI * i as f32 / denom).cos());
+                    p[i] *= w;
+                    p[n - f + i] *= 1.0 - w;
+                }
+            }
+            if gap > 0.0 {
+                out.extend(std::iter::repeat(0f32).take((gap * RATE as f64) as usize));
+            }
+            out.extend(p);
+        }
+        let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
+        if peak > 0.98 {
+            let g = 0.98 / peak;
+            for x in out.iter_mut() {
+                *x *= g;
+            }
+        }
+        // The individual clips have been cleaned already. Keep the requested clause gaps.
+        out
+    }
+
+
+    fn generate_checked(&self, voice: &Voice, chunk: &str, rng: &mut rand::rngs::StdRng, depth: usize, cache: Option<(&ExportSpeech, &Weak<VoicePrompt>)>, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Vec<f32>, String> {
+        let encoded = self.sp.encode(chunk);
+        let tokens = encoded.len();
+        if tokens == 0 {
+            return Ok(Vec::new());
+        }
+        let usual = {
+            let p = self.pitch.lock().unwrap();
+            p.get(voice.id).filter(|v| v.len() >= 5).map(|v| median(&mut v.clone()))
+        };
+        let rate = {
+            let p = self.pace.lock().unwrap();
+            p.get(voice.id).filter(|v| v.len() >= 5).map(|v| median(&mut v.clone()))
+        };
+        let expected_raw = tokens as f64 / self.tps_est;
+        let length_scale = {
+            let p = self.length_scale.lock().unwrap();
+            // A voice not learned yet starts from the other voices' median (every voice measured speaks at about
+            // 50-55% of the manifest's estimate), else 0.55; starting at 1.0 failed its first ~10 takes as too short.
+            p.get(voice.id).filter(|v| v.len() >= 5).map(|v| median(&mut v.clone()).clamp(0.30, 1.60)).unwrap_or_else(|| {
+                let mut others: Vec<f64> = p.values().filter(|v| v.len() >= 5).map(|v| median(&mut v.clone())).collect();
+                if others.is_empty() { 0.55 } else { median(&mut others).clamp(0.30, 1.60) }
+            })
+        };
+        let expected_loose = expected_raw * length_scale;
+        // At most the fixed floor; for a voice that is typically sparser, 80% of its own median (never below 0.30).
+        let min_frac = {
+            let p = self.density.lock().unwrap();
+            p.get(voice.id).filter(|v| v.len() >= 5).map(|v| (0.80 * median(&mut v.clone())).clamp(0.30, MIN_SOLID_FRAC)).unwrap_or(MIN_SOLID_FRAC)
+        };
+        let word_count = words_count_of(chunk);
+        let mut best: Option<Vec<f32>> = None;
+        let mut best_key: Option<[f64; 11]> = None;
+        let mut best_voiced = false;
+        let mut best_complete = false;
+        let mut best_same_voice = false;
+        let mut best_heard: Option<(Option<f64>, Vec<String>)> = None;
+        let allow_repeat = chunk_has_reduplication(chunk);
+        let mut cut_short = 0;
+        let mut hit_decoder_limit = false;
+        let mut last_wrong: Option<(Vec<String>, bool, bool, bool)> = None;
+        let rtf = read_rtf();
+        let base_tries = MAX_TRIES.load(std::sync::atomic::Ordering::Relaxed);
+        let adaptive_tries = if voice.quick {
+            1
+        } else if cfg!(shell) {
+            if rtf < 1.30 {
+                1
+            } else {
+                base_tries.min(2)
+            }
+        } else if rtf < 1.15 {
+            1
+        } else if rtf < 1.55 {
+            base_tries.min(2)
+        } else {
+            base_tries
+        };
+        // Cap live/mobile retries at 3 so clean takes still return immediately on take 0 while
+        // stuttered or truncated clauses get a deterministic low-temperature (0.55) retry before splitting.
+        let hard_cap = if voice.quick || cfg!(shell) {
+            3
+        } else {
+            adaptive_tries.clamp(2, 3)
+        };
+        // On the tablet the full listening pass is off (live playback must not stall), so repeated or
+        // skipped words used to pass. One Vosk listen per voiced take now catches those clear faults.
+        let shell_listen = cfg!(shell) && !voice.quick && SHELL_LISTEN.load(std::sync::atomic::Ordering::Relaxed) && asr::ready();
+        let mut best_words_ok = true;
+        for take in 0..hard_cap {
+            if take >= adaptive_tries && best_voiced && best_complete && best_same_voice && best_words_ok {
+                break;
+            }
+            PROFILE[5].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if take == 0 {
+                PROFILE[4].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            if cancel() {
+                return Err("cancelled".to_string());
+            }
+            let temp_scale = match take {
+                0 => if voice.quick && word_count == 1 { 0.65 } else { 1.0 },
+                1 => 0.72,
+                _ => 0.55,
+            };
+            // Never sleep to cool down while starting up or refilling a low playback buffer
+            if !voice.quick {
+                cool_down();
+            }
+            let t = std::time::Instant::now();
+            let retry_available = take + 1 < hard_cap;
+            let generated = self.generate_chunk(voice, &encoded, temp_scale, retry_available, rng, cancel)?;
+            lap(0, t);
+            let (latents, hit_eos) = match generated {
+                ChunkGeneration::Audio { latents, hit_eos } => (latents, hit_eos),
+                ChunkGeneration::Rejected => {
+                    continue;
+                }
+                ChunkGeneration::DecoderLimit => {
+                    hit_decoder_limit = true;
+                    let words = split_ws(chunk);
+                    if words.len() >= 2 {
+                        // Regenerate the smaller phrases once instead of retrying the same
+                        // oversized chunk. A split always reduces the number of words.
+                        let half = words.len() / 2;
+                        let mut first = self.generate_checked(voice, &words[..half].join(" "), rng, depth + 1, None, cancel)?;
+                        let second = self.generate_checked(voice, &words[half..].join(" "), rng, depth + 1, None, cancel)?;
+                        if !first.is_empty() && !second.is_empty() {
+                            first.extend(std::iter::repeat_n(0f32, (RATE as f64 * 0.055) as usize));
+                            first.extend(second);
+                            return Ok(first);
+                        }
+                        break;
+                    }
+                    continue;
+                }
+            };
+            let frozen = has_frozen_latents(&latents, hit_eos);
+            let stuttered = !allow_repeat && has_latent_stutter(&latents);
+            let clipped_eos = !hit_eos && word_count <= 18;
+            if frozen || stuttered || (clipped_eos && retry_available) {
+                if frozen || stuttered { reason(2); } else { reason(3); }
+                continue;
+            }
+            let t = std::time::Instant::now();
+            let a = self.decode_all(&latents, cancel)?;
+            lap(1, t);
+            let t_check = std::time::Instant::now();
+            let finite_ok = !a.is_empty() && a.iter().all(|x| x.is_finite() && x.abs() < 4.0);
+            let (s0, e0) = if finite_ok { self.speech_bounds(&a) } else { (0, 0) };
+            let speech = if finite_ok && e0 > s0 {
+                audio::settle_tail(self.compress_pauses(&a[s0..e0], 0.22, 0.09), RATE)
+            } else {
+                Vec::new()
+            };
+            let dur = speech.len() as f64 / RATE as f64;
+            let r = if speech.is_empty() { 0.0 } else { rms(&speech) };
+            let frac = if speech.is_empty() { 0.0 } else { self.solid_fraction(&speech) };
+            let solid = frac * dur;
+            let regions = if speech.is_empty() { Vec::new() } else { self.dead_air_regions(&speech, 0.03, 0.25, 0.90) };
+            let dead = regions.iter().map(|(i, j)| j - i).max().map(|m| m as f64 / RATE as f64).unwrap_or(0.0);
+            let loud_ok = finite_ok && r >= 0.02;
+            let mut dur_ok = 0.30 * expected_loose <= solid && solid <= 1.6 * expected_loose;
+            let ratio = match rate {
+                Some(rt) if tokens >= 3 => solid / (tokens as f64 / rt),
+                _ => 1.0,
+            };
+            // Reject markedly short takes before they can become a fallback.
+            // A learned voice pace or a missing end marker corroborates that speech is missing.
+            if clearly_truncated(word_count, solid / expected_loose, ratio, hit_eos) {
+                reason(0);
+                lap(2, t_check);
+                continue;
+            }
+            let pace_ok = (PACE_LOW..=PACE_HIGH).contains(&ratio);
+            // Reject noisy takes before ranking so a retry fallback cannot select them.
+            if !loud_ok || audio::is_digital_noise(&speech, RATE) || audio::has_digital_burst(&speech, RATE) {
+                reason(1);
+                lap(2, t_check);
+                continue;
+            }
+            let (pitch, voiced_frac) = audio::voice_quality(&speech, RATE);
+            let voiced_ok = dur < 0.65 || (pitch.is_some() && voiced_frac >= 0.08);
+            let same_voice = match (pitch, usual) {
+                (Some(p), Some(u)) => (p / u).log2().abs() < 0.36,
+                (None, Some(_)) if dur >= 0.42 => false,
+                _ => voiced_ok,
+            };
+            lap(2, t_check);
+            // In quick/low-buffer or mobile live mode, accept immediately once voice is clean, non-noisy,
+            // non-stuttering, finished cleanly (hit_eos), not skipped (too short), AND not bloated (repeated words!),
+            // skipping the expensive Vosk ASR resample + Kaldi decode pass whose result would be unused here.
+            let min_solid_frac = if tokens >= 6 { 0.62 } else { 0.50 };
+            // Length only against the voice's calibrated scale. The learned pace (`rate`) measures the same thing
+            // (tokens per second of solid speech) but is learned only from accepted takes, so it drifts fast and
+            // failed 350 of 1776 sections on a long export; it still feeds pace_ok and clearly_truncated.
+            let not_skipped = solid >= min_solid_frac * expected_loose;
+            // Against the voice's own learned length the spread is wide (short clauses vary most), so allow 1.8x;
+            // a stutter or repeated phrase is caught separately by the latent-stutter check.
+            // (+0.45 s: a one- or two-word piece such as «صفحه‌ی یازده» carries a fixed onset and slower citation
+            // pace that the per-token estimate misses; on the table of contents such pieces failed 2-4x.)
+            let not_bloated = solid <= 1.54 * expected_loose + 0.42;
+            let complete = (hit_eos || word_count > 16) && not_skipped && not_bloated;
+            if std::env::var_os("KHANA_TAKE_DEBUG").is_some() {
+                eprintln!("take{take} tok={tokens} solid={solid:.2} exp={expected_loose:.2} x={:.2} frac={frac:.2} eos={hit_eos} voiced={voiced_ok} same={same_voice} | {chunk}", solid / expected_loose.max(0.01));
+            }
+            if expected_raw > 0.0 {
+                REASONS[16].fetch_add((100.0 * solid / expected_raw).round() as u64, std::sync::atomic::Ordering::Relaxed);
+                reason(17);
+                REASONS[18].fetch_add((100.0 * frac).round() as u64, std::sync::atomic::Ordering::Relaxed);
+                // Learn this voice's length scale only from takes that ended cleanly in the right voice.
+                if hit_eos && voiced_ok && same_voice && dead <= 0.30 && tokens >= 4 && solid > 0.2 {
+                    let mut p = self.length_scale.lock().unwrap();
+                    let v = p.entry(voice.id.to_string()).or_default();
+                    v.push(solid / expected_raw);
+                    if v.len() > 60 {
+                        let drop_n = v.len() - 60;
+                        v.drain(..drop_n);
+                    }
+                    drop(p);
+                    let mut d = self.density.lock().unwrap();
+                    let v = d.entry(voice.id.to_string()).or_default();
+                    v.push(frac);
+                    if v.len() > 60 {
+                        let drop_n = v.len() - 60;
+                        v.drain(..drop_n);
+                    }
+                    drop(d);
+                    self.save_stats(false);
+                }
+            }
+            let listen_active = !voice.quick && !cfg!(shell) && LISTEN.load(std::sync::atomic::Ordering::Relaxed);
+            let audio_ok = voiced_ok && same_voice && complete && frac >= min_frac && dead <= 0.30;
+            // (only for a take that would otherwise be accepted: a take retried anyway needs no listening)
+            let pre_heard = if shell_listen && audio_ok {
+                let t = std::time::Instant::now();
+                let h = asr::heard_score(chunk, &speech, RATE);
+                lap(3, t);
+                Some(h)
+            } else {
+                None
+            };
+            let words_bad = pre_heard.as_ref().is_some_and(|(h, m)| asr::heard_bad(*h, m));
+            if audio_ok && words_bad {
+                reason(19);
+            }
+            // Diagnostics: which test stopped a scored take from being accepted at once (a take can fail several).
+            if !listen_active && !audio_ok {
+                if !voiced_ok { reason(7); }
+                if !same_voice { reason(8); }
+                if !complete {
+                    reason(9);
+                    if !(hit_eos || word_count > 16) { reason(12); }
+                    if solid < min_solid_frac * expected_loose { reason(13); }
+                    if !not_bloated { reason(15); }
+                }
+                if frac < min_frac { reason(10); }
+                if dead > 0.30 { reason(11); }
+            }
+            if !listen_active && audio_ok && !words_bad {
+                if pace_ok && tokens >= 6 && solid > 0.2 {
+                    let mut p = self.pace.lock().unwrap();
+                    let v = p.entry(voice.id.to_string()).or_default();
+                    v.push(tokens as f64 / solid);
+                    if v.len() > 60 {
+                        let drop_n = v.len() - 60;
+                        v.drain(..drop_n);
+                    }
+                }
+                if let Some(pi) = pitch {
+                    if dur > 1.0 {
+                        let mut p = self.pitch.lock().unwrap();
+                        let v = p.entry(voice.id.to_string()).or_default();
+                        v.push(pi);
+                        if v.len() > 40 {
+                            let drop_n = v.len() - 40;
+                            v.drain(..drop_n);
+                        }
+                    }
+                }
+                if let Some((memo, prompt)) = cache {
+                    memo.remember(voice.id, prompt, chunk, &speech);
+                }
+                return Ok(speech);
+            }
+            let t = std::time::Instant::now();
+            let (heard, missing) = if let Some(h) = pre_heard {
+                h
+            } else if voiced_ok && listen_active && adaptive_tries > 1 {
+                asr::heard_score(chunk, &speech, RATE)
+            } else {
+                (None, Vec::new())
+            };
+            lap(3, t);
+            let words_ok = if shell_listen {
+                !words_bad
+            } else if LISTEN_LIGHT.load(std::sync::atomic::Ordering::Relaxed) || cfg!(shell) {
+                !asr::heard_clear_fault(heard, &missing)
+            } else {
+                asr::heard_ok(heard, &missing)
+            };
+            let b = |x: bool| if x { 1.0 } else { 0.0 };
+            let key = [b(voiced_ok), b(complete), b(same_voice), b(hit_eos), b(words_ok), b(dur_ok), b(pace_ok), -(missing.len() as f64), heard.unwrap_or(1.0),
+                       -(1.0 - ratio).abs(), if dead <= 0.35 { 0.0 } else { -dead }];
+            if best_key.map_or(true, |bk| key.partial_cmp(&bk) == Some(std::cmp::Ordering::Greater)) {
+                best = Some(speech.clone());
+                best_key = Some(key);
+                best_voiced = voiced_ok;
+                best_complete = complete;
+                best_same_voice = same_voice;
+                best_words_ok = words_ok;
+                best_heard = Some((heard, missing.clone()));
+            }
+            reason(5);
+            let heard_clean = heard.is_some() && words_ok && missing.is_empty() && heard.unwrap() >= 0.9;
+            if heard_clean {
+                dur_ok = solid <= 1.6 * expected_loose;
+            }
+            let solid_ok = frac >= min_frac + 0.05 || heard_clean && frac >= min_frac.min(0.40);
+            if !listen_active && voiced_ok && same_voice && complete && solid_ok && !words_bad {
+                return Ok(best.unwrap());
+            }
+            if voiced_ok && same_voice && hit_eos && words_ok && dur_ok && (pace_ok || heard_clean) && solid_ok && dead <= 0.35 {
+                if pace_ok && tokens >= 6 && solid > 0.2 {
+                    let mut p = self.pace.lock().unwrap();
+                    let v = p.entry(voice.id.to_string()).or_default();
+                    v.push(tokens as f64 / solid);
+                    let n = v.len();
+                    if n > 60 {
+                        v.drain(..n - 60);
+                    }
+                }
+                if let Some(pi) = pitch {
+                    if dur > 1.0 {
+                        let mut p = self.pitch.lock().unwrap();
+                        let v = p.entry(voice.id.to_string()).or_default();
+                        v.push(pi);
+                        let n = v.len();
+                        if n > 40 {
+                            v.drain(..n - 40);
+                        }
+                    }
+                }
+                return Ok(best.unwrap());
+            }
+            if missing.len() == 1 && missing[0].ends_with('$') && heard.map_or(false, |h| h >= 0.85) {
+                cut_short += 1;
+            }
+            if cut_short >= 2 && best_voiced {
+                break;
+            }
+            let mut miss_sorted = missing.clone();
+            miss_sorted.sort();
+            let wrong_now = (miss_sorted, words_ok, dur_ok, pace_ok);
+            let repeats = last_wrong.as_ref() == Some(&wrong_now) && voiced_ok && same_voice;
+            last_wrong = Some(wrong_now);
+            if repeats && take >= 1 && best_voiced && best_complete {
+                if let Some((h, m)) = &best_heard {
+                    if !asr::heard_bad(*h, m) {
+                        return Ok(best.unwrap());
+                    }
+                }
+                break;
+            }
+            if take >= 2 && best_voiced && best_same_voice && best_complete {
+                if let Some((h, m)) = &best_heard {
+                    if !asr::heard_bad(*h, m) {
+                        return Ok(best.unwrap());
+                    }
+                }
+            }
+        }
+        let words = split_ws(chunk);
+        let split_headroom = if cfg!(shell) { 2.40 } else { 1.25 };
+        if !best_voiced || !best_complete || (!voice.quick && !cfg!(shell) && rtf >= split_headroom) || (shell_listen && !best_words_ok) {
+            if (!best_voiced || !best_complete) && words.len() >= 2 && (depth == 0 || (depth == 1 && best.is_none())) {
+                let half = words.len() / 2;
+                let a = self.generate_checked(voice, &words[..half].join(" "), rng, depth + 1, None, cancel)?;
+                let b = self.generate_checked(voice, &words[half..].join(" "), rng, depth + 1, None, cancel)?;
+                if !a.is_empty() && !b.is_empty() {
+                    let mut joined = a;
+                    joined.extend(std::iter::repeat_n(0f32, (RATE as f64 * 0.055) as usize));
+                    joined.extend(b);
+                    return Ok(joined);
+                }
+            }
+            if let Some((h, m)) = &best_heard {
+                if h.is_some() && asr::heard_bad(*h, m) && words.len() >= 2 && depth == 0 {
+                    let half = words.len() / 2;
+                    let a = self.generate_checked(voice, &words[..half].join(" "), rng, 1, None, cancel)?;
+                    let b = self.generate_checked(voice, &words[half..].join(" "), rng, 1, None, cancel)?;
+                    if !a.is_empty() && !b.is_empty() {
+                        let mut joined = a;
+                        joined.extend(std::iter::repeat_n(0f32, (RATE as f64 * 0.06) as usize));
+                        joined.extend(b);
+                        let (heard, missing) = asr::heard_score(chunk, &joined, RATE);
+                        if heard.is_some() && missing.len() <= m.len() {
+                            return Ok(joined);
+                        }
+                    }
+                }
+            }
+        }
+        if hit_decoder_limit && best.as_ref().is_none_or(Vec::is_empty) {
+            return Err("بخشی از متن برای پردازش صدا بیش از حد طولانی است.".into());
+        }
+        Ok(best.unwrap_or_default())
+    }
+
+
+    pub fn plan_text(&self, text: &str) -> Vec<(f64, Vec<(String, f64)>)> {
+        self.plan_text_kinds(text).into_iter().map(|(g, p, _)| (g, p)).collect()
+    }
+
+    pub fn plan_text_kinds(&self, text: &str) -> Vec<(f64, Vec<(String, f64)>, prosody::Kind)> {
+        let mut raw_sents: Vec<(usize, String)> = Vec::new();
+        for (pi, para) in split(r"\n\s*\n", text).into_iter().enumerate() {
+            for sent in planner::split_sentences(&para) {
+                raw_sents.push((pi, sent));
+            }
+        }
+        if raw_sents.is_empty() {
+            return Vec::new();
+        }
+        let planned: Vec<Mutex<Option<Vec<(String, f64)>>>> = (0..raw_sents.len()).map(|_| Mutex::new(None)).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let plan_workers = if cfg!(shell) { 2usize } else { 4usize };
+        std::thread::scope(|s| {
+            for _ in 0..plan_workers.min(raw_sents.len()) {
+                s.spawn(|| loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if i >= raw_sents.len() {
+                        break;
+                    }
+                    let sent = &raw_sents[i].1;
+                    let plan = match planner::plan_phrases(sent, &self.g2p, &self.sp) {
+                        Ok(p) => Some(p),
+                        Err(_) => {
+                            let clean = sub(r"[^؀-ۿ‌A-Za-z0-9\s.,،؛:!?؟«»()\-]", " ", sent);
+                            if strip(&clean).is_empty() {
+                                None
+                            } else {
+                                planner::plan_phrases(&clean, &self.g2p, &self.sp).ok()
+                            }
+                        }
+                    };
+                    *planned[i].lock().unwrap() = plan;
+                });
+            }
+        });
+        let mut sentences = Vec::with_capacity(raw_sents.len());
+        let mut last: Option<prosody::Kind> = None;
+        let mut cur_para: Option<usize> = None;
+        let mut gap = PARAGRAPH_GAP;
+        for (i, (pi, sent)) in raw_sents.into_iter().enumerate() {
+            if cur_para != Some(pi) {
+                gap = last.map_or(PARAGRAPH_GAP, |k| prosody::gap_after(k, PARAGRAPH_GAP));
+                cur_para = Some(pi);
+            }
+            let Some(plan) = planned[i].lock().unwrap().take() else { continue };
+            if !plan.is_empty() {
+                let kind = prosody::kind_of(&sent);
+                sentences.push((gap, plan, kind));
+                gap = prosody::gap_after(kind, SENTENCE_GAP);
+                last = Some(kind);
+            }
+        }
+        sentences
+    }
+
+    pub fn synthesize_text(&self, text: &str, voice_id: &str, wav: &Path, workers: usize, quick: bool, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Vec<f32>, String> {
+        self.synthesize_text_in_order(text, voice_id, wav, workers, quick, None, cancel)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn synthesize_text_in_order(&self, text: &str, voice_id: &str, wav: &Path, workers: usize, quick: bool, order: Option<u64>, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Vec<f32>, String> {
+        self.synthesize_text_with_speed(text, voice_id, wav, 1.0, workers, quick, false, order, cancel)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn synthesize_text_with_speed(&self, text: &str, voice_id: &str, wav: &Path, speed: f64, workers: usize, quick: bool, skip_prosody: bool, order: Option<u64>, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Vec<f32>, String> {
+        let sentences = self.plan_text_kinds(text);
+        if sentences.is_empty() && !planner::letter_words(text).is_empty() {
+            return Err(MISSING_SPEECH.to_string());
+        }
+        self.synthesize_planned_in_order(&sentences, voice_id, wav, speed, workers, quick, skip_prosody, order, cancel)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn synthesize_planned_in_order(
+        &self,
+        sentences: &[(f64, Vec<(String, f64)>, prosody::Kind)],
+        voice_id: &str,
+        wav: &Path,
+        speed: f64,
+        workers: usize,
+        quick: bool,
+        skip_prosody: bool,
+        order: Option<u64>,
+        cancel: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Vec<f32>, String> {
+        self.synthesize_planned(sentences, voice_id, wav, speed, workers, quick, skip_prosody, order, None, cancel)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn synthesize_planned(
+        &self,
+        sentences: &[(f64, Vec<(String, f64)>, prosody::Kind)],
+        voice_id: &str,
+        wav: &Path,
+        speed: f64,
+        workers: usize,
+        quick: bool,
+        skip_prosody: bool,
+        order: Option<u64>,
+        export: Option<&ExportSpeech>,
+        cancel: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Vec<f32>, String> {
+        if sentences.is_empty() {
+            return Ok(Vec::new());
+        }
+        let speed = speed.clamp(0.5, 2.0);
+        if cancel() {
+            return Err("cancelled".to_string());
+        }
+        let vc = self.voice_cache(wav)?;
+        if cancel() {
+            return Err("cancelled".to_string());
+        }
+        let voice = Voice { id: voice_id, cache: &vc.0, off: vc.1, quick };
+        let prompt = export.map(|_| Arc::downgrade(&vc));
+        let cache = export.zip(prompt.as_ref());
+        let chunker = Chunker { tok: &self.sp };
+        let mut jobs: Vec<(usize, usize, String, f64)> = Vec::new();
+        for (si, (_, plan, _)) in sentences.iter().enumerate() {
+            for (pi, (phrase, pgap)) in plan.iter().enumerate() {
+                for (ci, chunk) in chunker.chunk_phonemes(strip(phrase)).into_iter().enumerate() {
+                    let gap = if pi == 0 && ci == 0 { 0.0 } else if ci == 0 { *pgap * comma_pause() } else { CHUNK_GAP * comma_pause() };
+                    jobs.push((si, pi, chunk, gap));
+                }
+            }
+        }
+        let seeds: Vec<u64> = {
+            let mut r = self.rng.lock().unwrap();
+            (0..jobs.len()).map(|_| r.random::<u64>()).collect()
+        };
+        let results: Vec<Mutex<Option<Result<Vec<f32>, String>>>> = (0..jobs.len()).map(|_| Mutex::new(None)).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let ticket = order.unwrap_or_else(|| TICKETS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+        let n_workers = workers.max(slot_count()).max(1);
+        std::thread::scope(|s| {
+            for _ in 0..n_workers.min(jobs.len().max(1)) {
+                s.spawn(|| loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if i >= jobs.len() {
+                        break;
+                    }
+                    let chunk = &jobs[i].2;
+                    if let Some(audio) = cache.and_then(|(memo, prompt)| memo.take(voice.id, prompt, chunk)) {
+                        *results[i].lock().unwrap() = Some(Ok(audio.to_vec()));
+                        continue;
+                    }
+                    let r = match Slot::take(ticket, cancel) {
+                        Err(e) => Err(e),
+                        Ok(_slot) => {
+                            if cancel() {
+                                Err("cancelled".to_string())
+                            } else {
+                                let mut rng = rand::rngs::StdRng::seed_from_u64(seeds[i]);
+                                let mut result = self.generate_checked(&voice, chunk, &mut rng, 0, cache, cancel);
+                                // ONNX Runtime can return a null data pointer for an empty
+                                // intermediate tensor. A new generation of this one chunk is
+                                // safe; keep all normal speech-quality checks enabled.
+                                for _ in 0..2 {
+                                    if cancel() || !result.as_ref().err().is_some_and(|e|
+                                        e.contains("GetTensorMutableData") && e.contains("not be null")) { break; }
+                                    result = self.generate_checked(&voice, chunk, &mut rng, 0, cache, cancel);
+                                }
+                                result
+                            }
+                        }
+                    };
+                    *results[i].lock().unwrap() = Some(r);
+                });
+            }
+        });
+        let mut by_sent: Vec<Vec<(usize, Vec<f32>, f64)>> = vec![Vec::new(); sentences.len()];
+        for (j, r) in jobs.into_iter().zip(results) {
+            let a = r.into_inner().unwrap().unwrap_or_else(|| Err("no result".into()))?;
+            if a.is_empty() {
+                continue;
+            }
+            by_sent[j.0].push((j.1, a, j.3));
+        }
+        let natural = !skip_prosody && self.natural.load(std::sync::atomic::Ordering::Relaxed);
+        let sent_inputs: Vec<Mutex<Option<Vec<(usize, Vec<f32>, f64)>>>> = by_sent.into_iter().map(|v| Mutex::new(Some(v))).collect();
+        let sent_outputs: Vec<Mutex<Option<Vec<f32>>>> = (0..sentences.len()).map(|_| Mutex::new(None)).collect();
+        let next_sent = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..n_workers.min(sentences.len().max(1)) {
+                s.spawn(|| loop {
+                    let si = next_sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if si >= sentences.len() || cancel() {
+                        break;
+                    }
+                    let mut phrase_chunks = sent_inputs[si].lock().unwrap().take().unwrap_or_default();
+                    if phrase_chunks.is_empty() {
+                        continue;
+                    }
+                    let (_, plan, kind) = &sentences[si];
+                    let n_phrases = plan.len();
+                    if natural && n_phrases > 1 {
+                        for k in 0..phrase_chunks.len() {
+                            let pi = phrase_chunks[k].0;
+                            let is_phrase_end = k + 1 < phrase_chunks.len() && phrase_chunks[k + 1].0 != pi;
+                            if is_phrase_end && pi + 1 < n_phrases {
+                                let audio_chunk = std::mem::take(&mut phrase_chunks[k].1);
+                                phrase_chunks[k].1 = prosody::shape_clause(audio_chunk, RATE);
+                            }
+                        }
+                    }
+                    let segs: Vec<(Vec<f32>, f64)> = phrase_chunks.into_iter().map(|(_, a, g)| (a, g)).collect();
+                    let said = self.stitch(segs);
+                    let shaped = if natural {
+                        prosody::shape_with_speed(said, RATE, *kind, speed)
+                    } else if (speed - 1.0).abs() >= 0.008 && !said.is_empty() {
+                        crate::stretch::stretch(&said, speed, RATE)
+                    } else {
+                        said
+                    };
+                    *sent_outputs[si].lock().unwrap() = Some(shaped);
+                });
+            }
+        });
+        if cancel() {
+            return Err("cancelled".to_string());
+        }
+        let mut parts: Vec<f32> = Vec::new();
+        let mut first = true;
+        for (si, (gap, _, _)) in sentences.iter().enumerate() {
+            let Some(said) = sent_outputs[si].lock().unwrap().take() else { continue };
+            if !first {
+                parts.extend(std::iter::repeat_n(0f32, ((*gap / speed) * RATE as f64) as usize));
+            }
+            first = false;
+            parts.extend(said);
+        }
+        Ok(parts)
+    }
+
+    pub fn forget_pace(&self, voice_id: &str) {
+        self.pace.lock().unwrap().remove(voice_id);
+        self.length_scale.lock().unwrap().remove(voice_id);
+        self.density.lock().unwrap().remove(voice_id);
+        self.pitch.lock().unwrap().remove(voice_id);
+        self.save_stats(true);
+    }
+
+    /// Write the learned per-voice values so the next export starts calibrated. Unforced writes happen at
+    /// most every 5 s (several workers learn at once); a missed last update is learned again next time.
+    fn save_stats(&self, force: bool) {
+        use std::sync::atomic::Ordering;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let last = self.stats_saved.load(Ordering::Relaxed);
+        if !force && now < last + 5000 {
+            return;
+        }
+        if self.stats_saved.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_err() && !force {
+            return;
+        }
+        let all = serde_json::json!({
+            "version": STATS_VERSION,
+            "pace": *self.pace.lock().unwrap(),
+            "length_scale": *self.length_scale.lock().unwrap(),
+            "density": *self.density.lock().unwrap(),
+            "pitch": *self.pitch.lock().unwrap(),
+        });
+        let dir = crate::platform::data_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = crate::private_fs::atomic_write(&dir.join("voice_stats.json"), all.to_string().as_bytes());
+    }
+}
+
+/// Bump when what the learned values mean changes, so old files are ignored instead of misread.
+const STATS_VERSION: u64 = 1;
+
+fn load_stats() -> HashMap<String, HashMap<String, Vec<f64>>> {
+    let Ok(text) = std::fs::read_to_string(crate::platform::data_dir().join("voice_stats.json")) else {
+        return HashMap::new();
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return HashMap::new();
+    };
+    if v.get("version").and_then(|x| x.as_u64()) != Some(STATS_VERSION) {
+        return HashMap::new();
+    }
+    ["pace", "length_scale", "density", "pitch"]
+        .into_iter()
+        .filter_map(|k| {
+            let m: HashMap<String, Vec<f64>> = serde_json::from_value(v.get(k)?.clone()).ok()?;
+            let m = m.into_iter().map(|(id, xs)| (id, xs.into_iter().filter(|x| x.is_finite()).collect())).collect();
+            Some((k.to_string(), m))
+        })
+        .collect()
+}
+
+fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+fn clearly_truncated(words: usize, duration_fraction: f64, relative_pace: f64, hit_eos: bool) -> bool {
+    words >= 3 && duration_fraction < 0.55 && (!hit_eos || relative_pace < 0.70)
+}
+
+fn words_count_of(chunk: &str) -> usize {
+    split_ws(chunk).len()
+}
+
+/// Detects model output that the decoder quality gate cannot accept.
+fn exploded_frame(frame: &[f32]) -> bool {
+    let mut norm_squared = 0.0;
+    for &value in frame {
+        if !value.is_finite() || value.abs() > 12.0 {
+            return true;
+        }
+        norm_squared += value * value;
+    }
+    norm_squared.sqrt() > 18.0
+}
+
+/// Catches sustained frozen latent trajectories inside speech (excluding trailing post-EOS silence frames).
+fn has_frozen_latents(latents: &[Vec<f32>], hit_eos: bool) -> bool {
+    let check_len = if hit_eos { latents.len().saturating_sub(6) } else { latents.len() };
+    if check_len < 10 {
+        return false;
+    }
+    let mut frozen_run = 0usize;
+    let mut prev_norm = 0.0f32;
+    for (idx, v) in latents[..check_len].iter().enumerate() {
+        let norm = v.iter().map(|&x| x * x).sum::<f32>().sqrt();
+        if idx > 0 && norm > 1.5 && prev_norm > 1.5 {
+            let dot: f32 = v.iter().zip(&latents[idx - 1]).map(|(a, b)| a * b).sum();
+            let cos = dot / (norm * prev_norm);
+            if cos > 0.996 {
+                frozen_run += 1;
+                if frozen_run >= 8 {
+                    return true;
+                }
+            } else {
+                frozen_run = 0;
+            }
+        } else {
+            frozen_run = 0;
+        }
+        prev_norm = norm;
+    }
+    false
+}
+
+/// Returns true if the phoneme chunk itself contains an intentional adjacent repetition
+/// (e.g. Persian reduplications like "کم‌کم" -> "kamkam" or "دور دور" -> "dur dur").
+fn chunk_has_reduplication(chunk: &str) -> bool {
+    let words = split_ws(chunk);
+    for w in words.windows(2) {
+        if w[0].len() >= 2 && w[0] == w[1] {
+            return true;
+        }
+    }
+    for w in words {
+        let b = w.as_bytes();
+        if b.len() >= 6 && b.len() % 2 == 0 && b[..b.len() / 2] == b[b.len() / 2..] {
+            return true;
+        }
+    }
+    false
+}
+
+/// Detects autoregressive syllable/word repetition loops (e.g. "شکل‌گیری‌گیری") directly in the
+/// 12.5 Hz latent trajectory before decoding.
+fn has_latent_stutter(latents: &[Vec<f32>]) -> bool {
+    let n = latents.len();
+    if n < 10 {
+        return false;
+    }
+    let norms: Vec<f32> = latents.iter().map(|v| v.iter().map(|x| x * x).sum::<f32>().sqrt()).collect();
+    let mut sorted_norms: Vec<f64> = norms.iter().map(|&x| x as f64).collect();
+    let med_norm = median(&mut sorted_norms) as f32;
+    if !(med_norm > 1e-4) {
+        return false;
+    }
+    let cos = |a: usize, b: usize| -> f32 {
+        let d = norms[a] * norms[b];
+        if d < 1e-6 {
+            return 0.0;
+        }
+        let dot: f32 = latents[a].iter().zip(&latents[b]).map(|(x, y)| x * y).sum();
+        dot / d
+    };
+    // Nearby windows overlap. Compute each comparison once while keeping the
+    // same test, order of additions and thresholds for every window.
+    let adjacent: Vec<f32> = (0..n - 1).map(|i| cos(i, i + 1)).collect();
+    let mut lagged = Vec::with_capacity(n);
+    for k in 4..=48usize {
+        let w = if k <= 32 { k.clamp(5, 8) } else { 10 };
+        if n < k + w {
+            break;
+        }
+        lagged.clear();
+        lagged.extend((0..n - k).map(|i| cos(i, i + k)));
+        let (avg_thresh, min_thresh) = if k <= 32 { (0.955, 0.90) } else { (0.945, 0.88) };
+        for t in 0..=(n - k - w) {
+            let active = (0..w).all(|j| norms[t + j] >= 0.50 * med_norm && norms[t + k + j] >= 0.50 * med_norm);
+            if !active {
+                continue;
+            }
+            let internal_sim: f32 = adjacent[t..t + w - 1].iter().copied().sum();
+            if internal_sim / (w - 1) as f32 > 0.86 {
+                continue;
+            }
+            let mut min_c = 1.0f32;
+            let mut sum_c = 0.0f32;
+            for &c in &lagged[t..t + w] {
+                if c < min_c {
+                    min_c = c;
+                }
+                sum_c += c;
+            }
+            if sum_c / w as f32 >= avg_thresh && min_c >= min_thresh {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn window_mean(x: &[f32], w: usize) -> Vec<f32> {
+    let n = x.len();
+    let mut c = vec![0f64; n + 1];
+    for i in 0..n {
+        c[i + 1] = c[i] + x[i] as f64;
+    }
+    let start = (w - 1) / 2;
+    (0..n)
+        .map(|i| {
+            let k = i + start;
+            let lo = (k as isize - w as isize + 1).max(0) as usize;
+            let hi = (k + 1).min(n);
+            ((c[hi] - c[lo.min(hi)]) / w as f64) as f32
+        })
+        .collect()
+}
+
+pub fn trim_hot_onset(a: Vec<f32>) -> Vec<f32> {
+    let sr = RATE;
+    if a.len() < sr {
+        return a;
+    }
+    let h = ((0.01 * sr as f64) as usize).max(1);
+    let nf = a.len() / h;
+    let peak = a.iter().fold(0f32, |m, x| m.max(x.abs())) as f64;
+    if nf < 8 || peak < 1e-6 {
+        return a;
+    }
+    let frames: Vec<f64> = (0..nf).map(|i| rms(&a[i * h..(i + 1) * h])).collect();
+    let loud: Vec<bool> = frames.iter().map(|f| *f > 0.02 * peak).collect();
+    let mut speech: Vec<f64> = frames.iter().zip(&loud).filter(|(_, l)| **l).map(|(f, _)| *f).collect();
+    if speech.is_empty() {
+        return a;
+    }
+    let typical = median(&mut speech);
+    let onset = loud.iter().position(|l| *l).unwrap_or(0);
+    let attack = &frames[onset..(onset + 30).min(frames.len())];
+    let loud_enough = typical * 10f64.powf(4.0 / 20.0);
+    let attack_rms = (attack.iter().map(|x| x * x).sum::<f64>() / attack.len() as f64).sqrt();
+    let attack_max = attack.iter().fold(0f64, |m, x| m.max(*x));
+    let hot = attack_rms > loud_enough || (peak >= 0.99 && attack_max > loud_enough);
+    if !hot {
+        return a;
+    }
+    let drop = onset * h + (0.3 * sr as f64) as usize;
+    if (a.len() as f64 - drop as f64) < 1.5 * sr as f64 {
+        return a;
+    }
+    let mut out = a[drop..].to_vec();
+    let f = ((0.02 * sr as f64) as usize).max(1);
+    if out.len() > 2 * f {
+        let ramp = audio::linspace(0.0, 1.0, f);
+        for i in 0..f {
+            out[i] *= ramp[i];
+        }
+    }
+    out
+}
+
+pub fn voice_file(models: &Path, extra: bool, wav: &str) -> PathBuf {
+    if extra { models.join("voices").join(wav) } else { models.join("parsigo/voices").join(wav) }
+}
+
+pub fn speech_clean(text: &str) -> String {
+    // A table of contents arrives as one paragraph: «…به خانه برگشت/ 105 - مریم کاظمی/ باغ…/ 111».
+    // End each entry at its page number so the voice stops there instead of running «bargaSt 105 Maryam» together.
+    let t = sub(r"/\s*([0-9۰-۹]+)\s*(?:-\s*|$)", "، صفحه\u{200c}ی \\1. ", text);
+    let t = sub(r"\s+/\s+", "، ", &t);
+    let t = sub(r"(?<=[\x{0621}-\x{06D3}])/(?=[\x{0621}-\x{06D3}])", "، ", &t);
+    // Any other slash not inside a date or fraction (1390/11/22) is a pause too.
+    let t = sub(r"(?<![0-9۰-۹])/|/(?![0-9۰-۹])", "، ", &t);
+    // A list dash glued to the next word («-صدایی که…») is not read.
+    // Mid-paragraph it starts a new entry («نقد و بررسی -مهدی استعدادی»): end the sentence there.
+    let t = sub(r"(?<=[^\s.!?؟،:؛])\s+-(?=[\x{0621}-\x{06D3}])", ". ", &t);
+    let t = sub(r"(?<!\S)-(?=[\x{0621}-\x{06D3}])", "", &t);
+    // A list number with its dash («یکم- سیاست…», «دوم- …») is a pause, not a joined word.
+    let t = sub(r"(?m)^(\s*[\x{0621}-\x{06D3}\x{200c}]+)\s*-\s+(?=[\x{0621}-\x{06D3}])", "\\1. ", &t);
+    let t = sub(r"(?<=[\x{0621}-\x{06D3}])\s*-\s+(?=[\x{0621}-\x{06D3}])", "، ", &t);
+    let t = sub(r"،(\s*،)+", "،", &t);
+    let t = sub(r"،\s*\.", ".", &t);
+    // A footnote number glued to a year after a month or «سال»: «آذر 13553» is 1355 with note 3.
+    let t = sub(
+        r"(?<![\x{0621}-\x{06D3}])(فروردین|اردیبهشت|خرداد|تیر|مرداد|شهریور|مهر|آبان|آذر|دی|بهمن|اسفند|سال)(\s+)(1[34][0-9]{2}|۱[۳۴][۰-۹]{2})[0-9۰-۹]{1,2}(?![0-9۰-۹])",
+        "\\1\\2\\3",
+        &t,
+    );
+    // Some PDFs break a word before its hamza: «ت‌أمل», «ت‌أثیر», «مت‌أسفانه» are one word.
+    let t = sub(r"(?<=[\x{0621}-\x{06D3}])\x{200c}(?=[أؤئ])", "", &t);
+    // «نیزبه», «نیزمحصول»: نیز glued to the next word in the book's typesetting
+    let t = sub(r"(^|[^\x{0621}-\x{06D3}\x{200c}])نیز(به|در|از|با|محصول)(?=[^\x{0621}-\x{06D3}\x{200c}]|$)", "\\1نیز \\2", &t);
+    // «زمانی‌که»: a که glued by a half-space makes the G2P say «که» twice; spaced, it is read once
+    // («این‌که» and «آن‌که» are read right glued, and splitting them moves the next word's ezafe)
+    let t = sub(r"(?<![\x{0621}-\x{06D3}\x{200c}])((?!این\x{200c}|آن\x{200c})[\x{0621}-\x{06D3}]+)\x{200c}که(?![\x{0621}-\x{06D3}\x{200c}])", r"\1 که", &t);
+    let t = sub(r"چهل\x{200c}تکه", "چهل تکه", &t);
+    // «هیچ‌یک از»: glued, the G2P says یک twice ("hiCyek yek"); «میان بُر» is one word, میان‌بر
+    let t = sub(r"(?<![\x{0621}-\x{06D3}])هیچ\x{200c}یک(?![\x{0621}-\x{06D3}\x{200c}])", "هیچ یک", &t);
+    // «تاحدی», «تاحدودی», «تاحد ممکن»: «تا حد» glued (no Persian word begins with تاحد); as one word the G2P reads it تعهدی
+    let t = sub(r"(?<![\x{0621}-\x{06D3}\x{200c}])تا\x{200c}?حد", "تا حد", &t);
+    // «بود.این»: a sentence glued to the next by its period (no space) is read as one run, with no pause;
+    // three letters before and two after, and no period after that word, so ق.م, ج.ا and «جان.اف.کندی» stay as they are
+    let t = sub(r"(?<=[\x{0621}-\x{06CC}]{3})\.(?=[\x{0621}-\x{06CC}]{2}(?![\x{0621}-\x{06CC}\x{200c}]*\.[\x{0621}-\x{06CC}]))", ". ", &t);
+    // a two-letter word of its own («چپ روی ست.نگران»), not one inside a chain of initials, nor an English letter's name («جان اف.کندی»)
+    let t = sub(r"(^|[\s«(])(?!(?:اف|جی|اس|ال|دی|تی|بی|پی|کی|ام|ان|وی|سی|آر|اچ|ایکس)\.)([\x{0621}-\x{06CC}]{2})\.(?=[\x{0621}-\x{06CC}]{2}(?![\x{0621}-\x{06CC}\x{200c}]*\.[\x{0621}-\x{06CC}]))", "\\1\\2. ", &t);
+    let t = sub(r"(?<![\x{0621}-\x{06D3}])میان[ \x{200c}]?بُر", "میان\u{200c}بر", &t);
+    // «بیش‌ازحد»: glued, حد takes an ezafe it doesn't have
+    let t = sub(r"(?<![\x{0621}-\x{06D3}])(بیش|زیاد|کم|پیش|پس|بعد)\x{200c}?از\x{200c}?(حد|این|آن)(?![\x{0621}-\x{06D3}])", r"\1 از \2", &t);
+    let t = sub(r"_+", " ", &t);
+    let t = sub(r"‌+(?=\s)|(?<=\s)‌+", "", &t);
+    let t = sub(r"(?<![\w\x{200c}])ص(?:\.\s*|\s+)(?=[\d۰-۹])", "صفحه\u{200c}ی ", &t);
+    sub(r"(?<!\S)[^\w\s«»()]+(?!\S)", " ", &t)
+}
+
+
+
+#[cfg(test)]
+mod decoder_window_check {
+    use super::*;
+
+    #[test]
+    fn export_cache_reuses_only_an_exact_voice_and_phrase() {
+        let prompt = Arc::new((Vec::new(), 0));
+        let current = Arc::downgrade(&prompt);
+        let other = Arc::new((Vec::new(), 0));
+        let changed = Arc::downgrade(&other);
+        let export = ExportSpeech::default();
+        export.remember("seda1", &current, "ketAb", &[0.2, 0.3]);
+        assert_eq!(&*export.take("seda1", &current, "ketAb").unwrap(), &[0.2, 0.3]);
+        assert!(export.take("seda2", &current, "ketAb").is_none());
+        assert!(export.take("seda1", &changed, "ketAb").is_none());
+        assert!(export.take("seda1", &current, "ketAbhA").is_none());
+        for i in 0..ExportSpeech::MAX_TAKES {
+            export.remember("seda1", &current, &format!("phrase {i}"), &[0.7]);
+        }
+        assert!(export.take("seda1", &current, "ketAb").is_none());
+    }
+
+    #[test]
+    fn table_of_contents_entries_end_at_their_page_number() {
+        let toc = "- رضا نوری/ و.بالاخره به خانه برگشت/ 105 - مریم کاظمی/ باغ و خاطره/ 111";
+        let said = speech_clean(toc).split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(said, "رضا نوری، و.بالاخره به خانه برگشت، صفحه\u{200c}ی 105. مریم کاظمی، باغ و خاطره، صفحه\u{200c}ی 111.");
+        assert_eq!(speech_clean("در 1390/11/22 رفت"), "در 1390/11/22 رفت");
+    }
+
+    #[test]
+    fn speech_clean_joins_and_splits_words() {
+        assert_eq!(speech_clean("و.بالاخره"), "و.بالاخره");
+        assert_eq!(speech_clean("درست زمانی\u{200c}که او آمد و این\u{200c}که رفت."), "درست زمانی که او آمد و این\u{200c}که رفت.");
+        assert_eq!(speech_clean("یک چهل\u{200c}تکه و بیش\u{200c}ازحد و زیادازحد."), "یک چهل تکه و بیش از حد و زیاد از حد.");
+        assert_eq!(speech_clean("هیچ\u{200c}یک از میان بُرهای سیاسی، هیچ\u{200c}یکی."), "هیچ یک از میان\u{200c}برهای سیاسی، هیچ\u{200c}یکی.");
+        assert_eq!(speech_clean("تاحدی و تاحدودی، متعهدی"), "تا حدی و تا حدودی، متعهدی");
+        assert_eq!(speech_clean("از میان برد.از آن پس، ۵۰ ق.م، کرد.در جان.اف.کندی، جان اف.کندی، روی ست.نگران"), "از میان برد. از آن پس، ۵۰ ق.م، کرد. در جان.اف.کندی، جان اف.کندی، روی ست. نگران");
+    }
+
+    #[test]
+    fn preserves_readable_parenthetical_words() {
+        let sentence = "او گفت (good morning) و رفت.";
+        assert_eq!(speech_clean(sentence), sentence);
+    }
+
+    #[test]
+    fn fallback_rejects_corroborated_truncation() {
+        assert!(clearly_truncated(5, 0.51, 0.66, true));
+        assert!(clearly_truncated(4, 0.51, 1.0, false));
+        assert!(!clearly_truncated(2, 0.51, 0.66, false));
+        assert!(!clearly_truncated(5, 0.75, 0.66, true));
+        assert!(!clearly_truncated(5, 0.51, 1.0, true));
+    }
+
+    #[test]
+    fn early_rejection_preserves_the_decoder_quality_threshold() {
+        assert!(!exploded_frame(&[0.0, 0.1, -0.5]));
+        assert!(exploded_frame(&[f32::NAN]));
+        assert!(exploded_frame(&[10.0, 10.0, 10.0, 10.0]));
+
+        let frozen = vec![vec![1.0; 32]; 16];
+        assert!(!has_frozen_latents(&frozen[..15], true));
+        assert!(has_frozen_latents(&frozen, true));
+        let mut recovered = frozen;
+        recovered.extend(vec![vec![0.05; 32]; 16]);
+        assert!(has_frozen_latents(&recovered, true));
+        assert!(has_frozen_latents(&recovered, false));
+    }
+
+    #[test]
+    fn decoder_accepts_full_window_and_guards_overflow() {
+        let engine = Engine::new(&crate::vocab::models_dir().join("parsigo/model")).unwrap();
+        assert_eq!(engine.decoder_frames, 128);
+        let mut frames = vec![vec![0.12; engine.ldim]; engine.decoder_frames];
+        let audio = engine.decode_all(&frames, &|| false).unwrap();
+        assert_eq!(audio.len(), engine.decoder_frames * 1920);
+        assert!(audio.iter().all(|v| v.is_finite()));
+        frames.push(vec![0.12; engine.ldim]);
+        assert_eq!(engine.decode_all(&frames, &|| false).unwrap_err(), "speech decoder context limit exceeded");
+    }
+}

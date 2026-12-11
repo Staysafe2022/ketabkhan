@@ -1,0 +1,79 @@
+# Folders are written with a leading / and no trailing / on purpose: a folder that is only a link to elsewhere is a file to git, and
+# a pattern ending in / would not match it. Secrets: never publish these. Anyone holding them could sign fake updates of the Android app.
+/android/keystore
+/keystore
+# The local duplicate checkout can contain its own signing and build files.
+/ketab khan/
+*.jks
+*.keystore
+password.txt
+.env*
+
+# Too large for a code repository; the apps carry them, and the credits say where they come from
+/models
+/vendor/lib
+/vendor/crates
+/android/prebuilt
+/android/toolchain
+
+# Things that are built
+/target
+/android/build
+/dist
+/dist-previous
+/release-upload-pending
+*.app
+*.apk
+*.dmg
+*.dmgpart
+
+# Private working files (test results, backups, developer notes, the older app's comparison tools)
+/ref
+/backups
+/audiobook 2
+joins.tsv
+NOTES.md
+HANDOFF_WORDS.md
+IOS_PLAN.md
+REBUILD.txt
+# Agent folders and memory files hold secrets like a .env file does (commands with passwords, tokens, local paths): never committed
+/.claude
+.claude/
+.idea/
+.cursor/
+.gemini/
+.specstory/
+.aider*
+.continue/
+.windsurf/
+.codeium/
+.copilot/
+/android/shellcheck-v*
+/github-upload-*
+CLAUDE.md
+AGENTS.md
+/skills/
+GEMINI.md
+MEMORY.md
+memory/
+settings.local.json
+tools/compare*.py
+tools/gen_consts.py
+tools/py_raw.py
+tools/ref_*.py
+tools/word_diff.py
+*.pdf
+*.epub
+*.mp3
+
+.DS_Store
+
+# Test recordings made while comparing voices
+/comparison-audio
+*.wav
+# ...except the project's own voice samples (a few hundred kilobytes each, CC0, see voices/LICENCE.txt)
+!/voices/*.wav
+/export-test
+/export-book
+/export-book-old
+/export-book-v2

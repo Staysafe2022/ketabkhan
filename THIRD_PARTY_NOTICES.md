@@ -1,0 +1,103 @@
+# Credits and licences
+
+Ketab Khan stands on the work of many people. Thank you to all of them.
+
+**Licences in one place.** Ketab Khan is free to use and share and is not for sale. Our own code is MIT. The translation and speech models
+are CC BY-NC 4.0 (non-commercial), and one pronunciation word list compiled into the program is GNU GPL; the tables below name each
+one. Together these mean the complete apps can be used and passed on for free, with the source and these notices, but not sold.
+
+## Special thanks: GrapheneOS
+
+The way this app protects its users follows the [GrapheneOS PDF Viewer](https://github.com/GrapheneOS/PdfViewer). Its source
+was read closely and its design followed: pdf.js in a locked-down, sandboxed frame, a strict content security policy, a
+WebView with network and file access turned off, no internet permission on Android, and reproducible Android builds.
+Specifically, taken from its source (release 33): `targetSandboxVersion` 2 and memory tagging in the Android manifest; a web view with
+network loads, file access and content access off, no cache and no cookies; every request answered inside the app; a strict
+Content-Security-Policy on the page and one on the script that pdf.js runs in the background; the same list of 29 browser powers,
+all switched off; no JavaScript evaluation; no system fonts; a limit of 8,388,608 pixels on a drawn page; a minimum web view
+version of 133; no internet and no storage permission; and reproducible Android builds. Where this app differs, the README says so.
+Any mistakes in this app are our own, and GrapheneOS does not endorse or support it.
+
+The GrapheneOS PDF Viewer is under the MIT licence:
+
+> Copyright © 2017-2025 GrapheneOS
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+> files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+> modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+> Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+> OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+> LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+> CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Models carried by the apps
+
+| Component | Used for | By | Licence |
+|---|---|---|---|
+| [NLLB-200](https://huggingface.co/facebook/nllb-200-3.3B) 3.3B (Mac) and distilled 600M (Android) | Translation | Meta AI | CC BY-NC 4.0, **non-commercial** |
+| [CTranslate2 conversion of NLLB 3.3B](https://huggingface.co/OpenNMT/nllb-200-3.3B-ct2-int8) | Translation model in the format the app reads | OpenNMT | CC BY-NC 4.0, **non-commercial** |
+| [pocket-tts-farsi-v2](https://huggingface.co/mehdi-hf/pocket-tts-farsi-v2) | Farsi speech | mehdi-hf | CC BY-NC 4.0, **non-commercial** |
+| One voice sample, `Andrea`, from [kyutai/tts-voices](https://huggingface.co/kyutai/tts-voices) (`voice-donations/`); prepared by the app as clean 24 kHz PCM WAV (5 s of active speech, loudness evened, metadata stripped) | The voice «صدای دیگر» | A volunteer of the Unmute Voice Donation Project, collected by Kyutai | CC0 (public domain) |
+| One voice sample of the app owner's own voice (`seda14.wav`: 5 seconds, recorded and cleaned by the owner) | The voice «صدای اصلی» | The app owner's own voice, dedicated to the public domain by the owner (see `voices/LICENCE.txt`); it is read by the speech model above, so the non-commercial terms of that model still apply to the app's speech | CC0 (public domain) |
+| [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) | The speech model's design and its Mimi codec | Kyutai | CC BY 4.0 |
+| [Vosk small Farsi model](https://alphacephei.com/vosk/models) | Language data and listening checks | Alpha Cephei | Apache 2.0 |
+| [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo), CTranslate2 format by [deepdml](https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2) | Speech to text (Mac) | OpenAI; conversion by deepdml | MIT |
+| [PP-OCRv5 Arabic-script recogniser](https://github.com/PaddlePaddle/PaddleOCR) | Reading scanned pages | PaddlePaddle | Apache 2.0 |
+| [CMUdict](http://www.speech.cs.cmu.edu/cgi-bin/cmudict) | English pronunciation | Carnegie Mellon University | BSD-style, Copyright (C) 1993-2015 Carnegie Mellon University |
+| [Homo-GE2PE-Persian-HF](https://huggingface.co/mehdi-hf/Homo-GE2PE-Persian-HF) (a repackaging of [Homo-GE2PE-Persian](https://huggingface.co/MahtaFetrat/Homo-GE2PE-Persian)) | Turning Persian text into sounds, including the ezafe and words spelled alike (the pronunciation step before the voice) | Elnaz Rahmati et al.; repackaged by mehdi-hf | MIT (both cards). Trained on [HomoRich](https://huggingface.co/datasets/MahtaFetrat/HomoRich-G2P-Persian), CC0 |
+| [Kaamel-Dict](https://huggingface.co/datasets/MahtaFetrat/KaamelDict) (`src/kaamel_dict.zip`, compiled into the program) | A word list of pronunciations, used when the model has no answer | Mahta Fetrat et al. | **GNU GPL**: the dataset's card says «released under the GNU license» and tags it `gpl` without a version. The file we carry has about 111,000 words, the same pronunciation symbols and roughly the same size as that dataset; we have not compared it byte for byte. The dataset itself is built from other sources (ipa-dict, Tihu dictionary, Wiktionary and others), listed on its card. **Keep it under the GPL when passing the app on**: see the note below |
+| `src/ipa_dict.tsv` (compiled into the program) | A small word list of 3,777 pronunciations, tried before the larger list | Source not recorded | Unknown. 3,154 of its entries are identical to Kaamel-Dict's, so it is probably taken from it or from its sources, and is treated here like Kaamel-Dict until its origin is found |
+
+These models were changed only by converting them to run on a device. Their authors do not endorse this app.
+
+**A licence question we have not settled.** Kaamel-Dict is released under the GNU GPL, and the app carries a copy inside the program
+(`src/kaamel_dict.zip`, and possibly `src/ipa_dict.tsv`). Whether GPL terms reach a program that merely contains a word list is
+a legal question we cannot answer; the safe reading is that they may. Because the apps are free and their source is
+published, the simple way to stay on the right side is to keep that file under its GPL terms and pass the source on with the app,
+as the README says. The apps are not sold, so the non-commercial terms above are met. If the app were ever to be sold or closed, the
+list would have to be dropped or replaced with one under a permissive licence, or its authors asked for other terms.
+
+### How the model files were checked
+
+Each file was compared with its publisher's own copy (November 2026):
+
+- **Translation (NLLB 600M, 1.3B, 3.3B) and dictation (Whisper):** the same SHA-256 as Hugging Face lists; the 600M file was also
+  converted again from Meta's original and came out byte for byte the same.
+- **Listening model (Vosk):** every file identical to the publisher's zip.
+- **OCR model:** the same SHA-256 as PaddlePaddle's file on Hugging Face.
+- **Voice and pronunciation models:** these are our own conversions to ONNX, so no published checksum exists for them. Their
+  weights were compared number by number with the published originals (`mehdi-hf/pocket-tts-farsi-v2`,
+  `mehdi-hf/Homo-GE2PE-Persian-HF`) and are equal; the files contain only standard ONNX operations, no custom code.
+- **The voice model on Android and Windows** is an 8-bit copy of the same file (its weight matrices stored as 8-bit numbers,
+  made with ONNX Runtime's own quantization tool): a quarter of the size and faster on a phone. The Mac keeps the 32-bit file.
+- **ONNX Runtime and Vosk libraries (Mac):** the program body is identical to the publisher's download (only the code signature differs).
+
+[`MODELS.sha256`](MODELS.sha256) lists the SHA-256 of every model file and ready-made library in the apps, so anyone can check that a
+download carries exactly these files. Model files are data (numbers and tables); the app does not run code from them.
+
+## Software
+
+| Component | Used for | By | Licence |
+|---|---|---|---|
+| [pdf.js](https://github.com/mozilla/pdf.js) 6.5.438 | Opening PDFs. One function in `pdf.worker.mjs` (`runBidiTransform`) was changed to keep right-to-left letters in order | Mozilla | Apache 2.0, see `web/pdfjs/PDFJS_LICENSE` |
+| [CTranslate2](https://github.com/OpenNMT/CTranslate2) | Runs the translation model | OpenNMT | MIT, see `vendor/ct2include/LICENSE.ctranslate2` |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Runs the speech and OCR models | Microsoft | MIT |
+| [Vosk](https://github.com/alphacep/vosk-api) | Language data and listening checks | Alpha Cephei | Apache 2.0 |
+| [LAME](https://lame.sourceforge.io/) | Saving MP3s | The LAME project | LGPL, source and licence in `vendor/lame` |
+| [Vazirmatn](https://github.com/rastikerdar/vazirmatn) | The Farsi font | Saber Rastikerdar | SIL Open Font License 1.1 |
+| Rust libraries | See `Cargo.lock` for the full list and versions | Their authors | Mainly MIT and Apache 2.0, some Zlib, Unicode-3.0 and MPL-2.0 |
+
+## Using a voice
+
+The speech model's makers forbid copying anyone's voice without their explicit, lawful consent, and any use meant to deceive.
+«صدای من» is for your own voice only.
+
+## Noto Naskh Arabic (web/NotoNaskhArabic-Regular.ttf, web/NotoNaskhArabic-Bold.ttf)
+
+Used for the start page, the guide and the name in the top bar. Copyright 2014 Google Inc.; 2022 The Noto Project Authors (https://github.com/notofonts/arabic).
+Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org). The font may be used, copied and
+distributed with the app; it may not be sold by itself.
