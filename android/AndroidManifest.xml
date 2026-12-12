@@ -33,6 +33,8 @@
         android:usesCleartextTraffic="false"
         android:allowAudioPlaybackCapture="false"
         android:memtagMode="async"
+        android:nativeHeapZeroInitialized="true"
+        android:allowCrossUidActivitySwitchFromBelow="false"
         android:gwpAsanMode="always"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
