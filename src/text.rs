@@ -1023,10 +1023,6 @@ fn caption_block(page: &[String], foot: bool) -> Option<usize> {
     None
 }
 
-pub fn join_across_pages(pages: Vec<Vec<String>>) -> Vec<Vec<String>> {
-    join_across_pages_with_boxes(pages, Vec::new()).0
-}
-
 pub fn join_across_pages_with_boxes(
     pages: Vec<Vec<String>>,
     boxes: Vec<Vec<Vec<[f64; 5]>>>,
@@ -1523,10 +1519,6 @@ pub fn note_hints(raw: &[String]) -> NoteHints {
     NoteHints { labels: at.len(), last_label: at.last().map(|i| (*i as f64 + 1.0) / raw.len() as f64) }
 }
 
-pub fn skip_notes(notes: &mut NotesState, n: usize, paras: &[String], prev_page: &mut dyn FnMut(usize) -> Vec<String>) -> Vec<String> {
-    skip_notes_hinted(notes, n, paras, NoteHints::default(), &mut |k| (prev_page(k), NoteHints::default()))
-}
-
 pub fn skip_notes_hinted(notes: &mut NotesState, n: usize, paras: &[String], hints: NoteHints, prev_page: &mut dyn FnMut(usize) -> (Vec<String>, NoteHints)) -> Vec<String> {
     let labels = hints.labels;
     let mut state = if n > 1 { *notes.get(&(n - 1)).unwrap_or(&false) } else { false };
@@ -1624,12 +1616,6 @@ pub struct LLine {
     x0: f64,
     x1: f64,
     size: f64,
-}
-
-impl LLine {
-    pub fn geometry(&self) -> (f64, f64, f64, f64, f64) {
-        (self.top, self.bot, self.x0, self.x1, self.size)
-    }
 }
 
 const CONNECTING_FORMS: &[(char, char)] = &[

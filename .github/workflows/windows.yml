@@ -27,7 +27,7 @@ permissions:
 env:
   ORT_VERSION: "1.19.2"
   CT2_VERSION: "4.5.0"
-  MODELS_RELEASE: v1.81
+  MODELS_RELEASE: v1.82
 
 jobs:
   build:
@@ -60,7 +60,7 @@ jobs:
           $apk = if ("${{ matrix.edition }}" -eq "full") { "KetabKhan-Android.apk" } else { "KetabKhan-Android-lite.apk" }
           gh release download $env:MODELS_RELEASE --repo $env:GITHUB_REPOSITORY -p $apk -D apk
           if ($LASTEXITCODE -ne 0) { throw "Model package download failed" }
-          $expected = if ("${{ matrix.edition }}" -eq "full") { "f10d5ab20de451002069115e4f7fa2c16b3f01099b931eaaf3bacc027e94c2ea" } else { "43350b18da4407228d35f4e868c3d53c4ced01f25564fb76807e1e15214efcbb" }
+          $expected = if ("${{ matrix.edition }}" -eq "full") { "2030c8c4b1b0dcab436bdfec407cbc5b4061b00f286a5b016b810fb87b0c2873" } else { "68d23f402a026ea77fe3c2c2c19df4c447acad2daa3305b4e3bea9482e0d1704" }
           if ((Get-FileHash "apk/$apk" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw "Model package checksum mismatch" }
           Move-Item "apk/$apk" apk/models.zip
           Expand-Archive apk/models.zip -DestinationPath apk/x

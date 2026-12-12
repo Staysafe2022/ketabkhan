@@ -134,7 +134,7 @@ fn lame(root: &std::path::Path, android: bool) {
     }
     for e in std::fs::read_dir(root.join("vendor/lame/libmp3lame")).unwrap() {
         let p = e.unwrap().path();
-        if p.extension().map_or(false, |x| x == "c") {
+        if p.extension().is_some_and(|x| x == "c") {
             lame.file(p);
         }
     }

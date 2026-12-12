@@ -24,7 +24,7 @@ pub struct VoiceInfo {
 }
 
 /// The version shown in «درباره‌ی کتاب‌خوان». Keep it equal to android/AndroidManifest.xml (versionName) when a release is made.
-pub const APP_VERSION: &str = "1.81";
+pub const APP_VERSION: &str = "1.82";
 
 /// The first voice is the default for a new install. From version 1.80 the list is the reader's own voice (14: a 5-second
 /// clip of the owner, read by the voice engine) and one woman's voice (2, a CC0 donation). The Dec 2026 clarity test (share of
@@ -290,10 +290,6 @@ impl Speech {
         *self.last_play.lock().unwrap() = Some(Instant::now());
     }
 
-    pub fn synthesize(&self, text: &str, voice_id: &str, speed: f64, quick: bool, cancel: &(dyn Fn() -> bool + Sync)) -> Result<(Vec<f32>, usize), String> {
-        self.synthesize_in_order(text, voice_id, speed, quick, None, cancel)
-    }
-
     pub fn wake_waiters(&self) {
         self.busy.1.notify_all();
     }
@@ -531,6 +527,10 @@ pub fn voice_sample(data: &[u8], ext: &str) -> Result<(Vec<f32>, usize), String>
 pub struct Job {
     pub id: String,
     pub filename: String,
+    doc_id: String,
+    first_page: usize,
+    last_page: usize,
+    current_page: std::sync::atomic::AtomicUsize,
     status: Mutex<String>,
     error: Mutex<String>,
     done_chars: Mutex<usize>,
@@ -548,10 +548,14 @@ pub struct Job {
 }
 
 impl Job {
-    fn new(filename: String) -> Job {
+    fn new(filename: String, doc_id: String, first_page: usize, last_page: usize) -> Job {
         Job {
             id: new_token()[..32].to_string(),
             filename,
+            doc_id,
+            first_page,
+            last_page,
+            current_page: std::sync::atomic::AtomicUsize::new(first_page),
             status: Mutex::new("running".into()),
             error: Mutex::new(String::new()),
             done_chars: Mutex::new(0),
@@ -596,6 +600,10 @@ impl Job {
                "profile": profile,
                "reasons": reasons,
                "elapsedSeconds": self.started_at.elapsed().as_secs(),
+               "docId": self.doc_id,
+               "firstPage": self.first_page,
+               "lastPage": self.last_page,
+               "currentPage": self.current_page.load(Ordering::Relaxed),
                "filename": self.filename,
                "kind": if self.filename.ends_with(".pdf") { "pdf" } else { "audio" },
                "saved": self.saved.lock().unwrap().as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()})
@@ -622,8 +630,6 @@ fn unique_path(p: PathBuf) -> PathBuf {
 }
 
 pub const END_WORD: &str = "پایان متن.";
-
-pub const TYPED_NAME: &str = "متن من.txt";
 
 struct Mp3Req {
     doc: Arc<Document>,
@@ -922,6 +928,7 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
         let abort_ref = &abort;
         let export_speech = tts::ExportSpeech::default();
         let export_speech = &export_speech;
+        let r_job = job.clone();
         std::thread::scope(|s| -> Result<(), String> {
             // 3-stage pipeline: Stage 1 (G2P planner) -> Stage 2 (2 overlapping TTS batch workers) -> Stage 3 (ordered MP3/WAV writer).
             // Overlapping two batches in Stage 2 eliminates worker idle time on batch-tail sentences while bounding in-flight memory.
@@ -951,6 +958,10 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
                 };
                 for n in r_ref.first..=r_ref.last {
                     if cancel_ref() || abort_ref.load(Ordering::Relaxed) { return Ok(true); }
+                    r_job.current_page.store(n, Ordering::Relaxed);
+                    if !r_ref.doc.wait_for_picture(n, &|| cancel_ref() || abort_ref.load(Ordering::Relaxed)) {
+                        return Ok(true);
+                    }
                     let mut paras: Vec<String> = r_ref.doc.page_text(n, r_ref.opts).into_iter().filter(|p| p != crate::doc::PICTURE_PAGE).collect();
                     let append_end_word = r_ref.end_word && n == r_ref.last && !paras.is_empty();
                     if append_end_word && !rotate_voices {
@@ -1270,8 +1281,12 @@ fn run_pdf_job(job: Arc<Job>, doc: Arc<Document>, first: usize, last: usize, opt
             if job.cancelled.load(Ordering::SeqCst) {
                 return Err("cancelled".into());
             }
+            job.current_page.store(n, Ordering::Relaxed);
             tts::wait_for_power(&|| job.cancelled.load(Ordering::SeqCst));
             tts::cool_down();
+            if !doc.wait_for_picture(n, &|| job.cancelled.load(Ordering::SeqCst)) {
+                return Err("cancelled".into());
+            }
             let paras: Vec<String> = doc.page_text(n, opts).into_iter().filter(|p| p != crate::doc::PICTURE_PAGE).collect();
             if !paras.is_empty() {
                 pages.push((format!("صفحه {}", fa_digits(n)), paras));
@@ -2191,7 +2206,7 @@ impl App {
                     let rng = if first == last { format!("{first}") } else { format!("{first}-{last}") };
                     format!("{stem} - p{rng}.{format}")
                 };
-                let job = self.add_job(Job::new(out_name));
+                let job = self.add_job(Job::new(out_name, d.id.clone(), first, last));
                 let info = job.info();
                                 let end_word = req.get("endWord").and_then(|v| v.as_bool()).unwrap_or(last == d.n_pages && !d.is_typed.load(Ordering::Relaxed));
                 let poetry = req.get("poetry").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -2225,7 +2240,7 @@ impl App {
                 }
                 let stem = output_stem(std::path::Path::new(&d.name));
                 let rng = if first == 1 && last == d.n_pages { String::new() } else if first == last { format!(" - p{first}") } else { format!(" - p{first}-{last}") };
-                let job = self.add_job(Job::new(format!("{stem} - فارسی{rng}.pdf")));
+                let job = self.add_job(Job::new(format!("{stem} - فارسی{rng}.pdf"), d.id.clone(), first, last));
                 let info = job.info();
                 let opts = Opts { translate: true, ..Opts::default() };
                 std::thread::spawn(move || run_pdf_job(job, d, first, last, opts));

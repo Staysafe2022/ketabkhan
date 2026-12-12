@@ -115,10 +115,6 @@ pub fn rx(p: &str) -> &'static Regex {
     r
 }
 
-pub fn rx_i(p: &str) -> &'static Regex {
-    rx(&format!("(?i){p}"))
-}
-
 pub fn search(p: &str, s: &str) -> bool {
     rx(p).is_match(s).unwrap_or(false)
 }

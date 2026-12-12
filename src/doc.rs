@@ -101,6 +101,7 @@ pub struct Document {
     engines: Arc<Engines>,
     pub pdfjs: bool,
     given: Mutex<HashMap<usize, (Vec<u8>, usize, usize)>>,
+    picture_cv: std::sync::Condvar,
     ocr_fallback: Mutex<HashMap<usize, Vec<String>>>,
     /// Pages whose text layer has too few known Persian words (a font that maps letters wrongly, or just many names):
     /// read by OCR as a trial, with (wins, losses) so far. After three losses and no win the trials stop.
@@ -262,6 +263,7 @@ impl Document {
             engines,
             pdfjs,
             given: Mutex::new(HashMap::new()),
+            picture_cv: std::sync::Condvar::new(),
             ocr_fallback: Mutex::new(initial_fallbacks.into_iter().collect()),
             probes: Mutex::new((probes, 0, 0)),
             edits: Mutex::new(crate::edits::Edits::load_book(&edits_file)),
@@ -407,6 +409,26 @@ impl Document {
 
     pub fn give_picture(&self, n: usize, gray: Vec<u8>, w: usize, h: usize) {
         self.given.lock().unwrap().insert(n, (gray, w, h));
+        self.picture_cv.notify_all();
+    }
+
+    pub fn wait_for_picture(&self, n: usize, cancel: &dyn Fn() -> bool) -> bool {
+        if !self.pdfjs || self.engines.ocr.is_none() {
+            return true;
+        }
+        loop {
+            if cancel() {
+                return false;
+            }
+            if !self.st.lock().unwrap().scanned.contains(&n) {
+                return true;
+            }
+            let given = self.given.lock().unwrap();
+            if given.contains_key(&n) {
+                return true;
+            }
+            let _ = self.picture_cv.wait_timeout(given, std::time::Duration::from_millis(80)).unwrap_or_else(|e| e.into_inner());
+        }
     }
 
     /// Counts a trial page's outcome; after three trials lost and none won, the other trial pages keep their own text
@@ -424,6 +446,7 @@ impl Document {
                 given.remove(&n);
                 fallback.remove(&n);
             }
+            self.picture_cv.notify_all();
         }
     }
 
@@ -1276,6 +1299,7 @@ pub fn open_typed(name: &str, text: &str, finglish: bool, engines: Arc<Engines>)
         engines,
         pdfjs: false,
         given: Mutex::new(HashMap::new()),
+        picture_cv: std::sync::Condvar::new(),
         ocr_fallback: Mutex::new(HashMap::new()),
         probes: Mutex::new((HashSet::new(), 0, 0)),
         edits: Mutex::new(crate::edits::Edits::default()),
@@ -1290,6 +1314,51 @@ pub fn open_typed(name: &str, text: &str, finglish: bool, engines: Arc<Engines>)
 
 pub fn open_pages(name: &str, pages: Vec<Vec<String>>, engines: Arc<Engines>) -> Arc<Document> {
     Document::new(name, pages, Vec::new(), Vec::new(), engines, None)
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn dummy_ocr(_: &[u8], _: usize, _: usize, _: &mut crate::ocr::Trace) -> Vec<String> {
+        Vec::new()
+    }
+
+    #[test]
+    fn wait_for_picture_wakes_when_picture_is_given() {
+        let engines = Arc::new(Engines { ocr: Some(Box::new(dummy_ocr)), translate: None });
+        let doc = open_pages("scan.pdf", vec![Vec::new()], engines);
+        let mut doc = Arc::try_unwrap(doc).unwrap_or_else(|_| panic!("unique"));
+        doc.pdfjs = true;
+        doc.st.lock().unwrap().scanned.insert(1);
+        let doc = Arc::new(doc);
+        let d2 = doc.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            d2.give_picture(1, vec![255; 16], 4, 4);
+        });
+        assert!(doc.wait_for_picture(1, &|| false));
+        t.join().unwrap();
+    }
+
+    #[test]
+    fn wait_for_picture_stops_when_cancelled() {
+        let engines = Arc::new(Engines { ocr: Some(Box::new(dummy_ocr)), translate: None });
+        let doc = open_pages("scan.pdf", vec![Vec::new()], engines);
+        let mut doc = Arc::try_unwrap(doc).unwrap_or_else(|_| panic!("unique"));
+        doc.pdfjs = true;
+        doc.st.lock().unwrap().scanned.insert(1);
+        let doc = Arc::new(doc);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let c2 = cancel.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            c2.store(true, Ordering::SeqCst);
+        });
+        assert!(!doc.wait_for_picture(1, &|| cancel.load(Ordering::SeqCst)));
+        t.join().unwrap();
+    }
 }
 
 

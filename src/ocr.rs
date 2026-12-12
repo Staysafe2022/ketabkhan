@@ -6,7 +6,7 @@ use crate::phon::pronounce_word;
 use crate::pyre::*;
 use crate::text::rtl;
 use crate::vocab::{farsi_words, models_dir, nllb_sp};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 #[derive(Clone, Debug)]
 pub struct Line {
@@ -336,10 +336,6 @@ fn zoom_bilinear(img: &[f32], h: usize, w: usize, oh: usize, ow: usize) -> Vec<f
         }
     }
     out
-}
-
-pub fn fa_read_line(gray: &[u8], h: usize, w: usize) -> String {
-    read_line(gray, h, w, 1.0, 0.06)
 }
 
 // The phone's own line finder (no Apple Vision): the recognizer reads more words right from a line drawn a little wider,
@@ -689,10 +685,6 @@ pub struct Trace {
     pub whole: Vec<String>,
     #[serde(skip)]
     pub whole_positions: Vec<Line>,
-}
-
-pub fn ocr_gray(gray: &[u8], w: usize, h: usize) -> Vec<String> {
-    ocr_gray_traced(gray, w, h, &mut Trace::default())
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
@@ -1428,8 +1420,6 @@ fn fix_ocr_farsi_first(text: &str) -> String {
 pub fn ready() -> bool {
     true
 }
-
-pub static OCR_LOCK: Mutex<()> = Mutex::new(());
 
 #[cfg(test)]
 mod tests {

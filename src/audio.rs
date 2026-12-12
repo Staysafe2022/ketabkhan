@@ -395,10 +395,6 @@ fn tone_power(x: &[f32], rate: usize, f: f64) -> f64 {
     (s1 * s1 + s2 * s2 - c * s1 * s2).max(0.0)
 }
 
-pub fn tone_level(x: &[f32], rate: usize, f: f64) -> f64 {
-    tone_power(x, rate, f)
-}
-
 pub fn mains_hum(x: &[f32], rate: usize) -> Option<f64> {
     if x.len() < rate {
         return None;

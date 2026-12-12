@@ -157,10 +157,6 @@ impl SentencePiece {
         sp
     }
 
-    pub fn id_to_piece(&self, id: u32) -> &str {
-        self.pieces.get(id as usize).map(|s| s.as_str()).unwrap_or("")
-    }
-
     pub fn piece_to_id(&self, p: &str) -> u32 {
         self.piece_id.get(p).copied().unwrap_or(self.unk_id)
     }

@@ -1582,7 +1582,6 @@ $("moreTools").addEventListener('keydown', e => {
   if (e.key === 'Escape' && $("moreTools").open) { e.preventDefault(); $("moreTools").open = false; $("moreTools").querySelector('summary').focus(); }
 });
 $("helpBtn").onclick = $("welcomeHelp").onclick = () => openPanel("helpPanel");
-if ($("helpSettings")) $("helpSettings").onclick = () => { $("helpPanel").hidden = true; openPanel("settings"); };
 $("openFileBtn").onclick = $("welcomeOpen").onclick = () => $("fileInput").click();
 // a soft bell when the start page opens: three rising notes, made here (no sound file). Browsers may hold it back until the first tap.
 function startChime() {
@@ -3334,13 +3333,6 @@ function applyCursor(size) {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// Page n is where the book's text begins: no page before it has text (covers are often pictures).
-async function atBookStart(n) {
-  if (n > 3) return false;
-  for (let k = 1; k < n; k++) if ((await getParas(k)).length) return false;
-  return true;
-}
-
 // fromOff: start at the sentence holding this offset of paragraph i (a click on it); the book's
 // name is said only when reading starts at the very beginning
 async function readFrom(i, fromOff = 0, opts = {}) {
@@ -3950,22 +3942,21 @@ $("mp3Start").onclick = async () => {
   syncExportControls();
   try {
     if (S.doc.engine === "pdfjs") {
-      // Only render pages that actually need OCR (letters < 0) instead of serially rendering every digital PDF page!
+      // Stream scanned pages just ahead of export instead of OCRing the entire book before starting.
       let scansOnly = null;
       try {
         const lens = await jget(`/api/lengths?doc=${S.doc.id}&scans=1`);
         if (lens && Array.isArray(lens.letters)) scansOnly = lens.letters;
       } catch (_) {}
-      const toPrep = [];
-      for (let n = first; n <= last; n++) {
-        if (!scansOnly || scansOnly[n - 1] < 0) toPrep.push(n);
-      }
-      if (toPrep.length) {
-        $("mp3Status").hidden = false;
-        for (let idx = 0; idx < toPrep.length; idx++) {
-          const n = toPrep[idx];
-          $("mp3Text").textContent = `آماده کردن صفحه‌های اسکن‌شده… ${fa(idx + 1)} از ${fa(toPrep.length)}`;
-          await pageReq(`/api/page?doc=${S.doc.id}&n=${n}&rev=${!!S.settings.reversed}&yeh=${!!S.settings.persianYeh}&tr=false`, n);
+      exportPrep = { docId: S.doc.id, scans: scansOnly, sent: new Set(), busy: false };
+      let seeded = 0;
+      for (let n = first; n <= last && seeded < 2; n++) {
+        if (!scansOnly || scansOnly[n - 1] < 0) {
+          $("mp3Status").hidden = false;
+          $("mp3Text").textContent = `آماده کردن صفحه‌ی ${fa(n)}…`;
+          await givePicture(n, S.doc.id);
+          exportPrep.sent.add(n);
+          seeded++;
         }
       }
     }
@@ -4042,6 +4033,32 @@ function timeLeft(progress) {
   const span = left < 50 ? "کمتر از یک دقیقه" : h ? `حدود ${fa(h)} ساعت${m ? " و " + fa(m) + " دقیقه" : ""}` : `حدود ${fa(Math.max(1, m))} دقیقه`;
   return `${span} مانده · حدود ساعت ${clock} آماده است`;
 }
+let exportPrep = { docId: null, scans: null, sent: new Set(), busy: false };
+async function pumpExportPictures(j) {
+  if (!j || j.status !== "running" || !S.doc || S.doc.engine !== "pdfjs" || S.doc.id !== j.docId || exportPrep.busy) return;
+  exportPrep.busy = true;
+  try {
+    if (exportPrep.docId !== j.docId) {
+      let scans = null;
+      try {
+        const lens = await jget(`/api/lengths?doc=${j.docId}&scans=1`);
+        if (lens && Array.isArray(lens.letters)) scans = lens.letters;
+      } catch (_) {}
+      exportPrep = { docId: j.docId, scans, sent: new Set(), busy: true };
+    }
+    const cur = Math.max(j.firstPage || 1, j.currentPage || j.firstPage || 1);
+    const end = Math.min(j.lastPage || S.doc.pages, cur + 3);
+    for (let n = cur; n <= end; n++) {
+      if (!job || job.id !== j.id || job.status !== "running" || !S.doc || S.doc.id !== j.docId) break;
+      if (exportPrep.sent.has(n)) continue;
+      if (exportPrep.scans && exportPrep.scans[n - 1] >= 0) continue;
+      await givePicture(n, j.docId);
+      exportPrep.sent.add(n);
+    }
+  } catch (_) {} finally {
+    exportPrep.busy = false;
+  }
+}
 async function poll() {
   clearTimeout(pollT);
   try { job = await jget("/api/job?id=" + job.id); } catch (e) { pollT = setTimeout(poll, 2000); return; }
@@ -4060,6 +4077,7 @@ async function poll() {
     diagnostics.textContent = takeDiagText(job.profile, job.reasons, job.elapsedSeconds);
   } else diagnostics.hidden = true;
   if (job.status === "running") {
+    pumpExportPictures(job);
     if ($("mp3Cancel").disabled) {
       $("mp3Text").textContent = "در حال توقف و ذخیره‌ی بخش آماده…";
       pollT = setTimeout(poll, 700); return;
@@ -4068,7 +4086,7 @@ async function poll() {
     $("mp3Pct").textContent = fa(pct) + "%";
     $("mp3Eta").textContent = job.lowBattery ? "" : timeLeft(job.progress);
     $("mp3Text").classList.toggle("hot", job.heat >= 2 || !!job.lowBattery);
-    $("mp3Text").textContent = job.lowBattery ? "باتری کم است (۲۰٪ یا کمتر). کار متوقف شده است و با وصل کردن شارژر خودش ادامه پیدا می‌کند." : job.heat >= 2 ? (job.heat >= 3 ? "دستگاه خیلی داغ شده است. کار تا خنک شدن آن متوقف شده است و بعد خودش ادامه پیدا می‌کند." : "دستگاه داغ شده است. برای سلامت آن، کار آهسته‌تر پیش می‌رود.") : pdf ? "در حال ترجمه…" : (pct === 0 ? "در حال آماده کردن نخستین بخش… (ممکن است چند ثانیه تا چند دقیقه طول بکشد)" : `در حال ساختن… تا اینجا ${len} صدا`);
+    $("mp3Text").textContent = job.lowBattery ? "باتری کم است (۲۰٪ یا کمتر). کار متوقف شده است و با وصل کردن شارژر خودش ادامه پیدا می‌کند." : job.heat >= 2 ? (job.heat >= 3 ? "دستگاه خیلی داغ شده است. کار تا خنک شدن آن متوقف شده است و بعد خودش ادامه پیدا می‌کند." : "دستگاه داغ شده است. برای سلامت آن، کار آهسته‌تر پیش می‌رود.") : pdf ? "در حال ترجمه…" : (pct === 0 ? (S.doc?.scanned && job.currentPage >= 1 ? `در حال خواندن و آماده کردن بخش نخست (صفحه‌ی ${fa(job.currentPage)})…` : "در حال آماده کردن نخستین بخش… (ممکن است چند ثانیه تا چند دقیقه طول بکشد)") : `در حال ساختن… تا اینجا ${len} صدا`);
     pollT = setTimeout(poll, 700); return;
   }
   syncExportControls();
@@ -4518,14 +4536,6 @@ async function sendEdit(body, keep) {
 
 // editing a paragraph: a window with a large box, over the page
 let editing = { shown: null };
-function openParaEditor(p) {
-  const shown = S.paras[+p.dataset.i];
-  if (shown === undefined) return;
-  editing = { shown };
-  $("paraText").value = shown;
-  openPanel("paraPanel");
-  $("paraText").focus();
-}
 // editing in the page itself: in edit mode every paragraph is a box to type in (select, type, Delete, paste work as in any editor);
 // leaving a paragraph saves it (all text removed: the paragraph is taken out)
 function armParagraphs() {
@@ -5099,27 +5109,6 @@ let figList = null, figDoc = null;
 async function figures() {
   if (figDoc !== S.doc.id) { figList = (await (await api(`/api/figures?doc=${S.doc.id}`)).json()).figures || []; figDoc = S.doc.id; }
   return figList;
-}
-// where the listener is now: the paragraph being read, else the top of the page
-async function jumpFigure(dir) {
-  if (!S.doc) return false;
-  const list = await figures();
-  if (!list.length) { toast("در این کتاب شکل یا تصویری پیدا نشد."); vstatus("شکلی پیدا نشد."); return false; }
-  const cur = currentPiece();
-  const at = cur && cur.page === S.page ? cur.p : -1;
-  const before = (f) => f[0] < S.page || (f[0] === S.page && f[1] <= at);
-  const after = (f) => f[0] > S.page || (f[0] === S.page && f[1] > at);
-  const pick = dir > 0 ? list.find(after) : [...list].reverse().find(f => f[0] < S.page || (f[0] === S.page && f[1] < Math.max(at, 0)));
-  if (!pick) { toast(dir > 0 ? "شکل دیگری بعد از این نیست." : "شکل دیگری قبل از این نیست."); return false; }
-  const idx = list.indexOf(pick) + 1;
-  stopReading();
-  await loadPage(pick[0]);
-  const i = translating() ? 0 : Math.min(pick[1], Math.max(0, S.paras.length - 1));
-  buzz(50);
-  toast(`شکل ${fa(idx)} از ${fa(list.length)}`);
-  ensureAudio();
-  readFrom(i);
-  return true;
 }
 
 // ---- the writing window can be made wider or narrower (the width is remembered)

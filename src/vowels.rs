@@ -123,48 +123,6 @@ pub fn features(a: &[f32]) -> Vec<[f32; N_CEPS - 1]> {
     out
 }
 
-/// Time-warped distance between two feature runs, per step of the warping path.
-pub fn dtw(a: &[[f32; N_CEPS - 1]], b: &[[f32; N_CEPS - 1]]) -> f32 {
-    let (n, m) = (a.len(), b.len());
-    if n == 0 || m == 0 {
-        return f32::MAX;
-    }
-    let d = |i: usize, j: usize| a[i].iter().zip(&b[j]).map(|(x, y)| (x - y) * (x - y)).sum::<f32>().sqrt();
-    let inf = f32::MAX / 4.0;
-    let mut cost = vec![inf; n * m];
-    let mut steps = vec![0u32; n * m];
-    // a band keeps the path from wandering (half the length of the longer, at least 20 frames)
-    let band = (n.max(m) / 2).max(20);
-    for i in 0..n {
-        let centre = i * m / n;
-        let (lo, hi) = (centre.saturating_sub(band), (centre + band).min(m - 1));
-        for j in lo..=hi {
-            let here = d(i, j);
-            let (best, st) = if i == 0 && j == 0 {
-                (0.0, 0)
-            } else {
-                let mut best = (inf, 0);
-                if i > 0 && cost[(i - 1) * m + j] < best.0 {
-                    best = (cost[(i - 1) * m + j], steps[(i - 1) * m + j]);
-                }
-                if j > 0 && cost[i * m + j - 1] < best.0 {
-                    best = (cost[i * m + j - 1], steps[i * m + j - 1]);
-                }
-                if i > 0 && j > 0 && cost[(i - 1) * m + j - 1] <= best.0 {
-                    best = (cost[(i - 1) * m + j - 1], steps[(i - 1) * m + j - 1]);
-                }
-                best
-            };
-            if best < inf {
-                cost[i * m + j] = best + here;
-                steps[i * m + j] = st + 1;
-            }
-        }
-    }
-    let last = cost[n * m - 1];
-    if last >= inf { f32::MAX } else { last / steps[n * m - 1].max(1) as f32 }
-}
-
 /// The versions of a word's phonemes with one short vowel changed (the word as written first).
 pub fn variants(phonemes: &str) -> Vec<String> {
     let chars: Vec<char> = phonemes.chars().collect();

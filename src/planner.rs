@@ -173,19 +173,6 @@ pub fn plan_phrases(sentence: &str, g2p: &LexiconG2P, tok: &SentencePiece) -> Re
     Ok(out)
 }
 
-pub fn pack_phrases(plan: Vec<(String, f64)>) -> Vec<(String, f64)> {
-    let mut groups: Vec<(String, f64)> = Vec::new();
-    for (ph, gap) in plan {
-        if !groups.is_empty() && gap != STRONG_GAP {
-            let g = groups.last_mut().unwrap();
-            g.0 = format!("{} {ph}", g.0);
-        } else {
-            groups.push((ph, gap));
-        }
-    }
-    groups
-}
-
 
 fn function_word(w: &str) -> bool {
     TTS_FUNCTION_WORDS.contains(&w) || ["Ce", "ham", "na", "?agar", "?amA", "Con", "zirA", "hattA", "?ammA"].contains(&w)
