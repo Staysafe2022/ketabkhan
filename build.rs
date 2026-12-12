@@ -68,16 +68,16 @@ fn main() {
     }
     if android {
         let ct2 = root.join("android/build/ct2");
-        cc::Build::new()
-            .cpp(true)
+        let mut shim = cc::Build::new();
+        shim.cpp(true)
             .std("c++17")
             .file("native/ct2_shim.cpp")
             .include(root.join("android/toolchain/ct2-src/include"))
             .cpp_link_stdlib(None)
-            .flag(prefix_map(&root))
             .warnings(false)
-            .opt_level(2)
-            .compile("ct2_shim");
+            .opt_level(2);
+        harden_android_cc(&mut shim, &root);
+        shim.compile("ct2_shim");
         println!("cargo:rustc-link-search=native={}", ct2.display());
         println!("cargo:rustc-link-lib=static=ctranslate2");
         println!("cargo:rustc-link-lib=static=omp");
@@ -130,7 +130,7 @@ fn main() {
 fn lame(root: &std::path::Path, android: bool) {
     let mut lame = cc::Build::new();
     if android {
-        lame.flag(prefix_map(root));
+        harden_android_cc(&mut lame, root);
     }
     for e in std::fs::read_dir(root.join("vendor/lame/libmp3lame")).unwrap() {
         let p = e.unwrap().path();
@@ -146,6 +146,14 @@ fn lame(root: &std::path::Path, android: bool) {
         .opt_level(3)
         .compile("mp3lame");
     println!("cargo:rerun-if-changed=vendor/lame");
+}
+
+fn harden_android_cc(cc: &mut cc::Build, root: &std::path::Path) {
+    cc.flag(prefix_map(root))
+        .flag("-fstack-protector-strong")
+        .define("_FORTIFY_SOURCE", Some("2"))
+        .flag("-ftrivial-auto-var-init=zero")
+        .flag("-mbranch-protection=standard");
 }
 
 /// (Android: this Mac's folder names left out of the library's file names, e.g. in assert messages,

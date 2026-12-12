@@ -17,6 +17,7 @@ REL=../../toolchain/ct2-src
 
 VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$SRC/python/ctranslate2/version.py")
 FLAGS=(-std=c++17 -O3 -fPIC -DNDEBUG -fopenmp -ffunction-sections -fdata-sections
+  -fstack-protector-strong -D_FORTIFY_SOURCE=2 -ftrivial-auto-var-init=zero -mbranch-protection=standard
   -DCT2_ARM64_BUILD -DCT2_WITH_RUY -DCT2_WITH_CPU_DISPATCH "-DCTRANSLATE2_VERSION=\"$VERSION\""
   -I"$REL/include" -I"$REL/src" -I"$REL/third_party" -I"$REL/third_party/spdlog/include"
   -I"$REL/third_party/ruy" -w)
