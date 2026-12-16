@@ -702,6 +702,18 @@
       <label class="check"><input type="checkbox" id="allowShotsMac"> <span>اجازه‌ی عکس و فیلم گرفتن از پنجره‌ی کتاب‌خوان</span></label>
       <p class="editnote">خاموش (پیش‌فرض، امن‌تر): برنامه‌های دیگر نمی‌توانند از پنجره‌ی کتاب‌خوان عکس یا فیلم بگیرند و پنجره در اسکرین‌شات خالی دیده می‌شود. خودتان هم نمی‌توانید اسکرین‌شات بگیرید؛ برای آن، این را روشن کنید.</p>
     </div>
+    <div class="field" data-set="safe" id="backupField">
+      <label for="backupPass">پشتیبان‌گیری رمزگذاری‌شده (انتقال بین دستگاه‌ها)</label>
+      <p class="editnote">تنظیمات، فهرست تلفظ‌ها، ویرایش‌های کتاب‌ها و نشانه‌ها در یک فایل رمزگذاری‌شده و آفلاین ذخیره می‌شوند. برای انتقال بین مک، اندروید و ویندوز، یک رمز دست‌کم ۸ نویسه‌ای وارد کنید.</p>
+      <div class="inline">
+        <input type="password" id="backupPass" class="grow" placeholder="رمز پشتیبان (دست‌کم ۸ نویسه)" aria-label="رمز پشتیبان" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" dir="ltr">
+      </div>
+      <div class="inline">
+        <button type="button" id="backupExport" class="primary">ساخت فایل پشتیبان</button>
+        <button type="button" id="backupImport">بازیابی از فایل پشتیبان</button>
+        <input type="file" id="backupImportFile" accept=".khana-backup,application/octet-stream" hidden>
+      </div>
+    </div>
     <div class="field" data-set="safe" id="forgetField">
       <label>اطلاعات کتاب‌خوان روی این دستگاه</label>
       <p class="editnote">کتاب‌خوان این‌ها را روی همین دستگاه نگه می‌دارد: ویرایش‌های شما (که جمله‌هایی از کتاب‌ها در آن‌هاست)، صدای ضبط‌شده‌ی شما، تنظیمات، فهرست اصلاح تلفظ و نشانه‌ها و یادداشت‌های شما. با این دکمه همه پاک می‌شود. نسخه‌های «کتاب‌های اخیر» هم پاک می‌شوند. فایل‌های MP3 و PDF که ذخیره کرده‌اید و خودِ کتاب‌ها در جای اصلی‌شان پاک نمی‌شوند؛ آن‌ها را خودتان پاک کنید.</p>

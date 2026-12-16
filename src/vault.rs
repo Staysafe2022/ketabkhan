@@ -15,6 +15,10 @@ const NONCE_LEN: usize = 16;
 const TAG_LEN: usize = 32;
 const HEADER_LEN: usize = MAGIC.len() + NONCE_LEN;
 const MAX_VAULT_BYTES: usize = 256 * 1024 * 1024;
+const BACKUP_MAGIC: &[u8; 12] = b"KHANA-BKP-V1";
+const BACKUP_SALT_LEN: usize = 16;
+const BACKUP_ITER: u32 = 300_000;
+const MAX_BACKUP_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct VaultKey {
@@ -263,6 +267,43 @@ pub fn migrate_to_plain(
     }, finish)
 }
 
+/// Encrypts a portable offline backup blob with a user passphrase (PBKDF2-HMAC-SHA256 + Encrypt-then-MAC).
+pub fn encrypt_backup(password: &str, plaintext: &[u8]) -> Result<Vec<u8>, String> {
+    if lock::normalize(password).chars().count() < 8 {
+        return Err("رمز پشتیبان باید دست‌کم ۸ نویسه باشد.".into());
+    }
+    if plaintext.len() > MAX_BACKUP_BYTES {
+        return Err("حجم پشتیبان خیلی بزرگ است.".into());
+    }
+    let salt = crate::app::random_bytes::<BACKUP_SALT_LEN>();
+    let key = derive_key(password, &salt, BACKUP_ITER);
+    let ct = encrypt_with_key(&key, plaintext).map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(BACKUP_MAGIC.len() + BACKUP_SALT_LEN + 4 + ct.len());
+    out.extend_from_slice(BACKUP_MAGIC);
+    out.extend_from_slice(&salt);
+    out.extend_from_slice(&BACKUP_ITER.to_be_bytes());
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
+/// Decrypts and authenticates a portable offline backup blob.
+pub fn decrypt_backup(password: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+    let hdr = BACKUP_MAGIC.len() + BACKUP_SALT_LEN + 4;
+    if data.len() < hdr + HEADER_LEN + TAG_LEN
+        || data.len() > MAX_BACKUP_BYTES + hdr + HEADER_LEN + TAG_LEN
+        || &data[..BACKUP_MAGIC.len()] != BACKUP_MAGIC
+    {
+        return Err("فایل پشتیبان معتبر نیست یا آسیب دیده است.".into());
+    }
+    let salt = &data[BACKUP_MAGIC.len()..BACKUP_MAGIC.len() + BACKUP_SALT_LEN];
+    let iter = u32::from_be_bytes(data[BACKUP_MAGIC.len() + BACKUP_SALT_LEN..hdr].try_into().unwrap());
+    if !(10_000..=1_000_000).contains(&iter) {
+        return Err("فایل پشتیبان معتبر نیست یا آسیب دیده است.".into());
+    }
+    let key = derive_key(password, salt, iter);
+    decrypt_with_key(&key, &data[hdr..]).ok_or_else(|| "رمز اشتباه است یا فایل پشتیبان آسیب دیده است.".into())
+}
+
 /*
  * Migration uses per-file atomic writes and restores completed writes when an I/O error or
  * lock-record commit error occurs. A sudden power loss between file renames is not a filesystem-
@@ -317,5 +358,17 @@ mod tests {
         let blob = std::fs::read(path).unwrap();
         assert!(is_encrypted(&blob));
         assert_eq!(decrypt_with_key(&key, &blob).unwrap(), b"private settings");
+    }
+
+    #[test]
+    fn backup_roundtrip_and_wrong_password() {
+        assert!(encrypt_backup("short", b"{}").is_err());
+        let payload = br#"{"v":1,"settings":{"voice":"seda14"},"edits":{}}"#;
+        let mut blob = encrypt_backup("strong-pass-1234", payload).unwrap();
+        assert_eq!(decrypt_backup("strong-pass-1234", &blob).unwrap(), payload);
+        assert!(decrypt_backup("wrong-pass-1234", &blob).is_err());
+        let last = blob.len() - 1;
+        blob[last] ^= 1;
+        assert!(decrypt_backup("strong-pass-1234", &blob).is_err());
     }
 }

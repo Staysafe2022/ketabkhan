@@ -76,6 +76,48 @@ fn marks_file(k: &str) -> Option<PathBuf> {
     recent_key(k).map(|k| data_dir().join("edits").join(format!("marks-{k}.json")))
 }
 
+fn valid_edit_filename(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 160
+        && name.ends_with(".json")
+        && !name.starts_with('.')
+        && !name.contains("..")
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if clean.is_empty() || !clean.len().is_multiple_of(4) {
+        return Err("داده‌ی فایل معتبر نیست.".into());
+    }
+    let val = |b: u8| -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let mut out = Vec::with_capacity(clean.len() * 3 / 4);
+    for (i, chunk) in clean.chunks_exact(4).enumerate() {
+        let last = i + 1 == clean.len() / 4;
+        let pad = if last { chunk.iter().rev().take_while(|&&b| b == b'=').count() } else { 0 };
+        if pad > 2 {
+            return Err("داده‌ی فایل معتبر نیست.".into());
+        }
+        let a = val(chunk[0]).ok_or("داده‌ی فایل معتبر نیست.")?;
+        let b = val(chunk[1]).ok_or("داده‌ی فایل معتبر نیست.")?;
+        let c = if pad == 2 { 0 } else { val(chunk[2]).ok_or("داده‌ی فایل معتبر نیست.")? };
+        let d = if pad >= 1 { 0 } else { val(chunk[3]).ok_or("داده‌ی فایل معتبر نیست.")? };
+        out.push((a << 2) | (b >> 4));
+        if pad < 2 { out.push((b << 4) | (c >> 2)); }
+        if pad == 0 { out.push((c << 6) | d); }
+    }
+    Ok(out)
+}
+
 const MAX_MARKS: usize = 500;
 
 fn clean_marks(v: &Value) -> Vec<Value> {
@@ -2445,6 +2487,62 @@ impl App {
                 crate::platform::reveal(&p);
                 Ok(reply_json(&json!({"ok": true})))
             }
+            "backup_export_post" => {
+                let req = body_json()?;
+                let pw = req.get("password").and_then(Value::as_str).unwrap_or("");
+                let mut settings = load_settings();
+                settings.insert("recent".into(), json!({}));
+                let mut edits = Map::new();
+                if let Ok(rd) = std::fs::read_dir(data_dir().join("edits")) {
+                    for entry in rd.flatten() {
+                        if edits.len() >= 2000 { break; }
+                        let name = entry.file_name().to_string_lossy().into_owned();
+                        if !valid_edit_filename(&name) || !entry.path().is_file() { continue; }
+                        if let Ok(raw) = crate::vault::read_bytes(&entry.path()) {
+                            if let Ok(text) = String::from_utf8(raw) {
+                                edits.insert(name, Value::String(text));
+                            }
+                        }
+                    }
+                }
+                let edits_count = edits.len();
+                let payload = serde_json::to_vec(&json!({"v": 1, "settings": settings, "edits": edits}))
+                    .map_err(|e| ApiError::Internal(e.to_string()))?;
+                let encrypted = crate::vault::encrypt_backup(pw, &payload).map_err(bad)?;
+                std::fs::create_dir_all(save_dir()).map_err(|e| ApiError::Internal(e.to_string()))?;
+                let p = save_dir().join("khana-backup.khana-backup");
+                crate::private_fs::atomic_write(&p, &encrypted).map_err(|e| ApiError::Internal(e.to_string()))?;
+                crate::platform::reveal(&p);
+                Ok(reply_json(&json!({"ok": true, "edits": edits_count})))
+            }
+            "backup_import_post" => {
+                let req = body_json()?;
+                let pw = req.get("password").and_then(Value::as_str).unwrap_or("");
+                let b64 = req.get("dataBase64").and_then(Value::as_str).unwrap_or("");
+                let raw = decode_base64(b64).map_err(bad)?;
+                let plain = crate::vault::decrypt_backup(pw, &raw).map_err(bad)?;
+                let v: Value = serde_json::from_slice(&plain).map_err(|_| bad("فایل پشتیبان معتبر نیست."))?;
+                if v.get("v").and_then(Value::as_u64) != Some(1) {
+                    return Err(bad("نسخه‌ی فایل پشتیبان پشتیبانی نمی‌شود."));
+                }
+                if let Some(Value::Object(mut s_obj)) = v.get("settings").cloned() {
+                    s_obj.remove("recent");
+                    save_settings(&s_obj).map_err(ApiError::Internal)?;
+                }
+                let mut restored_edits = 0usize;
+                if let Some(Value::Object(edits)) = v.get("edits") {
+                    let dir = data_dir().join("edits");
+                    std::fs::create_dir_all(&dir).map_err(|e| ApiError::Internal(e.to_string()))?;
+                    for (name, val) in edits.iter().take(2000) {
+                        if !valid_edit_filename(name) { continue; }
+                        let Some(text) = val.as_str() else { continue };
+                        if serde_json::from_str::<Value>(text).is_err() { continue; }
+                        crate::vault::write_bytes(&dir.join(name), text.as_bytes()).map_err(|e| ApiError::Internal(e.to_string()))?;
+                        restored_edits += 1;
+                    }
+                }
+                Ok(reply_json(&json!({"ok": true, "edits": restored_edits, "settings": load_settings()})))
+            }
             "reveal_post" => {
                 let j = self.jobs.lock().unwrap().get(q.get("id").map(|s| s.as_str()).unwrap_or("")).cloned();
                 let saved = j.and_then(|j| j.saved.lock().unwrap().clone()).filter(|p| cfg!(target_os = "android") || p.exists());
@@ -2515,6 +2613,19 @@ mod tests {
         assert!(first.len() > 1);
         assert!(first.iter().all(|(turn, _)| *turn == 0));
         assert_eq!(last, &(2, "فصل دوم".into()));
+    }
+
+    #[test]
+    fn backup_helpers_validate_filenames_and_base64() {
+        use super::{decode_base64, valid_edit_filename};
+        assert!(valid_edit_filename("abc123.json"));
+        assert!(valid_edit_filename("marks-abc123.json"));
+        assert!(!valid_edit_filename("../etc/passwd.json"));
+        assert!(!valid_edit_filename(".hidden.json"));
+        assert!(!valid_edit_filename("foo.txt"));
+        assert_eq!(decode_base64("SGVsbG8=").unwrap(), b"Hello");
+        assert_eq!(decode_base64("S2hhbmE=\n").unwrap(), b"Khana");
+        assert!(decode_base64("!!!").is_err());
     }
 
     #[test]

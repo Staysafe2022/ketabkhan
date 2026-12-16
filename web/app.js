@@ -818,6 +818,43 @@ if ($("lexImport") && $("lexImportFile")) {
     } catch (_) { toast("این فایل خوانده نشد. یک فایل JSON درست انتخاب کنید."); }
   };
 }
+if ($("backupExport") && $("backupImport") && $("backupImportFile") && $("backupPass")) {
+  $("backupExport").onclick = async () => {
+    const password = $("backupPass").value;
+    if (password.trim().length < 8) return toast("رمز پشتیبان باید دست‌کم ۸ نویسه باشد.");
+    try {
+      const r = await jpost("/api/backup_export", { password });
+      $("backupPass").value = "";
+      toast(isAndroidShell()
+        ? `فایل پشتیبان آماده شد (${fa(r.edits || 0)} پرونده‌ی ویرایش). جای ذخیره را انتخاب کنید.`
+        : `فایل پشتیبان در پوشه‌ی Downloads ذخیره شد (${fa(r.edits || 0)} پرونده‌ی ویرایش).`);
+    } catch (e) { toast(e.message); }
+  };
+  $("backupImport").onclick = () => {
+    const password = $("backupPass").value;
+    if (password.trim().length < 8) return toast("اول رمز فایل پشتیبان را وارد کنید (دست‌کم ۸ نویسه).");
+    $("backupImportFile").click();
+  };
+  $("backupImportFile").onchange = async () => {
+    const file = $("backupImportFile").files[0];
+    $("backupImportFile").value = "";
+    if (!file) return;
+    if (file.size > 64 * 1024 * 1024) return toast("فایل پشتیبان خیلی بزرگ است.");
+    const password = $("backupPass").value;
+    if (password.trim().length < 8) return toast("اول رمز فایل پشتیبان را وارد کنید.");
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      const r = await jpost("/api/backup_import", { password, dataBase64: btoa(bin) });
+      $("backupPass").value = "";
+      if (r && r.settings) { S.settings = r.settings; applySettings(); renderLexicon(); }
+      toast(`پشتیبان با موفقیت بازیابی شد (${fa(r.edits || 0)} پرونده‌ی ویرایش و نشانه).`);
+    } catch (e) { toast(e.message || "بازیابی پشتیبان انجام نشد."); }
+  };
+}
 // select a word in the text -> a button offers to fix how it is read
 document.addEventListener("selectionchange", () => {
   const t = stripWordPunct(getSelection().toString());
