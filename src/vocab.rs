@@ -44,12 +44,39 @@ pub fn web_dir() -> PathBuf {
     crate::platform::web_dir()
 }
 
+pub fn shared_models_dir() -> PathBuf {
+    crate::platform::data_dir().join("models")
+}
+
+fn has_tts_model(dir: &std::path::Path) -> bool {
+    dir.join("parsigo/model/onnx/flow_lm_step.onnx").is_file()
+}
+
 pub fn models_dir() -> &'static PathBuf {
     MODELS.get_or_init(|| {
         if let Ok(p) = std::env::var("KHANA_MODELS") {
             return PathBuf::from(p);
         }
         let exe = std::env::current_exe().unwrap_or_default();
+        if let Some(d) = exe.parent() {
+            let m = d.join("models");
+            if has_tts_model(&m) {
+                return m;
+            }
+        }
+        if let Some(c) = exe.parent().and_then(|p| p.parent()) {
+            let r = c.join("Resources/models");
+            if has_tts_model(&r) {
+                return r;
+            }
+        }
+        #[cfg(not(shell))]
+        {
+            let shared = shared_models_dir();
+            if has_tts_model(&shared) {
+                return shared;
+            }
+        }
         if let Some(d) = exe.parent() {
             let m = d.join("models");
             if m.is_dir() {
@@ -73,19 +100,41 @@ pub fn asr_dir() -> PathBuf {
     models_dir().join("asr/vosk-model-small-fa-0.5")
 }
 
-pub fn translate_dir() -> PathBuf {
-    let dir = models_dir().join("translate");
+fn resolve_translate_in_dirs(dirs: &[PathBuf]) -> PathBuf {
     if let Ok(name) = std::env::var("KHANA_TRANSLATE_MODEL") {
-        return dir.join(name);
+        for dir in dirs {
+            let cand = dir.join(&name);
+            if cand.join("model.bin").is_file() {
+                return cand;
+            }
+        }
+        return dirs.first().cloned().unwrap_or_default().join(name);
     }
     if cfg!(not(shell)) {
         for name in ["nllb-200-3.3B", "nllb-200-1.3B"] {
-            if dir.join(name).join("model.bin").is_file() {
-                return dir.join(name);
+            for dir in dirs {
+                let cand = dir.join(name);
+                if cand.join("model.bin").is_file() {
+                    return cand;
+                }
             }
         }
     }
-    dir.join("nllb-200-600M")
+    for dir in dirs {
+        let cand = dir.join("nllb-200-600M");
+        if cand.join("model.bin").is_file() {
+            return cand;
+        }
+    }
+    dirs.first().cloned().unwrap_or_default().join("nllb-200-600M")
+}
+
+pub fn translate_dir() -> PathBuf {
+    #[cfg(not(shell))]
+    let dirs = vec![models_dir().join("translate"), shared_models_dir().join("translate")];
+    #[cfg(shell)]
+    let dirs = vec![models_dir().join("translate")];
+    resolve_translate_in_dirs(&dirs)
 }
 
 pub fn farsi_words() -> &'static HashSet<String> {
@@ -484,5 +533,31 @@ pub fn nllb_sp() -> Option<&'static SentencePiece> {
 
 pub fn pieces(x: &str) -> usize {
     nllb_sp().map(|s| s.encode(x).len()).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_models_dir_and_translate_fallback() {
+        let base = std::env::temp_dir().join(format!("khana-vocab-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let primary = base.join("primary");
+        let shared = base.join("shared");
+        std::fs::create_dir_all(&primary).unwrap();
+        std::fs::create_dir_all(shared.join("nllb-200-600M")).unwrap();
+        std::fs::write(shared.join("nllb-200-600M/model.bin"), b"test").unwrap();
+
+        let resolved = resolve_translate_in_dirs(&[primary.clone(), shared.clone()]);
+        assert_eq!(resolved, shared.join("nllb-200-600M"));
+
+        std::fs::create_dir_all(shared.join("nllb-200-3.3B")).unwrap();
+        std::fs::write(shared.join("nllb-200-3.3B/model.bin"), b"test").unwrap();
+        let resolved_big = resolve_translate_in_dirs(&[primary, shared.clone()]);
+        assert_eq!(resolved_big, shared.join("nllb-200-3.3B"));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
 
