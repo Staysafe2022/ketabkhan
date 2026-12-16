@@ -28,6 +28,7 @@ public final class ReadService extends Service {
     private MediaSession media;
     private AudioManager manager;
     private BroadcastReceiver noisy;
+    private boolean resumeOnFocusGain;
 
     /** The last reading of the open book and where it got to, so the widget, the car and a headphone's play button can go on
      *  with it (only in this process: nothing of the book is written anywhere); forgotten when the book is closed or changed. */
@@ -41,6 +42,7 @@ public final class ReadService extends Service {
     private static volatile long sleepAt;
     private static volatile int sleepUntilPage;
     private static volatile float sleepFade = 1f;
+    private static volatile float duckScale = 1f;
     private static final long FADE_MS = 20000;
     static final String SLEEP_REASON = "تایمر خواب: خواندن مکث شد.";
     private static final Handler SLEEP = new Handler(Looper.getMainLooper());
@@ -56,7 +58,13 @@ public final class ReadService extends Service {
         sleepFade = fade;
         ReadService s = live; Run r = s == null ? null : s.run;
         AudioTrack t = r == null ? null : r.track;
-        if (t != null) try { t.setVolume(guideVolume * fade); } catch (RuntimeException ignored) { }
+        if (t != null) try { t.setVolume(guideVolume * sleepFade * duckScale); } catch (RuntimeException ignored) { }
+    }
+    private void setDuck(float scale) {
+        duckScale = scale;
+        Run r = run;
+        AudioTrack t = r == null ? null : r.track;
+        if (t != null) try { t.setVolume(guideVolume * sleepFade * duckScale); } catch (RuntimeException ignored) { }
     }
     private static void sleepTick() {
         if (sleepAt <= 0) return;
@@ -108,7 +116,7 @@ public final class ReadService extends Service {
         guideVolume = Math.max(0f, Math.min(1f, value));
         ReadService s = live; Run r = s == null ? null : s.run;
         AudioTrack t = r == null ? null : r.track;
-        if (t != null) try { t.setVolume(guideVolume * sleepFade); } catch (RuntimeException ignored) { }
+        if (t != null) try { t.setVolume(guideVolume * sleepFade * duckScale); } catch (RuntimeException ignored) { }
     }
     static void pause(boolean value) { ReadService s = live; if (s != null) s.ui.post(() -> s.setPaused(value, value ? "خواندن با دستور شما مکث شد." : "")); }
 
@@ -355,9 +363,27 @@ public final class ReadService extends Service {
         manager = getSystemService(AudioManager.class);
         AudioAttributes attributes = attributes();
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes)
+            .setWillPauseWhenDucked(false)
             .setOnAudioFocusChangeListener(change -> {
-                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
-                    setPaused(true, "به‌علت پخش صدا از برنامه‌ی دیگر مکث شد.");
+                if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                    setDuck(0.25f);
+                } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    Run cur = run;
+                    if (cur != null && !cur.cancelled && !cur.paused) {
+                        resumeOnFocusGain = true;
+                        setPaused(true, "به‌علت تماس یا پیام کوتاه مکث شد؛ پس از پایان ادامه می‌یابد.", false);
+                    }
+                } else if (change == AudioManager.AUDIOFOCUS_GAIN) {
+                    setDuck(1f);
+                    if (resumeOnFocusGain) {
+                        resumeOnFocusGain = false;
+                        setPaused(false, "", true);
+                    }
+                } else if (change == AudioManager.AUDIOFOCUS_LOSS) {
+                    resumeOnFocusGain = false;
+                    setDuck(1f);
+                    setPaused(true, "به‌علت پخش صدا از برنامه‌ی دیگر مکث شد.", true);
+                }
             }, ui).build();
         media = Media.session(this);
         Notification notification = notification(false);
@@ -394,9 +420,11 @@ public final class ReadService extends Service {
             .addAction(new Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "توقف", stop).build())
             .setStyle(new Notification.MediaStyle().setMediaSession(media.getSessionToken()).setShowActionsInCompactView(0, 1)).build();
     }
-    private boolean setPaused(boolean paused) { return setPaused(paused, paused ? "خواندن مکث شد." : ""); }
-    private boolean setPaused(boolean paused, String reason) {
+    private boolean setPaused(boolean paused) { return setPaused(paused, paused ? "خواندن مکث شد." : "", true); }
+    private boolean setPaused(boolean paused, String reason) { return setPaused(paused, reason, true); }
+    private boolean setPaused(boolean paused, String reason, boolean abandonFocus) {
         Run r = run; if (r == null || r.cancelled) return false;
+        if (abandonFocus) resumeOnFocusGain = false;
         if (!paused) {
             try { if (json("/api/lock_status", "").optBoolean("locked", true)) { lastStopReason = "برنامه قفل شد و خواندن متوقف گردید."; stopSelf(); return false; } }
             catch (Exception e) { stopSelf(); return false; }
@@ -405,7 +433,7 @@ public final class ReadService extends Service {
         r.paused = paused;
         r.pauseReason = paused ? Objects.requireNonNullElse(reason, "") : "";
         try { if (r.track != null) { if (paused) r.track.pause(); else if (!r.bufferPaused) r.track.play(); } } catch (RuntimeException ignored) { }
-        if (paused) { if (wake.isHeld()) wake.release(); manager.abandonAudioFocusRequest(focus); }
+        if (paused) { if (wake.isHeld()) wake.release(); if (abandonFocus) manager.abandonAudioFocusRequest(focus); }
         else if (!wake.isHeld()) wake.acquire(60L * 60 * 1000);
         Media.show(true, paused, r.page);
         Widget.refresh(this);
@@ -751,7 +779,7 @@ public final class ReadService extends Service {
             if (Build.VERSION.SDK_INT >= 31) {
                 try { r.track.setStartThresholdInFrames(256); } catch (RuntimeException ignored) { }
             }
-            try { r.track.setVolume(guideVolume * sleepFade); } catch (RuntimeException ignored) { }
+            try { r.track.setVolume(guideVolume * sleepFade * duckScale); } catch (RuntimeException ignored) { }
             if (r.cancelled) return;
             boolean trackStarted = false;
             boolean first = true;
@@ -933,6 +961,7 @@ public final class ReadService extends Service {
         return START_NOT_STICKY;
     }
     private void begin(JSONObject q) {
+        duckScale = 1f; resumeOnFocusGain = false;
         Run finishing = cancel(q != null && q.optBoolean("exact")); lastError = "";
         try {
             if (q == null) throw new Exception("Invalid reading request");
@@ -945,6 +974,7 @@ public final class ReadService extends Service {
         } catch (Exception e) { android.util.Log.w("KhanaRead", "start error: " + e.getClass().getSimpleName()); lastError = "خواندن شروع نشد. دوباره تلاش کنید."; stopSelf(); }
     }
     @Override public void onDestroy() {
+        duckScale = 1f; resumeOnFocusGain = false;
         cancel(); if (live == this) live = null;
         ui.removeCallbacksAndMessages(null);
         if (noisy != null) {

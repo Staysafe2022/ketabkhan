@@ -26,6 +26,8 @@ public final class AudioFileService extends Service {
     private boolean paused;
     private boolean prepared;
     private int durationMs;
+    private boolean resumeOnFocusGain;
+    private float duckScale = 1f;
     // listening speed, 0.5-2.5; MediaPlayer keeps the pitch while it changes the speed
     private static volatile float wantedSpeed = 1f;
 
@@ -135,9 +137,28 @@ public final class AudioFileService extends Service {
         AudioAttributes attrs = attributes();
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(attrs)
+            .setWillPauseWhenDucked(false)
             .setOnAudioFocusChangeListener(change -> {
-                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-                    setPaused(true);
+                if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                    duckScale = 0.25f;
+                    applyVolume();
+                } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    if (player != null && !paused) {
+                        resumeOnFocusGain = true;
+                        setPaused(true, false);
+                    }
+                } else if (change == AudioManager.AUDIOFOCUS_GAIN) {
+                    duckScale = 1f;
+                    applyVolume();
+                    if (resumeOnFocusGain) {
+                        resumeOnFocusGain = false;
+                        setPaused(false, true);
+                    }
+                } else if (change == AudioManager.AUDIOFOCUS_LOSS) {
+                    resumeOnFocusGain = false;
+                    duckScale = 1f;
+                    applyVolume();
+                    setPaused(true, true);
                 }
             }, ui).build();
 
@@ -253,8 +274,15 @@ public final class AudioFileService extends Service {
         return START_NOT_STICKY;
     }
 
+    private void applyVolume() {
+        if (player == null) return;
+        try { player.setVolume(duckScale, duckScale); } catch (IllegalStateException ignored) { }
+    }
+
     private void startFile(String name) {
         releasePlayer();
+        duckScale = 1f;
+        resumeOnFocusGain = false;
         if (name == null || name.isEmpty()) {
             lastError = "فایل پیدا نشد.";
             stopSelf();
@@ -315,8 +343,11 @@ public final class AudioFileService extends Service {
         }
     }
 
-    private void setPaused(boolean pauseNow) {
+    private void setPaused(boolean pauseNow) { setPaused(pauseNow, true); }
+
+    private void setPaused(boolean pauseNow, boolean abandonFocus) {
         if (player == null) return;
+        if (abandonFocus) resumeOnFocusGain = false;
         if (!pauseNow && Server.isLocked()) {
             releasePlayer();
             stopSelf();
@@ -327,12 +358,12 @@ public final class AudioFileService extends Service {
         try {
             if (prepared) {
                 if (paused && player.isPlaying()) player.pause();
-                else if (!paused && !player.isPlaying()) { player.start(); applySpeed(); }
+                else if (!paused && !player.isPlaying()) { player.start(); applySpeed(); applyVolume(); }
             }
         } catch (IllegalStateException ignored) { }
         if (paused) {
             if (wake != null && wake.isHeld()) wake.release();
-            manager.abandonAudioFocusRequest(focus);
+            if (abandonFocus) manager.abandonAudioFocusRequest(focus);
         } else if (wake != null && !wake.isHeld()) {
             wake.acquire(60L * 60 * 1000);
         }
@@ -354,6 +385,8 @@ public final class AudioFileService extends Service {
         player = null;
         prepared = false;
         paused = false;
+        resumeOnFocusGain = false;
+        duckScale = 1f;
         currentName = "";
         durationMs = 0;
         if (mp != null) {
