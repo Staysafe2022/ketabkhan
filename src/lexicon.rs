@@ -1276,9 +1276,9 @@ fn ipa_dictionary_rescue(word: &str) -> Option<&'static str> {
         .or_else(|| kaamel_dict_lookup(word))
 }
 
-fn kaamel_dict_lookup(word: &str) -> Option<&'static str> {
+fn kaamel_dict() -> &'static HashMap<String, String> {
     static KAAMEL: std::sync::OnceLock<HashMap<String, String>> = std::sync::OnceLock::new();
-    let map = KAAMEL.get_or_init(|| {
+    KAAMEL.get_or_init(|| {
         use std::io::Read;
         let bytes = include_bytes!("kaamel_dict.zip");
         let mut text = String::new();
@@ -1294,7 +1294,16 @@ fn kaamel_dict_lookup(word: &str) -> Option<&'static str> {
             }
         }
         m
-    });
+    })
+}
+
+/// Whether the big dictionary has the word, exactly as written
+pub fn is_dictionary_word(word: &str) -> bool {
+    kaamel_dict().contains_key(word)
+}
+
+fn kaamel_dict_lookup(word: &str) -> Option<&'static str> {
+    let map = kaamel_dict();
     map.get(word).map(|s| s.as_str())
         .or_else(|| map.get(&ipa_dictionary_key(word)).map(|s| s.as_str()))
 }

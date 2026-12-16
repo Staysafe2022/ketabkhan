@@ -951,6 +951,18 @@ fn in_v(w: &str) -> bool {
     farsi_words().contains(&w.replace('\u{200c}', ""))
 }
 
+/// A correct word that the spoken word list lacks or hardly has («خواهد», «کفتر», «پشمها»): it looked like a misreading of a common
+/// one («خواهر», «چشمها»). Its plural counts too
+fn unlisted_word(w: &str) -> bool {
+    let known = |x: &str| crate::lexicon::is_dictionary_word(x);
+    let plural = |s: &&str| w.strip_suffix(*s).map(|h| h.trim_end_matches('\u{200c}')).is_some_and(|h| {
+        // (but «ویزه‌ها» is «ویژه‌ها», and «ویزهای» is «ویژه‌ای»)
+        !(w.ends_with("های") && word_cost(&best_swap(&format!("{h}ه"))) <= 12.0)
+            && len(h) >= 3 && (known(h) || in_v(h)) && word_cost(&best_swap(h)) + 2.0 >= word_cost(h).min(18.0)
+    });
+    (!in_v(w) || word_cost(w) >= 15.0) && (known(w) || ["ها", "های", "هایی", "هایش", "هاش", "هایم", "هایت"].iter().any(|s| plural(&s)))
+}
+
 fn word_cost(w: &str) -> f32 {
     crate::vocab::word_costs().get(w.replace('\u{200c}', "").as_str()).map_or(99.0, |v| v.cost)
 }
@@ -1072,7 +1084,7 @@ fn mend_word(w: &str) -> String {
     let known = w.starts_with("خواه")
         || w.starts_with("نخواه")
         || (whole >= 99.0 && (in_v(w) || nllb_sp().is_some() && sp_len(w) <= 1));
-    if whole >= 15.0 && !known {
+    if whole >= 15.0 && !known && !unlisted_word(w) {
         let chars: Vec<char> = w.chars().collect();
         let mut best: Option<(f32, String)> = None;
         let tables: &[&[(char, &[char])]] = if n >= 4 { &[OCR_LOOKALIKES, OCR_LOOKALIKES_LONG] } else { &[OCR_LOOKALIKES] };
@@ -1194,9 +1206,9 @@ fn mend_ocr_page(text: &str) -> String {
     }
     t = sub(r"(?<=\p{L}) مود(?=[\s.،؛:)]|$)", " نمود", &t);
     t = sub(r"(?<![\p{L}\x{200c}])فی (?=\p{L}+(?:د|ند|یم|م|ان)(?![\p{L}]))", "می\u{200c}", &t);
-    t = sub(r"(?<![\p{L}\x{200c}])حی (?=\p{L})", "می\u{200c}", &t);
+    // («هی داد زد», «هی شد», «هی دارم»: he kept on doing it; only verbs that cannot stand without «می» there)
     t = sub(
-        r"(?<![\p{L}\x{200c}])هی (?=(?:کنم|کنی|کند|کنیم|کنند|داد|دادم|دادی|دادند|میرم|میری|میره|آیم|آیی|آید|آیند|خوردم|خوردی|خورد|بودم|بودی|بود|بودند|شد|شوم|شوی|شود|شوند|داشت|دارم|داری|دارد|خواه|گوید|گویم|گویی|گویند|بیند|بینم|بینی|بینند|داند|دانم|دانی|دانند|تواند|توانم|توانی|توانند)(?![\p{L}]))",
+        r"(?<![\p{L}\x{200c}])[هح]ی (?=(?:کنم|کنی|کند|کنیم|کنند|آیم|آیی|آید|آیند|شوم|شوی|شود|شوند|خواه|گوید|گویم|گویی|گویند|بیند|بینم|بینی|بینند|داند|دانم|دانی|دانند|تواند|توانم|توانی|توانند)(?![\p{L}]))",
         "می\u{200c}",
         &t,
     );
@@ -1212,6 +1224,17 @@ fn mend_ocr_page(text: &str) -> String {
     t = sub(r"(?<=\p{L}) (ها|های|هایی|هایشان|هایش|ترین)(?![\p{L}])", "\u{200c}\\1", &t);
     t = sub(r"(?<![\p{L}\x{200c}])(ن?می) (?=\p{L})", "\\1\u{200c}", &t);
     sub_fn(r"[\p{L}\x{200c}]+", &t, |m| m[0].split('\u{200c}').map(mend_word).collect::<Vec<_>>().join("\u{200c}"))
+}
+
+/// Whole words only: «خبر های» must not be taken for a phrase that begins inside it
+fn mend_phrases(t: &str) -> String {
+    let mut t = t.to_string();
+    for (a, b) in OCR_PHRASES {
+        if t.contains(a) {
+            t = sub(&format!(r"(?<![\p{{L}}\x{{200c}}]){a}(?![\p{{L}}\x{{200c}}])"), b, &t);
+        }
+    }
+    t
 }
 
 pub fn fix_ocr_farsi(text: &str) -> String {
@@ -1254,9 +1277,7 @@ fn fix_ocr_farsi_first(text: &str) -> String {
     }
     t = strip(&sub(r"\s{2,}", " ", &t)).to_string();
     t = sub(r"(?<![\w‌])بس از(?![\w‌])", "پس از", &t);
-    for (a, b) in OCR_PHRASES {
-        t = t.replace(a, b);
-    }
+    t = mend_phrases(&t);
     t = sub_fn(r"[\w‌]+", &t, |m| lk(OCR_GLUED, &m[0]).unwrap_or(&m[0]).to_string());
     t = sub(r"(?<=[ء-ی])ه(اند|ایم|اید)(?![\w])", "ه\u{200c}\\1", &t);
     t = sub(r"(?<=[ء-ی]{4})ه(است)(?![\w])", "ه\u{200c}\\1", &t);
@@ -1270,7 +1291,7 @@ fn fix_ocr_farsi_first(text: &str) -> String {
     for w in t.split(' ') {
         let core = word_core(w);
         let options = swap_options(&core);
-        if core.is_empty() || options.iter().map(|o| o.len()).product::<usize>() > 64
+        if core.is_empty() || unlisted_word(&core) || options.iter().map(|o| o.len()).product::<usize>() > 64
             || (options.iter().all(|o| o.len() == 1) && !core.chars().any(|c| lk(OCR_CONFUSE, &c.to_string()).is_some()))
         {
             out.push(w.to_string());
@@ -1310,8 +1331,10 @@ fn fix_ocr_farsi_first(text: &str) -> String {
             let bc = word_cost(&best);
             alt.retain(|a| {
                 (in_v(a) || a.starts_with("خواه") || a.starts_with("نخواه"))
-                    && ((!listed && word_cost(a) <= 17.0) || rank(a, &core).1 < br || a.starts_with("خواه") || a.starts_with("نخواه"))
+                    && ((!listed && word_cost(a) <= if cc.len() <= 4 { 12.0 } else { 17.0 }) || rank(a, &core).1 < br || a.starts_with("خواه") || a.starts_with("نخواه"))
                     && (!listed || (word_cost(a) <= 12.5 && word_cost(a) + 4.0 <= bc))
+                    // (a word of the dictionary stays, unless it is a very rare one that looks like a common one)
+                    && (!in_v(&core) || (word_cost(&core) >= 15.5 && word_cost(a) <= 12.0) || word_cost(a) + 8.0 <= word_cost(&core))
             });
             if !alt.is_empty() {
                 best = min_rank(&alt, &core).unwrap();
@@ -1327,7 +1350,8 @@ fn fix_ocr_farsi_first(text: &str) -> String {
         let cc: Vec<char> = core.chars().collect();
         let mut parts: Option<Vec<String>> = None;
         // A word already joined with a zero-width non-joiner («این‌های») is a compound, not two words
-        if cc.len() >= 6 && !core.contains('\u{200c}') && (!in_v(&core) || word_cost(&core) >= 15.0) {
+        // (nor is a word the list lacks: «کفترها» is not «گفت رها»)
+        if cc.len() >= 6 && !unlisted_word(&core) && !core.contains('\u{200c}') && (!in_v(&core) || word_cost(&core) >= 15.0) {
             let n = cc.len();
             let mut dp = vec![f32::INFINITY; n + 1];
             let mut prev = vec![0usize; n + 1];
@@ -1469,7 +1493,7 @@ fn fix_ocr_farsi_first(text: &str) -> String {
                 parts = Some(vec![head, "که".into()]);
             }
         }
-        if let Some(parts) = parts {
+        if let Some(parts) = parts.filter(|_| !unlisted_word(&core)) {
             let word = out[k].clone();
             let (head, tail) = match word.find(&core) {
                 Some(i) if !core.is_empty() => (word[..i].to_string(), word[i + core.len()..].to_string()),
@@ -1503,6 +1527,7 @@ fn fix_ocr_farsi_first(text: &str) -> String {
                     && cc.len() >= 4
                     && in_v(&rest)
                     && !OCR_PREFER.contains(&core.as_str())
+                    && !unlisted_word(&core)
                     && (!in_v(&core)
                         || (word_cost(&core) >= 14.0 && word_cost(&rest) <= 11.5)
                         || (have_sp && (pieces(&core) > pieces(&rest) || (pieces(&core) == pieces(&rest) && pieces(&rest) >= 3 && rest != tail1))))))
@@ -1619,9 +1644,7 @@ fn fix_ocr_farsi_first(text: &str) -> String {
         }
     };
     let mut t = out.iter().map(|w| glued(w)).collect::<Vec<_>>().join(" ");
-    for (a, b) in OCR_PHRASES {
-        t = t.replace(a, b);
-    }
+    t = mend_phrases(&t);
     t = sub(r"(?<=[ء-ی]ه) (اند|ایم|اید)(?![\w])", "\u{200c}\\1", &t);
     sub(r"(?<=[.؟!»])\s*[()](?=\s|$)", "", &t)
 }
@@ -1648,6 +1671,31 @@ mod tests {
         let paras = ocr_paragraphs(&lines);
         assert_eq!(paras.len(), 1, "{paras:?}");
         assert!(paras[0].contains("نوشته‌های خود استبداد را"), "{paras:?}");
+    }
+
+    #[test]
+    fn misreadings_in_the_lists_are_not_real_words() {
+        let words = farsi_words();
+        let real = |w: &str| words.contains(w) || words.contains(&w.replace('\u{200c}', ""));
+        // the letters alone, without spacing or marks
+        let bare = |s: &str| s.replace([' ', '\u{200c}'], "").replace(['أ', 'آ'], "ا");
+        for (from, to) in OCR_GLUED {
+            assert!(words.is_empty() || !real(from) || bare(from) == bare(to), "«{from}» is a word, and would become «{to}»");
+        }
+        for (from, to) in OCR_PHRASES {
+            assert!(words.is_empty() || !from.split(' ').all(real) || bare(from) == bare(to), "«{from}» is real words, and would become «{to}»");
+        }
+    }
+
+    #[test]
+    fn correct_words_stay_as_the_scan_has_them() {
+        if farsi_words().is_empty() {
+            return;
+        }
+        for s in ["سکه را باهاش خریدم و خوابم برد", "از تونل گذشت و درخت را برید", "هی داد زد و هی خندید", "خبر های تازه رسید", "او خواهد آمد و ما نخواهیم رفت", "کفترها را دید", "دانش آموز کار می‌کند"] {
+            let got = fix_ocr_farsi(s).replace('\u{200c}', "").replace(' ', "");
+            assert_eq!(got, s.replace(['\u{200c}', ' '], ""), "{s}");
+        }
     }
 
     #[test]
@@ -1730,8 +1778,8 @@ mod tests {
         let s5 = fix_ocr_farsi("غیراز این دلشان می‌خواعد همیشه دم هوای تمیز");
         assert!(s5.contains("غیر از") && s5.contains("می‌خواهد") && s5.contains("دم هوای"), "got: {s5}");
 
-        let s8 = fix_ocr_farsi("لنه کلاغه حی داد و هی بودند در بیداری استانبول");
-        assert!(s8.contains("ننه کلاغه") && s8.contains("می‌داد") && s8.contains("می‌بودند") && s8.contains("بیداری") && s8.contains("استانبول"), "got: {s8}");
+        let s8 = fix_ocr_farsi("لنه کلاغه حی کند و هی شود در بیداری استانبول");
+        assert!(s8.contains("ننه کلاغه") && s8.contains("می‌کند") && s8.contains("می‌شود") && s8.contains("بیداری") && s8.contains("استانبول"), "got: {s8}");
 
         // a correctly joined compound must not be split into two words
         let s6 = fix_ocr_farsi("همه‌ی این‌های خبر مانعت");
