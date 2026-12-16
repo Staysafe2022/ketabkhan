@@ -224,6 +224,7 @@ fn default_settings() -> Map<String, Value> {
     m.insert("captionOn".into(), json!(false));
     m.insert("strongMark".into(), json!(false));
     m.insert("skipNoise".into(), json!(true));
+    m.insert("poetryMode".into(), json!(false));
     m
 }
 
@@ -362,9 +363,12 @@ impl Speech {
         let started = Instant::now();
         let settings = load_settings();
         let skip_noise = settings.get("skipNoise").and_then(|v| v.as_bool()).unwrap_or(true);
+        let poetry = settings.get("poetryMode").and_then(|v| v.as_bool()).unwrap_or(false);
         let cleaned_in = if skip_noise { tts::speech_skip_noise(text) } else { text.to_string() };
+        let cleaned_in = if poetry { tts::speech_poetry(&cleaned_in) } else { cleaned_in };
         let text = tts::speech_clean(&cleaned_in);
-        let speed = (speed * rhythm_pace(&settings)).clamp(0.5, 2.0);
+        let text = if poetry { tts::speech_poetry(&text) } else { text };
+        let speed = (speed * rhythm_pace(&settings) * if poetry { 0.9 } else { 1.0 }).clamp(0.5, 2.0);
         let mut pairs = lexicon_pairs(&settings);
         if let Some((w, sp)) = extra_lex {
             let wt = w.trim();
@@ -379,7 +383,16 @@ impl Speech {
         let recent = self.last_play.lock().unwrap().map_or(false, |t| t.elapsed() < Duration::from_secs(30));
         let workers = if cfg!(shell) { tts::export_slots() } else if recent { 3 } else { 5 };
         let workers = std::env::var("KHANA_WORKERS").ok().and_then(|v| v.parse::<usize>().ok()).filter(|n| (1..=8).contains(n)).unwrap_or(workers);
-        let mut a = eng.synthesize_text_with_speed(&text, &id, &wav, speed, workers, quick, false, order, cancel)?;
+        let mut a = if poetry {
+            let mut sentences = eng.plan_text_kinds(&text);
+            if sentences.is_empty() && !crate::planner::letter_words(&text).is_empty() {
+                return Err("این دستگاه هنوز صدای خواندن فارسی ندارد.".to_string());
+            }
+            for (gap, _, _) in sentences.iter_mut().skip(1) { *gap = 0.7; }
+            eng.synthesize_planned_in_order(&sentences, &id, &wav, speed, workers, quick, false, order, cancel)?
+        } else {
+            eng.synthesize_text_with_speed(&text, &id, &wav, speed, workers, quick, false, order, cancel)?
+        };
         if cancel() {
             return Err("cancelled".to_string());
         }
@@ -1031,13 +1044,11 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
                     let mut last_batch = None;
                     for (index, (turn, text)) in groups.into_iter().enumerate() {
                         if cancel_ref() || abort_ref.load(Ordering::Relaxed) { return Ok(true); }
-                        let cleaned = if skip_noise {
-                            tts::speech_clean(&tts::speech_skip_noise(&text))
-                        } else {
-                            tts::speech_clean(&text)
-                        };
+                        let cleaned = if skip_noise { tts::speech_skip_noise(&text) } else { text };
+                        let cleaned = if r_ref.poetry { tts::speech_poetry(&cleaned) } else { cleaned };
+                        let cleaned = tts::speech_clean(&cleaned);
                         // Poetry: every verse line is its own unit, so each gets its own pause.
-                        let cleaned = if r_ref.poetry { sub(r"[ \t]*\n[ \t]*", "\n\n", &cleaned) } else { cleaned };
+                        let cleaned = if r_ref.poetry { tts::speech_poetry(&cleaned) } else { cleaned };
                         let mut sentences = if strip(&cleaned).is_empty() {
                             Vec::new()
                         } else {

@@ -2138,6 +2138,16 @@ pub fn speech_skip_noise(text: &str) -> String {
     t.lines().map(|l| l.trim()).collect::<Vec<_>>().join("\n")
 }
 
+/// Splits Persian poetry hemistichs (separated by tabs, 3+ spaces, verse markers, or line breaks) into
+/// separate spoken units (`\n\n`) so each hemistich receives its own poetic pause.
+pub fn speech_poetry(text: &str) -> String {
+    let t = sub(r"[ \t]*\t+[ \t]*", "\n\n", text);
+    let t = sub(r"[ ]{3,}", "\n\n", &t);
+    let t = sub(r"[ \t]+[*•✦❖][ \t]+", "\n\n", &t);
+    let t = sub(r"[ \t]*\n[ \t]*", "\n\n", &t);
+    sub(r"\n{3,}", "\n\n", &t)
+}
+
 pub fn speech_clean(text: &str) -> String {
     // A table of contents arrives as one paragraph: «…به خانه برگشت/ 105 - مریم کاظمی/ باغ…/ 111».
     // End each entry at its page number so the voice stops there instead of running «bargaSt 105 Maryam» together.
@@ -2253,6 +2263,20 @@ mod decoder_window_check {
         assert_eq!(speech_skip_noise(keep_en), keep_en);
         let keep_fa = "این کتاب (چاپ اول) در سال ۱۳۵۷ و تاریخ 1390/11/22 چاپ شد.";
         assert_eq!(speech_skip_noise(keep_fa), keep_fa);
+    }
+
+    #[test]
+    fn speech_poetry_splits_hemistichs() {
+        assert_eq!(
+            speech_poetry("الا یا ایها الساقی\tادر کاسا و ناولها\nکه عشق آسان نمود اول   ولی افتاد مشکل‌ها"),
+            "الا یا ایها الساقی\n\nادر کاسا و ناولها\n\nکه عشق آسان نمود اول\n\nولی افتاد مشکل‌ها"
+        );
+        assert_eq!(
+            speech_poetry("بشنو از نی چون حکایت می‌کند * از جدایی‌ها شکایت می‌کند"),
+            "بشنو از نی چون حکایت می‌کند\n\nاز جدایی‌ها شکایت می‌کند"
+        );
+        let normal = "که عشق آسان نمود اول";
+        assert_eq!(speech_poetry(normal), normal);
     }
 
     #[test]

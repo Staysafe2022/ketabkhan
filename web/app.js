@@ -180,6 +180,7 @@ function applySettings() {
   $("autoNext").checked = !!s.autoNext;
   $("naturalTone").checked = s.naturalTone !== false;
   if ($("skipNoise")) $("skipNoise").checked = s.skipNoise !== false;
+  if ($("poetryMode")) $("poetryMode").checked = !!s.poetryMode;
   if ($("showWaitReason")) $("showWaitReason").checked = s.showWaitReason !== false;
   if ($("smoothExtra")) $("smoothExtra").checked = s.smoothBuffer === "extra";
   if ($("androidReadAhead")) {
@@ -371,6 +372,7 @@ document.querySelectorAll("input[name=cursor]").forEach(r => r.onchange = () => 
 $("autoNext").onchange = e => { setSetting("autoNext", e.target.checked); restartReading(); };
 $("naturalTone").onchange = e => { setSetting("naturalTone", e.target.checked); syncVoiceUI(); ttsCache.clear(); bufCache.clear(); restartReading(); };
 if ($("skipNoise")) $("skipNoise").onchange = e => { setSetting("skipNoise", e.target.checked); ttsCache.clear(); bufCache.clear(); restartReading(); };
+if ($("poetryMode")) $("poetryMode").onchange = e => { setSetting("poetryMode", e.target.checked); ttsCache.clear(); bufCache.clear(); restartReading(); };
 if ($("vpNaturalTone")) $("vpNaturalTone").onchange = e => { setSetting("naturalTone", e.target.checked); $("naturalTone").checked = e.target.checked; ttsCache.clear(); bufCache.clear(); restartReading(); };
 document.querySelectorAll("input[name=vpRhythm]").forEach(r => r.onchange = () => {
   // the three must be clearly different to the ear: almost no pause, the usual pauses, long pauses
@@ -3167,7 +3169,7 @@ function queueSpeech(make, urgent, key) {
   });
 }
 // What makes a reading sentence sound different: a change of any of these makes every sentence prepared before useless.
-const speechPrefix = () => S.settings.voice + "|" + S.settings.speed + "|" + (S.settings.naturalTone !== false) + "|" + (S.settings.skipNoise !== false) + "|" + (S.settings.commaPause || "short") + "|";
+const speechPrefix = () => S.settings.voice + "|" + S.settings.speed + "|" + (S.settings.naturalTone !== false) + "|" + (S.settings.skipNoise !== false) + "|" + (!!S.settings.poetryMode) + "|" + (S.settings.commaPause || "short") + "|";
 // A new voice or speed: sentences still waiting in the old one are dropped here, and the phone stops making the ones it has begun
 // (each was a few seconds of work; a reading keeps up to 30 seconds ahead, so the new voice used to wait about half a minute).
 // (counted from the clock, so a page opened again never sends a count lower than one the phone has seen)
@@ -3950,6 +3952,7 @@ function openSave(kind) {
     $("mp3Diagnostics").hidden = true;
     $("from").value = fa(S.page); $("to").value = fa(S.doc.pages);
     document.querySelector(`input[name=scope][value=${isDocSave() ? "all" : "page"}]`).checked = true;
+    if ($("poetryExport")) $("poetryExport").checked = !!S.settings.poetryMode;
   }
   const pdf = saveKind === "pdf", epub = saveKind === "epub", docSave = isDocSave();
   $("mp3Cancel").textContent = docSave ? "لغو" : "توقف و نگه‌داشتن بخش آماده";
