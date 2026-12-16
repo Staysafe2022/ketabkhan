@@ -36,7 +36,11 @@ pub fn turn_book_quotes(pages: &mut [Vec<String>]) {
             None => {}
         }
     }
-    if wrong < 5 || wrong < 2 * right {
+    // A short book has few quotes, but the spaces around them tell as well: « اسم »آدی« و» has a space before » and none
+    // after it, every time. Then it is turned round even with one quote.
+    let spaced = |opens: &str| pages.iter().flatten().filter(|p| search(&format!(r"(?:^|\s){opens}[^\s.,\u060c\u061b:!?\u061f)\]\u00ab\u00bb]"), p)).count();
+    let all_wrong = wrong > right && spaced("\u{00bb}") > 0 && spaced("\u{00ab}") == 0;
+    if !all_wrong && (wrong < 5 || wrong < 2 * right) {
         return;
     }
     for p in pages.iter_mut().flatten() {
@@ -134,11 +138,16 @@ pub fn repair(line: &str, reversed_text: bool, persian_yeh: bool) -> String {
     });
     t = sub_re(rx(MI_PREFIX), &t, 0, |c| format!("{}\u{200c}", &c[1]));
     t = sub_re(rx(MI_GLUED), &t, 0, |c| format!("{}\u{200c}", &c[1]));
-    t = sub(
-        &format!(r"(?<![{FA_LETTER}\u200c])([{FA_LETTER}]{{2,}}(?:ده|ته))(است|اند|ایم|اید)(?![{FA_LETTER}])"),
-        "\\1\u{200c}\\2",
-        &t,
-    );
+    t = sub_fn(&format!(r"(?<![{FA_LETTER}\u200c])([{FA_LETTER}]{{2,}}(?:ده|ته))(است|اند|ایم|اید)(?![{FA_LETTER}])"), &t, |c| {
+        // «گفتهاست» is «گفته‌است», but «وقتهاست» is «وقت‌هاست»: «گفتن» is a verb, «وقتن» is no word
+        let stem = c[1].strip_suffix('ه').unwrap_or(&c[1]);
+        let costs = crate::vocab::word_costs();
+        let cost = |w: &str| costs.get(translate_map(w, YEH_KAF).as_str()).map_or(99.0, |v| v.cost);
+        if &c[2] == "است" && cost(stem) < 12.0 && cost(stem) + 1.5 < cost(&c[1]) && cost(&format!("{stem}ن")) > 13.5 {
+            return format!("{stem}\u{200c}هاست");
+        }
+        format!("{}\u{200c}{}", &c[1], &c[2])
+    });
     t = sub_re(rx(WORD_SUFFIX), &t, 0, |c| format!("\u{200c}{}", &c[1]));
     t = sub_re(rx(SPLIT_WORDS), &t, 0, |c| {
         JOINED.iter().find(|(k, _)| *k == &c[1]).map(|(_, v)| v.to_string()).unwrap_or_else(|| c[0].to_string())
@@ -230,7 +239,7 @@ impl Judge<'_> {
     }
 
     fn sp_word(&self, k: &str) -> bool {
-        crate::vocab::nllb_sp().is_none_or(|sp| sp.encode(k).len() <= 1)
+        crate::vocab::nllb_sp().is_some_and(|sp| sp.encode(k).len() <= 1)
     }
 
     fn cost(&self, k: &str) -> f32 {
@@ -270,6 +279,9 @@ impl Judge<'_> {
     fn kept_apart(ka: &str, kb: &str) -> bool {
         ka.is_empty() || kb.is_empty() || ka == "و" || kb == "و" || Self::future(ka) || Self::future(kb)
             || (LETTER_NAMES.contains(&ka) && LETTER_NAMES.contains(&kb))
+            || (ka == "صمد" && kb.starts_with("بهرنگ")) // (the word list has the name glued)
+            // two real words whose letters also make another one: «مرغ حیله گر می خواهد», «بابام هم هی قسم می‌خورد»
+            || matches!((ka, kb), ("گر", "می") | ("هم", "هی") | ("آه", "ای") | ("از", "آن" | "انها" | "آنها"))
     }
 
     fn lookup(&self, ka: &str, kb: &str) -> Option<(String, &crate::vocab::WordCost, bool)> {
@@ -461,6 +473,8 @@ impl Judge<'_> {
             let (l, r): (String, String) = (kc[..i].iter().collect(), kc[i..].iter().collect());
             (SPLIT_ENDINGS.contains(&r.as_str()) || matches!(r.as_str(), "زدایی" | "زدگان" | "زهی" | "مانده" | "گویانه"))
                 && self.costs.get(l.as_str()).is_some_and(|c| c.cost < VERY_RARE_COST)
+                // «آسیابان|ها», «تقاضا|هائی»: the plural of any known word, however rare
+                || (i >= 4 && matches!(r.as_str(), "ها" | "های" | "هایی" | "هائی" | "هاش" | "هاشان" | "هایش" | "هایشان") && self.costs.contains_key(l.as_str()))
         });
         if with_ending {
             return None;
@@ -871,7 +885,8 @@ pub fn drop_repeated_phrase(p: &str) -> String {
     'next: while i < w.len().min(OPENING) {
         for n in 2..=(w.len() - i) / 2 {
             let unit = &w[i..i + n];
-            if unit.iter().any(|x| x.contains(['،', ','])) || unit.iter().all(|x| *x == unit[0]) {
+            // («رفت و رفت و نزدیک شد» is how a story is told, not a title printed twice)
+            if unit.iter().any(|x| x.contains(['،', ','])) || unit.iter().all(|x| *x == unit[0]) || (n == 2 && unit[1] == "و") {
                 continue;
             }
             let k = w[i..].chunks_exact(n).take_while(|c| *c == unit).count();
@@ -1542,6 +1557,11 @@ pub fn skip_notes_hinted(notes: &mut NotesState, n: usize, paras: &[String], hin
     let mut out = Vec::new();
     for (k, p) in paras.iter().enumerate() {
         if is_match_start(NOTES_HEAD, p) || is_match_start(NOTES_HEAD_MORE, p) {
+            // a file that opens with this heading is the notes themselves, kept as a chapter of their own
+            if n == 1 && out.iter().map(|q: &String| len(q)).sum::<usize>() < 200 {
+                out.push((*p).clone());
+                continue;
+            }
             state = true;
             continue;
         }
@@ -1710,6 +1730,87 @@ fn cut_evidence(left: &str) -> Option<bool> {
         return Some(!CONNECTING_FORMS.iter().any(|(a, b)| (*a..=*b).contains(&c)));
     }
     None
+}
+
+/// A letter drawn as if nothing joins it from before: an initial or isolated form, or a plain letter
+fn fresh_form(c: char) -> bool {
+    const ISOLATED: &str = "\u{fb56}\u{fb7a}\u{fb8a}\u{fb8e}\u{fb92}\u{fba4}\u{fba6}\u{fbfc}\u{fe80}\u{fe81}\u{fe83}\u{fe85}\u{fe87}\u{fe89}\u{fe8d}\u{fe8f}\u{fe93}\u{fe95}\u{fe99}\u{fe9d}\u{fea1}\u{fea5}\u{fea9}\u{feab}\u{fead}\u{feaf}\u{feb1}\u{feb5}\u{feb9}\u{febd}\u{fec1}\u{fec5}\u{fec9}\u{fecd}\u{fed1}\u{fed5}\u{fed9}\u{fedd}\u{fee1}\u{fee5}\u{fee9}\u{feed}\u{feef}\u{fef1}\u{fef5}\u{fef7}\u{fef9}\u{fefb}";
+    ('\u{0621}'..='\u{06d3}').contains(&c) || ISOLATED.contains(c) || CONNECTING_FORMS.iter().any(|(a, b)| *a == c && *b as u32 == *a as u32 + 1)
+}
+
+/// A half-space has no glyph, so many PDFs lose it, but the shapes still show it: in «ﺑﭽﻪﻫﺎ» the first heh is drawn as
+/// a word's end and the second as a beginning («بچه‌ها», not «بچهها»). Puts it back inside each piece. `plain_isolated`:
+/// the page's font gives isolated letters as plain ones («روحاﻧﮕﯿﺰ»), so a plain letter that should join also shows it.
+fn half_spaces_from_shapes(piece: &str, plain_isolated: bool) -> String {
+    let form = |c: char| ('\u{fb50}'..='\u{fdff}').contains(&c) || ('\u{fe70}'..='\u{fefc}').contains(&c);
+    // (a piece of plain letters only, «ددهاش», shows it too on such a page, but only its heh is trusted there: a few words
+    // may be set in another font, which gives every letter as plain)
+    let drawn = piece.chars().any(form);
+    if !drawn && !(plain_isolated && piece.contains('ه')) {
+        return piece.to_string();
+    }
+    let mark = |c: char| ('\u{064b}'..='\u{0655}').contains(&c) || c == '\u{0670}';
+    let joins_next = |c: char| ('\u{0626}'..='\u{06d3}').contains(&c) && c.is_alphabetic() && c != '\u{0640}' && cut_evidence(&c.to_string()).is_none();
+    let mut out = String::with_capacity(piece.len() + 8);
+    let mut last: Option<(char, bool)> = None; // the letter before, and whether a joined letter stood before it
+    for c in piece.chars() {
+        if mark(c) {
+            out.push(c);
+            continue;
+        }
+        if !c.is_alphabetic() || c == '\u{0640}' {
+            out.push(c);
+            last = None;
+            continue;
+        }
+        let mut broken = false;
+        if let Some((l, joined)) = last {
+            broken = fresh_form(c) && if form(l) { cut_evidence(&l.to_string()) == Some(true) } else { plain_isolated && !joined && joins_next(l) && (drawn || l == 'ه') };
+            if broken {
+                out.push('\u{200c}');
+            }
+        }
+        let joined = !broken && last.is_some_and(|(l, _)| if form(l) { cut_evidence(&l.to_string()) == Some(false) && !nfkc(&l.to_string()).ends_with(['ا', 'آ', 'أ', 'إ', 'د', 'ذ', 'ر', 'ز', 'ژ', 'و', 'ؤ', 'ة']) } else { joins_next(l) });
+        out.push(c);
+        last = Some((c, joined));
+    }
+    // (a few fonts draw an end form inside a word, «خستگ|ی», «گ|رفتن»: a real word whose first part is none stays whole)
+    if let Some((first, _)) = out.split_once('\u{200c}') {
+        let costs = crate::vocab::word_costs();
+        let cost = |w: &str| costs.get(translate_map(&nfkc(w.trim_matches(|c: char| !c.is_alphabetic())), YEH_KAF).as_str()).map_or(99.0, |v| v.cost);
+        if first.chars().filter(|c| c.is_alphabetic()).count() < 2 && cost(piece) < 99.0 || cost(first) > cost(piece) + 3.0 {
+            return piece.to_string();
+        }
+    }
+    out
+}
+
+/// A stable sort for an order that may contradict itself: of three lines that overlap two by two, each may come before the
+/// next. The standard sort panics on such a page, and the book would not open.
+fn sort_leniently<T>(v: &mut [T], order: impl Fn(&T, &T) -> std::cmp::Ordering) {
+    for k in 1..v.len() {
+        let mut j = k;
+        while j > 0 && order(&v[j - 1], &v[j]) == std::cmp::Ordering::Greater {
+            v.swap(j - 1, j);
+            j -= 1;
+        }
+    }
+}
+
+/// Whether the page's font gives only isolated letters as plain ones: nearly every other letter comes in its drawn form
+fn plain_is_isolated(items: &[LayoutItem]) -> bool {
+    let (mut forms, mut plain) = (0usize, 0usize);
+    for i in items {
+        let cs: Vec<char> = i.s.chars().filter(|c| c.is_alphabetic()).collect();
+        for (k, &c) in cs.iter().enumerate() {
+            if ('\u{fb50}'..='\u{fdff}').contains(&c) || ('\u{fe70}'..='\u{fefc}').contains(&c) {
+                forms += 1;
+            } else if k + 1 < cs.len() && ('\u{0626}'..='\u{06d3}').contains(&c) && cut_evidence(&c.to_string()).is_none() {
+                plain += 1;
+            }
+        }
+    }
+    forms >= 20 && plain * 10 < forms
 }
 
 fn is_number_piece(s: &str) -> bool {
@@ -1901,13 +2002,14 @@ fn word_cut_in_two(left: &str, right: &str) -> bool {
 }
 
 fn mend_heh_cuts(line: &str) -> String {
-    if !line.contains("ه\u{200c}") {
+    if !line.contains('\u{200c}') {
         return line.to_string();
     }
     let c = crate::vocab::word_costs();
     let cost = |x: &str| c.get(x).map_or(99.0, |v| v.cost);
     const ENDINGS: &[&str] = &["ها", "های", "هایی", "هایش", "هایشان", "ی", "ای", "ام", "ات", "اش", "اند", "ایم", "اید", "است", "ان", "تر", "ترین", "شان", "مان", "تان"];
-    sub_fn(r"([ء-ی]*ه)\x{200c}([ء-ی]+)", line, |m| {
+    // (the PDF's drawn letter forms too: in «ﺷﺪه|اﺳﺖ» only the heh and the alef may be plain letters)
+    sub_fn(r"([ء-ی\x{fb50}-\x{fdff}\x{fe70}-\x{fefc}]*[ه\x{fba6}\x{fba7}\x{fee9}\x{feea}])\x{200c}([ء-ی\x{fb50}-\x{fdff}\x{fe70}-\x{fefc}]+)", line, |m| {
         let plain = |t: &str| translate_map(&nfkc(t), YEH_KAF);
         let (h, r) = (plain(&m[1]), plain(&m[2]));
         let first_no_word = h.chars().count() == 1 || cost(&h) >= 99.0;
@@ -1958,12 +2060,20 @@ fn screen_order_quotes(items: &[LayoutItem]) -> Vec<LayoutItem> {
         return items.to_vec();
     }
     let quote = |c: char| c == '\u{ab}' || c == '\u{bb}';
-    let punct = |c: char| quote(c) || matches!(c, ' ' | '.' | ',' | ':' | ';' | '!' | '?' | '\u{60c}' | '\u{61b}' | '\u{61f}');
+    let punct = |c: char| quote(c) || matches!(c, '(' | ')' | '-' | '–' | '\u{201c}' | '\u{201d}' | ' ' | '.' | ',' | ':' | ';' | '!' | '?' | '\u{60c}' | '\u{61b}' | '\u{61f}');
     let mut out = Vec::with_capacity(items.len());
     for i in items {
         let t = i.s.as_str();
         if !i.rtl && t.chars().count() > 1 && t.chars().any(quote) && t.chars().all(punct) {
             out.push(LayoutItem { s: t.chars().rev().collect(), ..i.clone() });
+            continue;
+        }
+        // «قرن ۱۶، علاقه»: the number and its comma as one piece in screen order, «،۱۶», with a space before it
+        if !i.rtl && fullmatch(r"[\u060c\u061b][\d۰-۹٠-٩]+", t)
+            && items.iter().any(|o| o.rtl && (o.top - i.top).abs() < 0.3 * i.size && o.x0 - i.x1 > 0.1 * i.size && o.x0 - i.x1 < i.size)
+        {
+            let mark: String = t.chars().take(1).collect();
+            out.push(LayoutItem { s: format!("{}{mark}", &t[mark.len()..]), ..i.clone() });
             continue;
         }
         let english = !i.rtl && t.chars().any(|c| c.is_ascii_alphabetic()) && count(RTL_RE, t) == 0;
@@ -2099,7 +2209,8 @@ pub fn fill_lost_glyphs(pages: &mut [Vec<LayoutItem>]) {
 }
 
 pub fn layout_lines(items: &[LayoutItem], page_h: f64) -> Vec<LLine> {
-    let items: Vec<LayoutItem> = items.iter().map(|i| LayoutItem { s: join_spaced_letters(&sub(r"\+{3,}", "", &i.s.replace('\u{fffd}', ""))), ..i.clone() }).collect();
+    let plain_isolated = plain_is_isolated(items);
+    let items: Vec<LayoutItem> = items.iter().map(|i| LayoutItem { s: half_spaces_from_shapes(&join_spaced_letters(&sub(r"\+{3,}", "", &i.s.replace('\u{fffd}', ""))), plain_isolated), ..i.clone() }).collect();
     let items = leading_marks_moved(&items);
     let items = screen_order_quotes(&items);
     let mut items: Vec<&LayoutItem> = items.iter().filter(|i| !strip(&i.s).is_empty() && i.bot > i.top).collect();
@@ -2187,7 +2298,7 @@ pub fn layout_lines(items: &[LayoutItem], page_h: f64) -> Vec<LLine> {
     let page_rtl: usize = split.iter().flat_map(|g| g.iter()).map(|i| count(RTL_RE, &i.s)).sum();
     let page_ltr: usize = split.iter().flat_map(|g| g.iter()).map(|i| i.s.chars().filter(|c| c.is_alphabetic() && !rtl(&c.to_string())).count()).sum();
     let rtl_page = page_rtl > page_ltr;
-    split.sort_by(|a, b| {
+    sort_leniently(&mut split, |a, b| {
         let t = |g: &Vec<&LayoutItem>| g.iter().map(|x| x.top).fold(f64::MAX, f64::min);
         let x0 = |g: &Vec<&LayoutItem>| g.iter().map(|i| i.x0).fold(f64::MAX, f64::min);
         let x1 = |g: &Vec<&LayoutItem>| g.iter().map(|i| i.x1).fold(f64::MIN, f64::max);
@@ -2353,6 +2464,9 @@ pub fn layout_lines(items: &[LayoutItem], page_h: f64) -> Vec<LLine> {
                         let font_change = (lone(&g[m].s) && !ezafe) || lone(&g[m - 1].s) || stretched;
                         if ezafe {
                             text.push('\u{200c}');
+                        } else if !font_change && g[m - 1].s.ends_with(['\u{feea}', '\u{fba5}']) && g[m].s.starts_with(char::is_alphabetic) {
+                            // («سرمایهداری»: an end heh never stands inside a word, though the word list has it as one)
+                            text.push('\u{200c}');
                         } else if word_items && !font_change && !word_cut_in_two(&text, &g[m].s) {
                             text.push(' ');
                         } else if !font_change && !word_cut_in_two(&text, &g[m].s) && cut_evidence(&g[m - 1].s).unwrap_or(!before_lam_alef) {
@@ -2403,6 +2517,10 @@ pub fn hybrid_page_needs_ocr(items: &[LayoutItem], page_h: f64, paragraphs: &[St
     // scanned page (documents reproduced in a book). It is read by OCR; the header stays the fallback when the OCR finds
     // no real text there (artwork), as ocr_candidate_better decides.
     if text_chars < 100 && lines.len() <= 3 {
+        return true;
+    }
+    // (an archive's stamp of a few lines over each scanned page is such a header too)
+    if text_chars < 400 && items.iter().filter(|i| !i.s.trim().is_empty()).all(|i| i.bot < 0.1 * page_h || i.top > 0.9 * page_h) {
         return true;
     }
     if text_chars < 180 {
@@ -2523,6 +2641,13 @@ fn is_rule_line(t: &str) -> bool {
     n >= 3
 }
 
+/// A line of stars or other ornaments between two scenes of a story («* * *», «✵✵✵»). It has no words, and it is not
+/// the start of a footnote: the story goes on after it.
+fn is_ornament_line(t: &str) -> bool {
+    let s = strip(t);
+    !s.is_empty() && s.chars().all(|c| c.is_whitespace() || matches!(c, '*' | '∗' | '⁎' | '⁂' | '٭' | '•' | '●' | '○' | '◆' | '◇' | '■' | '□' | '★' | '☆') || ('\u{2720}'..='\u{274b}').contains(&c))
+}
+
 fn is_footnote_cue(line: &str) -> bool {
     if note_number(line).is_some() {
         return true;
@@ -2534,6 +2659,8 @@ fn is_footnote_cue(line: &str) -> bool {
 }
 
 pub fn drop_footnote_lines(lines: &mut Vec<LLine>, page_h: f64) -> Vec<u32> {
+    // (a single star alone on its line may be a footnote's mark, set apart from its text)
+    lines.retain(|l| !(is_ornament_line(&l.text) && l.text.chars().filter(|c| !c.is_whitespace()).count() >= 2));
     let mut weights: Vec<(f64, usize)> = Vec::new();
     for l in lines.iter() {
         if is_rule_line(&l.text) {
@@ -3027,5 +3154,95 @@ mod pdf_layout_tests {
         let line = join_split_words(&repair_default("روا نشناسیلزبین،گی،دوجنسگرا،تر نسوکوییر"), &doc);
         assert!(line.contains("گی، "), "expected comma spacing in: {line}");
         assert!(line.contains("روان") && line.contains("شناسی") && line.contains("لزبین"), "expected repaired روان‌شناسی لزبین in: {line}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(text: &str, top: f64) -> LLine {
+        let items = [LayoutItem { s: text.to_string(), x0: 50.0, top, x1: 350.0, bot: top + 12.0, size: 12.0, rtl: true }];
+        layout_lines(&items, 600.0).remove(0)
+    }
+
+    #[test]
+    fn a_stamp_over_a_scanned_page_is_not_its_text() {
+        let line = |s: &str, top: f64| LayoutItem { s: s.into(), x0: 494.0, top, x1: 594.0, bot: top + 6.5, size: 6.5, rtl: false };
+        let stamp = [line("Bill Bland Internet Archive", 6.0), line("www.marxists.org", 13.0), line("Transcribed/formatted", 19.5), line("by The American Party of Labor, 2022, and others", 26.0)];
+        let paras = vec!["Bill Bland Internet Archive".to_string()];
+        assert!(hybrid_page_needs_ocr(&stamp, 850.0, &paras));
+        let mut page = stamp.to_vec();
+        page.push(line("A short caption in the middle of the page, under its picture.", 400.0));
+        assert!(!hybrid_page_needs_ocr(&page, 850.0, &paras));
+    }
+
+    #[test]
+    fn overlapping_lines_do_not_stop_the_reader() {
+        // scattered pieces of very different sizes, as a bad OCR layer over a scan leaves them
+        let mut seed = 7u64;
+        let mut next = |n: u64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 33) % n) as f64
+        };
+        for _ in 0..60 {
+            let items: Vec<LayoutItem> = (0..80)
+                .map(|_| {
+                    let (x, y, size) = (next(500), 50.0 + next(300), 4.0 + next(60));
+                    LayoutItem { s: "x.".into(), x0: x, top: y, x1: x + 8.0, bot: y + size, size, rtl: false }
+                })
+                .collect();
+            layout_lines(&items, 800.0);
+        }
+        let mut v = vec![3, 1, 2, 1];
+        sort_leniently(&mut v, |a, b| a.cmp(b));
+        assert_eq!(v, [1, 1, 2, 3]);
+    }
+
+    #[test]
+    fn half_space_comes_back_from_the_letter_shapes() {
+        // «بچه‌ها»: the first heh is drawn as an end, the second as a beginning
+        let w = half_spaces_from_shapes("\u{fe91}\u{fa7c}\u{feea}\u{feeb}\u{fe8e}".replace('\u{fa7c}', "\u{fb7d}").as_str(), true);
+        assert_eq!(w.matches('\u{200c}').count(), 1);
+        // «دده‌اش» in plain letters: only on a page whose font draws the joined letters
+        assert_eq!(half_spaces_from_shapes("ددهاش", true), "دده\u{200c}اش");
+        assert_eq!(half_spaces_from_shapes("ددهاش", false), "ددهاش");
+        // «شده‌است» as the PDF has it, against «شد» with nothing to mark
+        assert_eq!(nfkc(&half_spaces_from_shapes("\u{feb7}\u{feaa}\u{0647}\u{0627}\u{feb3}\u{fe96}", true)), "شده\u{200c}است");
+        assert_eq!(nfkc(&half_spaces_from_shapes("\u{feb7}\u{feaa}", true)), "شد");
+        // «خستگی» with an end form of «گ» inside it: a font's slip, the word is whole
+        assert_eq!(nfkc(&half_spaces_from_shapes("\u{fea7}\u{feb4}\u{fe98}\u{fb93}\u{06cc}", true)), "خستگی");
+    }
+
+    #[test]
+    fn a_short_book_with_swapped_quotes_is_turned_round() {
+        let mut wrong = vec![vec!["اسم »آدی« و زنش".to_string()]];
+        turn_book_quotes(&mut wrong);
+        assert_eq!(wrong[0][0], "اسم «آدی» و زنش");
+        let mut good = vec![vec!["اسم «آدی» و زنش".to_string()]];
+        turn_book_quotes(&mut good);
+        assert_eq!(good[0][0], "اسم «آدی» و زنش");
+    }
+
+    #[test]
+    fn the_story_goes_on_after_a_line_of_stars() {
+        let mut lines: Vec<LLine> = [("پدر رفت و مادر ماند.", 100.0), ("بچه‌ها خوابیدند.", 120.0), ("* * *", 400.0), ("صبح شد و همه بیدار شدند.", 430.0), ("آفتاب زده بود.", 450.0)]
+            .iter().map(|(t, y)| line(t, *y)).collect();
+        drop_footnote_lines(&mut lines, 600.0);
+        assert_eq!(lines.len(), 4);
+        assert!(lines[3].text.contains("آفتاب"));
+        assert!(is_ornament_line("✵✵✵") && !is_ornament_line("* پانویس"));
+    }
+
+    #[test]
+    fn a_storytellers_repetition_is_kept() {
+        assert_eq!(drop_repeated_phrase("رفت و رفت و رسید به کوه"), "رفت و رفت و رسید به کوه");
+    }
+
+    #[test]
+    fn plural_with_is_and_perfect_tense_are_told_apart() {
+        let r = |s: &str| repair(s, false, false);
+        assert_eq!(r("مال آن وقتهاست"), "مال آن وقت\u{200c}هاست");
+        assert_eq!(r("او گفتهاست"), "او گفته\u{200c}است");
     }
 }

@@ -96,6 +96,11 @@ download carries exactly these files. Model files are data (numbers and tables);
 The speech model's makers forbid copying anyone's voice without their explicit, lawful consent, and any use meant to deceive.
 «صدای من» is for your own voice only.
 
+## Samad Behrangi's books (web/books)
+
+Samad Behrangi (1939–1968). The typed texts come from Persian Wikisource (https://fa.wikisource.org), whose editors' work is under
+CC BY-SA; obvious typing mistakes were corrected and the pages set anew for this app.
+
 ## Noto Naskh Arabic (web/NotoNaskhArabic-Regular.ttf, web/NotoNaskhArabic-Bold.ttf)
 
 Used for the start page, the guide and the name in the top bar. Copyright 2014 Google Inc.; 2022 The Noto Project Authors (https://github.com/notofonts/arabic).

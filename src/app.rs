@@ -1550,6 +1550,14 @@ impl App {
             let ctype = if path.ends_with(".js") { "text/javascript; charset=utf-8" } else { "text/css; charset=utf-8" };
             return Reply { status: 200, ctype, body: std::fs::read(web.join(&path[1..])).unwrap_or_default(), headers: Vec::new() };
         }
+        // the books that come with the app (web/books), opened from the shelf on the start page
+        if method == "GET" && path.starts_with("/books/") {
+            let found = fullmatch(r"/books/[a-z]+-[0-9]{2}\.pdf", path).then(|| std::fs::read(web.join(&path[1..])).ok()).flatten();
+            return match found {
+                Some(body) => Reply { status: 200, ctype: "application/pdf", body, headers: Vec::new() },
+                None => Reply { status: 404, ctype: "text/plain", body: Vec::new(), headers: Vec::new() },
+            };
+        }
         if method == "GET" && path == "/Vazirmatn.woff2" {
             return Reply { status: 200, ctype: "font/woff2", body: VAZIRMATN.to_vec(), headers: Vec::new() };
         }
@@ -1901,12 +1909,13 @@ impl App {
                     return Ok(reply_json(&json!({"n": n, "needsPicture": true})));
                 }
                 let opts = self.opts(q);
+                d.read_scan(n);
                 crate::translate::set_accurate(load_settings().get("trQuality").and_then(|v| v.as_str()) == Some("accurate"));
                 if q.get("partial").map(|s| s.as_str()) == Some("1") && opts.translate && d.can_translate() {
                     let (paras, done, total, aligned_boxes) = d.page_text_so_far(n);
                     let boxes = aligned_boxes.map(|(w, h, p)| json!({"w": w, "h": h, "paras": p}))
                         .or_else(|| d.page_boxes(n).map(|(w, h, p)| json!({"w": w, "h": h, "paras": p})));
-                    return Ok(reply_json(&json!({"n": n, "paragraphs": paras, "done": done, "total": total, "boxes": boxes})));
+                    return Ok(reply_json(&json!({"n": n, "paragraphs": paras, "done": done, "total": total, "boxes": boxes, "lang": d.lang(), "canTranslate": d.can_translate()})));
                 }
                 let paras = d.page_text(n, opts);
                 let boxes = if opts.translate && d.can_translate() {
@@ -1921,7 +1930,7 @@ impl App {
                 let ocr_lines = d.st.lock().unwrap().ocr_lines.get(&n).map(|lines| {
                     lines.iter().map(|l| json!([l.t, l.x0, l.top, l.x1, l.bot])).collect::<Vec<_>>()
                 });
-                Ok(reply_json(&json!({"n": n, "paragraphs": paras, "done": true, "boxes": boxes, "ocrLines": ocr_lines})))
+                Ok(reply_json(&json!({"n": n, "paragraphs": paras, "done": true, "boxes": boxes, "ocrLines": ocr_lines, "lang": d.lang(), "canTranslate": d.can_translate()})))
             }
             "edit_post" => {
                 let d = self.doc(q)?;

@@ -25,6 +25,9 @@ let passwordWaiter = null;
 const MAX_PDF_PAGES = 5000;
 const MAX_ITEMS_PER_PAGE = 40000;
 const MAX_OPS_FOR_RULES = 200000;
+// A larger picture is left out, and its page looks empty. A newspaper page scanned at 400 dpi has 67 to 160 million pixels
+// (a phone has less memory)
+const MAX_IMAGE_PIXELS = (/Android|iPhone|iPad/.test(navigator.userAgent) ? 64 : 160) * 1024 * 1024;
 
 async function open(bytes, requestId) {
   // (pdf.js 6: a document is closed through its loading task; the document itself has no destroy)
@@ -35,7 +38,7 @@ async function open(bytes, requestId) {
     useWasm: false, useSystemFonts: false, disableFontFace: true,
     disableRange: true, disableStream: true, disableAutoFetch: true, isOffscreenCanvasSupported: false,
     wasmUrl: BASE + "wasm/", standardFontDataUrl: BASE + "standard_fonts/", cMapUrl: BASE + "cmaps/", cMapPacked: true,
-    maxImageSize: 64 * 1024 * 1024, stopAtErrors: false,
+    maxImageSize: MAX_IMAGE_PIXELS, stopAtErrors: false,
     verbosity: 0, // (errors only: pdf.js's warnings, which can name a PDF's fonts or contents, are not written to the console)
   });
   let cancelled = false;

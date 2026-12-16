@@ -63,6 +63,7 @@ tools/py_raw.py
 tools/ref_*.py
 tools/word_diff.py
 *.pdf
+!web/books/samad-*.pdf
 *.epub
 *.mp3
 

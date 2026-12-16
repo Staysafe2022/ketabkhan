@@ -4558,23 +4558,29 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
 }
 .shelf-view[hidden] { display: none; }
 .shelf-card {
-  display: flex; gap: 20px; align-items: center;
+  display: flex; gap: 20px; align-items: flex-start;
   max-width: min(980px, 100%); max-height: 100%;
   padding: 16px; border-radius: 18px;
   background: var(--panel, #1d1a17); color: var(--ink, #f3ece0);
   border: var(--bw, 1px) solid var(--line, rgba(255,255,255,.2));
   overflow: auto;
 }
-.shelf-img { display: block; height: min(86vh, 900px); width: auto; max-width: 52vw; border-radius: 10px; object-fit: contain; }
+.shelf-img { display: block; position: sticky; top: 0; height: min(86vh, 900px); width: auto; max-width: 38vw; border-radius: 10px; object-fit: contain; }
 .shelf-text h2 { margin: 0 0 6px; font-size: calc(22px * var(--ui-scale, 1)); }
 .shelf-text p { margin: 0 0 8px; font-size: calc(17px * var(--ui-scale, 1)); }
-.shelf-books { margin: 0 0 14px; padding-inline-start: 1.2em; columns: 2; column-gap: 24px;
-  font-size: calc(17px * var(--ui-scale, 1)); line-height: 1.8; }
-.shelf-books li { break-inside: avoid; }
+.shelf-text { min-width: 0; flex: 1; }
+.shelf-text h3 { margin: 12px 0 6px; font-size: calc(15px * var(--ui-scale, 1)); color: var(--muted, inherit); }
+.shelf-books { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(210px * var(--ui-scale, 1))), 1fr)); gap: 6px; }
+.shelf-books .shelf-book {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  width: 100%; min-height: 44px; margin: 0; padding: 8px 14px; border-radius: 12px;
+  font-size: calc(16px * var(--ui-scale, 1)); font-weight: 700; line-height: 1.6; text-align: start; cursor: pointer;
+}
+.shelf-books .shelf-pages { flex: none; font-size: calc(13px * var(--ui-scale, 1)); font-weight: 500; color: var(--muted, inherit); }
+.shelf-text #shelfClose { position: sticky; bottom: 0; margin-top: 14px; }
 @media (max-width: 640px), (max-aspect-ratio: 4/5) {
   .shelf-card { flex-direction: column; align-items: stretch; }
-  .shelf-img { height: auto; width: min(100%, 360px); max-width: none; margin: 0 auto; max-height: 60vh; }
-  .shelf-books { columns: 1; }
+  .shelf-img { display: none; }
 }
 
 /* Start page: the line on staying offline, the note on going on with a book, the shelf button for small screens */
@@ -4603,10 +4609,10 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
   border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: inherit; cursor: pointer;
 }
 .welcome .resume-hint .resume-x svg { width: 20px; height: 20px; }
-.welcome .shelf-open-small { display: none; }
-@media (max-width: 700px) {
-  .welcome .shelf-open-small {
-    display: block; margin: 8px auto 0; min-height: 44px; padding: 6px 18px;
-    border-radius: 999px; font-size: calc(14px * var(--ui-scale, 1));
-  }
+.welcome .shelf-open {
+  display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 10px;
+  margin: 12px auto 0; min-height: 48px; padding: 8px 22px; border-radius: 999px;
+  font-size: calc(16px * var(--ui-scale, 1)); font-weight: 700;
 }
+.welcome .shelf-open svg { flex: none; width: 1.5em; height: 1.5em; }
+.welcome .shelf-open .shelf-count { font-size: .85em; font-weight: 500; color: var(--muted, inherit); }

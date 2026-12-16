@@ -466,10 +466,18 @@ pub fn translator_ready() -> bool {
 pub fn nllb_sp() -> Option<&'static SentencePiece> {
     static S: OnceLock<Option<SentencePiece>> = OnceLock::new();
     S.get_or_init(|| {
-        if !translator_ready() {
-            return None;
+        for p in [
+            translate_dir().join("sentencepiece.bpe.model"),
+            models_dir().join("translate/sentencepiece.bpe.model"),
+            models_dir().join("ocr/sentencepiece.bpe.model"),
+        ] {
+            if p.is_file() {
+                if let Ok(sp) = SentencePiece::load(&p) {
+                    return Some(sp);
+                }
+            }
         }
-        SentencePiece::load(&translate_dir().join("sentencepiece.bpe.model")).ok()
+        None
     })
     .as_ref()
 }

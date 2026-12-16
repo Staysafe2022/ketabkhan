@@ -1621,7 +1621,13 @@ function startChime() {
   }
 }
 
-// The niche in the picture: a close-up of the books, with their titles
+// Samad Behrangi's books, which come with the app (web/books; typed text from Persian Wikisource): title, pages
+const SHELF = [
+  ["", [["ماهی سیاه کوچولو", "samad-01.pdf", 24]]],
+  ["قصه‌های بهرنگ", [["اولدوز و کلاغ‌ها", "samad-02.pdf", 64], ["اولدوز و عروسک سخنگو", "samad-03.pdf", 53], ["کچل کفترباز", "samad-04.pdf", 22], ["پسرک لبوفروش", "samad-05.pdf", 9], ["کوراوغلو و کچل‌حمزه", "samad-06.pdf", 57], ["سرگذشت دومرول دیوانه‌سر", "samad-07.pdf", 18], ["پیرزن و جوجه طلایی‌اش", "samad-08.pdf", 6], ["دو گربه روی دیوار", "samad-09.pdf", 5], ["سرگذشت دانه‌ی برف", "samad-10.pdf", 4], ["ادبیات کودکان", "samad-11.pdf", 5]]],
+  ["تلخون و قصه‌های دیگر", [["تلخون", "samad-12.pdf", 25], ["بی‌نام", "samad-13.pdf", 12], ["عادت", "samad-14.pdf", 7], ["پوست نارنج", "samad-15.pdf", 10], ["قصه‌ی آه", "samad-16.pdf", 10], ["آدی و بودی", "samad-17.pdf", 9], ["به‌دنبال فلک", "samad-18.pdf", 5], ["بز ریش‌سفید", "samad-19.pdf", 6], ["گرگ و گوسفند", "samad-20.pdf", 2], ["موش گرسنه", "samad-21.pdf", 4]]],
+];
+// The niche in the picture: a close-up of the books, with their titles; each opens with one click
 // (loaded only when opened, and let go again when closed)
 {
   const spot = $("shelfSpot"), view = $("shelfView"), img = $("shelfImg");
@@ -1634,17 +1640,46 @@ function startChime() {
       (opener && opener.offsetParent ? opener : spot).focus({ preventScroll: true });
       return true;
     };
+    const openBook = async (title, file) => {
+      if (S.opening) return toast("لطفاً صبر کنید تا فایل باز شود.");
+      close();
+      let pdf;
+      try { pdf = new File([await (await api("/books/" + file)).blob()], title + ".pdf"); }
+      catch (_) { return toast("این کتاب باز نشد."); }
+      ensureAudio();
+      await openFile(pdf);
+    };
+    for (const [group, books] of SHELF) {
+      if (group) { const h = document.createElement("h3"); h.textContent = group; $("shelfBooks").append(h); }
+      const ul = document.createElement("ul");
+      ul.className = "shelf-books";
+      for (const [title, file, pages] of books) {
+        const li = document.createElement("li"), b = document.createElement("button"), n = document.createElement("span");
+        b.type = "button"; b.className = "shelf-book"; b.textContent = title;
+        n.className = "shelf-pages"; n.textContent = `${fa(pages)} صفحه`;
+        b.append(n);
+        b.setAttribute("aria-label", `باز کردن «${title}»، ${fa(pages)} صفحه`);
+        b.onclick = () => { ensureAudio(); openBook(title, file); };
+        li.append(b); ul.append(li);
+      }
+      $("shelfBooks").append(ul);
+    }
     const open = e => {
       e.stopPropagation(); opener = e.currentTarget;
       img.src = "./welcome-niche.jpg";
-      view.hidden = false; $("shelfClose").focus({ preventScroll: true });
+      view.hidden = false; view.querySelector(".shelf-book").focus({ preventScroll: true });
     };
     spot.addEventListener("click", open);
     $("shelfOpen2").addEventListener("click", open);
     spot.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(e); } });
     $("shelfClose").addEventListener("click", close);
     view.addEventListener("click", e => { if (e.target === view) close(); });
-    view.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); close(); } else if (e.key === "Tab") { e.preventDefault(); $("shelfClose").focus(); } });
+    view.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); close(); } else if (e.key === "Tab") {
+      // (the focus stays in the shelf: from the last button to the first, and back)
+      const all = [...view.querySelectorAll("button")], last = all[all.length - 1];
+      if (e.shiftKey && document.activeElement === all[0]) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); all[0].focus(); }
+    } });
     window.khanaCloseShelf = close;
   }
 }
@@ -2298,6 +2333,13 @@ const translating = () => !!(S.doc && S.doc.canTranslate && S.settings.translate
 async function pageReq(url, n, docId = S.doc && S.doc.id) {
   let r = await jget(url);
   if (r.needsPicture) { await givePicture(n, docId); r = await jget(url); }
+  // (a scan's language is known only once a page has been read: the translation buttons come then, and the page with them)
+  if (S.doc && S.doc.id === docId && r.lang && !S.doc.isFinglish && (r.lang !== S.doc.lang || r.canTranslate !== S.doc.canTranslate)) {
+    const before = translating();
+    S.doc.lang = r.lang; S.doc.canTranslate = r.canTranslate;
+    syncChrome();
+    if (translating() !== before) setTimeout(() => { if (S.doc && S.doc.id === docId) loadPage(S.page, true); }, 0);
+  }
   return r;
 }
 let sourceSeq = 0;

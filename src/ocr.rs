@@ -458,16 +458,32 @@ pub fn merge_ocr(apple: &str, farsi: &str) -> String {
         return apple.to_string();
     }
     let vocab = farsi_words();
+    let costs = crate::vocab::word_costs();
     let have_sp = nllb_sp().is_some();
-    let cost = |ws: &[String]| -> f64 {
-        ws.iter()
-            .filter(|w| !core_w(w).is_empty())
-            .map(|w| {
-                let c = core_w(w);
-                (if have_sp { sp_len(&c) as f64 } else { 1.0 }) - if vocab.contains(&c.replace('\u{200c}', "")) { 0.6 } else { 0.0 }
-            })
-            .sum()
+    let word_penalty = |w: &str| -> f64 {
+        let c = core_w(w);
+        if c.is_empty() {
+            return 0.0;
+        }
+        let k = c.replace('\u{200c}', "");
+        let direct = costs.get(k.as_str()).map(|wc| wc.cost);
+        let effective = match direct {
+            Some(c) if c < 14.0 => Some(c),
+            _ => {
+                let sw = best_swap(&k);
+                costs.get(sw.as_str()).map(|wc| wc.cost + 0.5).or(direct)
+            }
+        };
+        match effective {
+            Some(wc) if wc <= 14.0 => (wc as f64 - 4.0).max(0.0) * 0.15,
+            Some(wc) => 2.0 + (wc as f64 - 14.0) * 0.5,
+            None => {
+                let sp = if have_sp { sp_len(&c) as f64 } else { (k.chars().count() as f64 / 2.2).max(1.0) };
+                3.0 + sp
+            }
+        }
     };
+    let cost = |ws: &[String]| -> f64 { ws.iter().map(|w| word_penalty(w)).sum() };
     let with_punct = |new: &str, old: &str| -> String {
         let c = core_w(new);
         if c.is_empty() {
@@ -487,11 +503,31 @@ pub fn merge_ocr(apple: &str, farsi: &str) -> String {
                 for k in 0..i2 - i1 {
                     let (x, y) = (&a[i1 + k], &b[j1 + k]);
                     let real = vocab.contains(&core_w(y).replace('\u{200c}', ""));
-                    out.push(if real && cost(std::slice::from_ref(y)) <= cost(std::slice::from_ref(x)) { with_punct(y, x) } else { x.clone() });
+                    out.push(if real && word_penalty(y) <= word_penalty(x) { with_punct(y, x) } else { x.clone() });
                 }
             }
             Op::Replace => {
-                if cost(&b[j1..j2]) < cost(&a[i1..i2]) - 0.5 {
+                let sa = skel(&a[i1..i2]);
+                let sb = skel(&b[j1..j2]);
+                let (la, lb) = (sa.chars().count(), sb.chars().count());
+                let unk_b = b[j1..j2].iter().filter(|w| {
+                    let c = core_w(w).replace('\u{200c}', "");
+                    !c.is_empty() && !vocab.contains(&c)
+                }).count();
+                let unk_chars = |ws: &[String]| -> usize {
+                    ws.iter().map(|w| {
+                        let c = core_w(w).replace('\u{200c}', "");
+                        if c.is_empty() || vocab.contains(&c) { 0 } else { c.chars().count() }
+                    }).sum()
+                };
+                // Only replace a multi-word span when both sides cover the same characters (different spacing/dots),
+                // and never let PP-OCRv5 glue separate Vision words into unknown gibberish.
+                let same_span = la > 0
+                    && lb > 0
+                    && la.min(lb) * 5 >= la.max(lb) * 4
+                    && crate::difflib::ratio_str(&sa, &sb, true) >= 0.78;
+                let safe_merge = (j2 - j1 >= i2 - i1 || unk_b == 0) && unk_chars(&b[j1..j2]) <= unk_chars(&a[i1..i2]);
+                if same_span && safe_merge && cost(&b[j1..j2]) + 0.5 < cost(&a[i1..i2]) {
                     out.extend(b[j1..j2].iter().cloned())
                 } else {
                     out.extend(a[i1..i2].iter().cloned())
@@ -915,13 +951,24 @@ fn in_v(w: &str) -> bool {
     farsi_words().contains(&w.replace('\u{200c}', ""))
 }
 
+fn word_cost(w: &str) -> f32 {
+    crate::vocab::word_costs().get(w.replace('\u{200c}', "").as_str()).map_or(99.0, |v| v.cost)
+}
+
 fn pieces(x: &str) -> usize {
     if nllb_sp().is_some() { sp_len(x) } else { 9 }
 }
 
 fn rank(c: &str, core: &str) -> (bool, f64, bool) {
-    let n = if nllb_sp().is_some() { sp_len(c) as f64 } else { 0.0 };
-    (!OCR_PREFER.contains(&c), n - if in_v(c) { 0.5 } else { 0.0 }, c != core)
+    let score = if let Some(sp) = nllb_sp() {
+        let wc = word_cost(c) as f64;
+        let tie = if wc < 99.0 { wc * 0.01 } else { 0.4 };
+        sp.encode(c).len() as f64 - if in_v(c) { 0.5 } else { 0.0 } + tie
+    } else {
+        let wc = word_cost(c) as f64;
+        if wc < 99.0 { wc } else if in_v(c) { 18.0 } else { 30.0 }
+    };
+    (!OCR_PREFER.contains(&c), score, c != core)
 }
 
 fn rank_lt(a: &(bool, f64, bool), b: &(bool, f64, bool)) -> bool {
@@ -987,7 +1034,28 @@ fn char_slice(s: &str, a: usize, b: usize) -> String {
     s.chars().skip(a).take(b.saturating_sub(a)).collect()
 }
 
-const OCR_LOOKALIKES: &[(char, &[char])] = &[('ک', &['گ']), ('پ', &['ب', 'چ']), ('ج', &['چ']), ('ر', &['ژ']), ('ز', &['ژ']), ('چ', &['ج'])];
+const OCR_LOOKALIKES: &[(char, &[char])] = &[
+    ('ک', &['گ']),
+    ('پ', &['ب', 'چ']),
+    ('ب', &['پ']),
+    ('ج', &['چ']),
+    ('ر', &['ژ']),
+    ('ز', &['ژ']),
+    ('چ', &['ج']),
+];
+const OCR_LOOKALIKES_LONG: &[(char, &[char])] = &[
+    ('ب', &['ی']),
+    ('ح', &['چ', 'ج']),
+    ('ث', &['ش']),
+    ('د', &['ر', 'ذ']),
+    ('ن', &['ت']),
+    ('ت', &['ن']),
+    ('م', &['ه']),
+    ('ع', &['ه']),
+    ('غ', &['ش']),
+    ('ر', &['ز']),
+    ('ز', &['ر']),
+];
 const OCR_TAILS: &[&str] = &["شناسی", "شناسانه", "شناسان", "شناس", "نگاری", "نگار", "نگاران", "نگارانی", "پرداز", "پردازی", "محور", "محوری", "محورانه", "سازی", "بندی", "گرایی", "پذیری", "طلبی", "نویس", "نویسان", "نویسی", "گذاری", "زدایی", "کشی", "شکنان", "انکار", "انکارهای", "مقالات"];
 const OCR_GLUED_TAILS: &[&str] = &["اش", "شان", "مان", "تر", "تری", "ام", "اند", "ایم", "شدن", "شده", "شدگی", "کردن", "دادن", "زدن", "نمودن", "کننده", "یافته", "آوردن", "داشتن", "ورزی"];
 const OCR_STEMS: &[&str] = &["رفت", "گرفت", "ساخت", "داشت", "کرد", "بود", "آمد", "داد", "دید", "گفت", "نوشت", "یافت", "برد", "خورد", "شناخت"];
@@ -1001,22 +1069,27 @@ fn mend_word(w: &str) -> String {
         return w.to_string();
     }
     let whole = cost(w);
-    let known = whole >= 99.0 && (in_v(w) || nllb_sp().is_some() && sp_len(w) <= 1);
+    let known = w.starts_with("خواه")
+        || w.starts_with("نخواه")
+        || (whole >= 99.0 && (in_v(w) || nllb_sp().is_some() && sp_len(w) <= 1));
     if whole >= 15.0 && !known {
         let chars: Vec<char> = w.chars().collect();
         let mut best: Option<(f32, String)> = None;
+        let tables: &[&[(char, &[char])]] = if n >= 4 { &[OCR_LOOKALIKES, OCR_LOOKALIKES_LONG] } else { &[OCR_LOOKALIKES] };
         for i in 0..n {
-            for (a, to) in OCR_LOOKALIKES {
-                if chars[i] != *a {
-                    continue;
-                }
-                for b in to.iter() {
-                    let mut d = chars.clone();
-                    d[i] = *b;
-                    let t: String = d.iter().collect();
-                    let k = cost(&t);
-                    if k <= 13.0 && whole - k >= 4.0 && best.as_ref().is_none_or(|x| k < x.0) {
-                        best = Some((k, t));
+            for table in tables {
+                for (a, to) in *table {
+                    if chars[i] != *a {
+                        continue;
+                    }
+                    for b in to.iter() {
+                        let mut d = chars.clone();
+                        d[i] = *b;
+                        let t: String = d.iter().collect();
+                        let k = cost(&t);
+                        if k <= 13.0 && whole - k >= 4.0 && best.as_ref().is_none_or(|x| k < x.0) {
+                            best = Some((k, t));
+                        }
                     }
                 }
             }
@@ -1104,6 +1177,11 @@ fn mend_word(w: &str) -> String {
             return format!("به\u{200c}{rest}");
         }
     }
+    if let Some(rest) = w.strip_prefix("بی") {
+        if whole >= 13.5 && common(rest, 12.0) {
+            return format!("بی\u{200c}{rest}");
+        }
+    }
     w.to_string()
 }
 
@@ -1116,6 +1194,14 @@ fn mend_ocr_page(text: &str) -> String {
     }
     t = sub(r"(?<=\p{L}) مود(?=[\s.،؛:)]|$)", " نمود", &t);
     t = sub(r"(?<![\p{L}\x{200c}])فی (?=\p{L}+(?:د|ند|یم|م|ان)(?![\p{L}]))", "می\u{200c}", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])حی (?=\p{L})", "می\u{200c}", &t);
+    t = sub(
+        r"(?<![\p{L}\x{200c}])هی (?=(?:کنم|کنی|کند|کنیم|کنند|داد|دادم|دادی|دادند|میرم|میری|میره|آیم|آیی|آید|آیند|خوردم|خوردی|خورد|بودم|بودی|بود|بودند|شد|شوم|شوی|شود|شوند|داشت|دارم|داری|دارد|خواه|گوید|گویم|گویی|گویند|بیند|بینم|بینی|بینند|داند|دانم|دانی|دانند|تواند|توانم|توانی|توانند)(?![\p{L}]))",
+        "می\u{200c}",
+        &t,
+    );
+    t = sub(r"(?<![\p{L}\x{200c}])(?:لنه|تنه|نته|فته|بنه) کلاغه(?![\p{L}\x{200c}])", "ننه کلاغه", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])صعد بهر[نکگ]{1,2}ی(?![\p{L}\x{200c}])", "صمد بهرنگی", &t);
     t = sub(r"(?<![\p{L}\x{200c}])مشد(?![\p{L}\x{200c}])", "می\u{200c}شد", &t);
     t = sub(r"(?<=\p{L}{3})ک(رانه|رایانه|رایان|رایی|راترین)(?=ی?(?![\p{L}]))", "گ\\1", &t);
     t = sub(r"(?<![\p{L}])فمی(?=[\s\x{200c}]\p{L}+(?:د|ند|یم|م|ان)(?![\p{L}]))", "نمی", &t);
@@ -1195,18 +1281,25 @@ fn fix_ocr_farsi_first(text: &str) -> String {
         if best != core && !OCR_PREFER.contains(&best.as_str()) && !in_v(&best) {
             best = core.clone();
         }
-        if best != core && !OCR_PREFER.contains(&best.as_str()) && in_v(&core) && have_sp && sp_len(&best) >= sp_len(&core) {
+        let clearly_better = word_cost(&core) >= 12.0 && word_cost(&best) + 4.5 <= word_cost(&core);
+        let sp_better = have_sp && sp_len(&best) < sp_len(&core) && word_cost(&best) <= word_cost(&core) + 1.0;
+        if best != core && !OCR_PREFER.contains(&best.as_str()) && in_v(&core) && !clearly_better && !sp_better {
             best = core.clone();
         }
-        if best != core && best.contains('پ') && in_v(&core) && have_sp && sp_len(&best) >= sp_len(&core) {
+        if best != core && best.contains('پ') && in_v(&core) && !clearly_better && !sp_better {
             best = core.clone();
         }
         let listed = in_v(&best);
-        if (!listed || (have_sp && sp_len(&best) >= 3)) && !OCR_PREFER.contains(&best.as_str()) {
+        let rare_or_split = if have_sp { sp_len(&best) >= 3 || word_cost(&best) >= 13.5 } else { word_cost(&best) >= 13.5 };
+        if (!listed || rare_or_split) && !OCR_PREFER.contains(&best.as_str()) {
             let cc: Vec<char> = core.chars().collect();
             let mut alt: Vec<String> = Vec::new();
             for (i, c) in cc.iter().enumerate() {
                 for r in lk(OCR_CONFUSE, &c.to_string()).unwrap_or("").chars() {
+                    // «ک» for «ی» only at the end of a word («براک» → «برای»); in the middle it misfires («فکو»)
+                    if *c == 'ک' && r == 'ی' && i + 1 != cc.len() {
+                        continue;
+                    }
                     let mut x: String = cc[..i].iter().collect();
                     x.push(r);
                     x.extend(cc[i + 1..].iter());
@@ -1214,7 +1307,12 @@ fn fix_ocr_farsi_first(text: &str) -> String {
                 }
             }
             let br = rank(&best, &core).1;
-            alt.retain(|a| in_v(a) && rank(a, &core).1 < br && (!listed || sp_len(a) == 1));
+            let bc = word_cost(&best);
+            alt.retain(|a| {
+                (in_v(a) || a.starts_with("خواه") || a.starts_with("نخواه"))
+                    && ((!listed && word_cost(a) <= 17.0) || rank(a, &core).1 < br || a.starts_with("خواه") || a.starts_with("نخواه"))
+                    && (!listed || (word_cost(a) <= 12.5 && word_cost(a) + 4.0 <= bc))
+            });
             if !alt.is_empty() {
                 best = min_rank(&alt, &core).unwrap();
             }
@@ -1228,54 +1326,146 @@ fn fix_ocr_farsi_first(text: &str) -> String {
         let core = word_core(&out[k]);
         let cc: Vec<char> = core.chars().collect();
         let mut parts: Option<Vec<String>> = None;
-        if cc.len() >= 5 && !in_v(&core) {
+        // A word already joined with a zero-width non-joiner («این‌های») is a compound, not two words
+        if cc.len() >= 6 && !core.contains('\u{200c}') && (!in_v(&core) || word_cost(&core) >= 15.0) {
+            let n = cc.len();
+            let mut dp = vec![f32::INFINITY; n + 1];
+            let mut prev = vec![0usize; n + 1];
+            let mut seg_w: Vec<String> = vec![String::new(); n + 1];
+            dp[0] = 0.0;
+            for i in 0..n {
+                if !dp[i].is_finite() {
+                    continue;
+                }
+                for j in (i + 1)..=n {
+                    let l = j - i;
+                    let raw: String = cc[i..j].iter().collect();
+                    let (sw, sc) = if l == 1 {
+                        if raw == "و" && i >= 2 && j + 2 <= n { (raw, Some(8.2f32)) } else { (raw, None) }
+                    } else {
+                        let sw = best_swap(&raw);
+                        let c = word_cost(&sw);
+                        let ok = match l {
+                            2 => c <= 10.0,
+                            3 => c <= 11.8,
+                            _ => c <= 13.0,
+                        };
+                        (sw, ok.then_some(c))
+                    };
+                    if let Some(sc) = sc {
+                        let cand = dp[i] + sc + 1.5;
+                        if cand < dp[j] {
+                            dp[j] = cand;
+                            prev[j] = i;
+                            seg_w[j] = sw;
+                        }
+                    }
+                }
+            }
+            if dp[n].is_finite() && prev[n] > 0 {
+                let mut segs = Vec::new();
+                let mut cur = n;
+                while cur > 0 {
+                    segs.push(seg_w[cur].clone());
+                    cur = prev[cur];
+                }
+                segs.reverse();
+                const FUNC_SHORT: &[&str] = &["و", "به", "در", "از", "با", "را", "که", "تا", "این", "آن", "می", "نمی"];
+                let ok_multi = if segs.len() == 2 {
+                    let (a, b) = (&segs[0], &segs[1]);
+                    (FUNC_SHORT.contains(&a.as_str()) || (len(a) >= 2 && word_cost(a) <= 10.5))
+                        && (FUNC_SHORT.contains(&b.as_str()) || (len(b) >= 3 && word_cost(b) <= 11.5))
+                } else {
+                    segs.len() >= 3
+                        && (n >= 10 || segs.iter().all(|s| FUNC_SHORT.contains(&s.as_str()) || (len(s) >= 4 && word_cost(s) <= 11.5)))
+                        && segs.iter().filter(|s| !FUNC_SHORT.contains(&s.as_str())).all(|s| len(s) >= 3 && word_cost(s) <= 11.5)
+                };
+                if segs.len() >= 2 && segs.iter().all(|s| !s.is_empty()) && ok_multi {
+                    parts = Some(segs);
+                }
+            }
+        }
+        if parts.is_none() && cc.len() >= 5 && !core.contains('\u{200c}') && (!in_v(&core) || word_cost(&core) >= 14.0) {
             for g in glue {
                 let rest = char_slice(&core, len(g), cc.len());
+                let sw_rest = best_swap(&rest);
+                let rare_whole = word_cost(&core) >= 14.0 && len(&rest) >= 4 && word_cost(&sw_rest) <= 9.5;
+                let better_rest = if have_sp { pieces(&rest) < pieces(&core) } else { word_cost(&rest) + 2.0 < word_cost(&core) };
                 if core.starts_with(g) && len(&rest) >= 2
-                    && (in_v(&best_swap(&rest)) || (["از", "را", "که"].contains(&g) && len(&rest) >= 3 && pieces(&rest) < pieces(&core)))
+                    && ((!in_v(&core) && (in_v(&sw_rest) || (["از", "را", "که"].contains(&g) && len(&rest) >= 3 && better_rest))) || rare_whole)
                 {
-                    parts = Some(vec![best_swap(g), best_swap(&rest)]);
+                    parts = Some(vec![best_swap(g), sw_rest]);
                     break;
                 }
             }
-            if parts.is_none() && cc[0] == 'ا' && vocab.contains(&char_slice(&core, 1, cc.len())) {
+            if parts.is_none() && !in_v(&core) && cc[0] == 'ا' && vocab.contains(&char_slice(&core, 1, cc.len())) {
                 parts = Some(vec![char_slice(&core, 1, cc.len())]);
             }
         }
-        if parts.is_none() && core.starts_with("را") && cc.len() >= 4 && have_sp {
+        if parts.is_none() && core.starts_with("را") && cc.len() >= 4 {
             let rest = best_swap(&char_slice(&core, 2, cc.len()));
             let listed = in_v(&core);
-            let (pc, pr) = (sp_len(&core), sp_len(&rest));
-            if (["با", "به", "از", "در", "هم", "نیز", "که"].contains(&rest.as_str()) || (in_v(&rest) && pr < pc && (!listed || pc >= 3)))
-                && !["رایج", "راست", "راحت", "رابطه", "راهی", "رازی", "رامش"].contains(&core.as_str())
-            {
+            let ok = if have_sp {
+                let (pc, pr) = (sp_len(&core), sp_len(&rest));
+                ["با", "به", "از", "در", "هم", "نیز", "که"].contains(&rest.as_str()) || (in_v(&rest) && pr < pc && (!listed || pc >= 3))
+            } else {
+                ["با", "به", "از", "در", "هم", "نیز", "که"].contains(&rest.as_str())
+                    || (in_v(&rest) && word_cost(&rest) <= 12.5 && (!listed || word_cost(&core) >= 15.0))
+            };
+            if ok && !["رایج", "راست", "راحت", "رابطه", "راهی", "رازی", "رامش"].contains(&core.as_str()) {
                 parts = Some(vec!["را".into(), rest]);
             }
         }
-        if parts.is_none() && cc.len() >= 6 && !in_v(&core) && have_sp {
-            for cut in 2..cc.len() - 1 {
+        if parts.is_none() && cc.len() >= 5 && !core.contains('\u{200c}') && (!in_v(&core) || word_cost(&core) >= 15.5) {
+            let mut best_split: Option<(f32, String, String)> = None;
+            for cut in 2..cc.len().saturating_sub(1) {
                 let left = best_swap(&char_slice(&core, 0, cut));
                 let right = best_swap(&char_slice(&core, cut, cc.len()));
-                if len(&left) >= 3 && len(&right) >= 3 && vocab.contains(&left) && vocab.contains(&right)
-                    && sp_len(&left) + sp_len(&right) < sp_len(&core) && sp_len(&left).max(sp_len(&right)) <= 2
-                {
-                    parts = Some(vec![left, right]);
-                    break;
+                let (ll, lr) = (len(&left), len(&right));
+                let (cl, cr) = (word_cost(&left), word_cost(&right));
+                let ok_side = |l: usize, c: f32| if l >= 3 { c <= 12.2 } else { l == 2 && c <= 8.5 };
+                let ok_sp = !have_sp
+                    || (sp_len(&left) + sp_len(&right) < sp_len(&core) && sp_len(&left).max(sp_len(&right)) <= 2)
+                    || (cl <= 11.5 && cr <= 11.5);
+                if ok_side(ll, cl) && ok_side(lr, cr) && ok_sp {
+                    let tot = cl + cr;
+                    if best_split.as_ref().is_none_or(|b| tot < b.0) {
+                        best_split = Some((tot, left, right));
+                    }
                 }
             }
+            if let Some((_, left, right)) = best_split {
+                parts = Some(vec![left, right]);
+            }
         }
-        if parts.is_none() && cc.len() >= 5 && !in_v(&core) && have_sp {
+        if parts.is_none() && cc.len() >= 6 && core.ends_with("هارا") {
+            let head = best_swap(&char_slice(&core, 0, cc.len() - 2));
+            if vocab.contains(&head) {
+                parts = Some(vec![head, "را".into()]);
+            }
+        }
+        if parts.is_none() && cc.len() >= 4 && (!in_v(&core) || word_cost(&core) >= 14.5) {
             for g in ["به", "را", "از", "با"] {
-                let head = char_slice(&core, 0, cc.len() - len(g));
-                if core.ends_with(g) && len(&head) >= 3 && vocab.contains(&head) && sp_len(&head) <= 2 {
+                let head = best_swap(&char_slice(&core, 0, cc.len() - len(g)));
+                let ok_head = if len(&head) >= 3 {
+                    vocab.contains(&head) && (word_cost(&head) <= 12.5 || (have_sp && sp_len(&head) <= 2))
+                } else {
+                    len(&head) == 2 && word_cost(&head) <= 8.5
+                };
+                if core.ends_with(g) && ok_head {
                     parts = Some(vec![head, g.to_string()]);
                     break;
                 }
             }
         }
-        if parts.is_none() && cc.len() >= 4 && core.ends_with("که") && have_sp {
-            let head = char_slice(&core, 0, cc.len() - 2);
-            if vocab.contains(&head) && sp_len(&head) == 1 && sp_len(&core) >= 2 {
+        if parts.is_none() && cc.len() >= 4 && core.ends_with("که") {
+            let head = best_swap(&char_slice(&core, 0, cc.len() - 2));
+            let ok = if have_sp {
+                vocab.contains(&head) && sp_len(&head) == 1 && sp_len(&core) >= 2
+            } else {
+                vocab.contains(&head) && word_cost(&head) <= 11.5 && (!in_v(&core) || word_cost(&core) >= 15.0)
+            };
+            if ok {
                 parts = Some(vec![head, "که".into()]);
             }
         }
@@ -1313,7 +1503,9 @@ fn fix_ocr_farsi_first(text: &str) -> String {
                     && cc.len() >= 4
                     && in_v(&rest)
                     && !OCR_PREFER.contains(&core.as_str())
-                    && (!in_v(&core) || pieces(&core) > pieces(&rest) || (pieces(&core) == pieces(&rest) && pieces(&rest) >= 3 && rest != tail1))))
+                    && (!in_v(&core)
+                        || (word_cost(&core) >= 14.0 && word_cost(&rest) <= 11.5)
+                        || (have_sp && (pieces(&core) > pieces(&rest) || (pieces(&core) == pieces(&rest) && pieces(&rest) >= 3 && rest != tail1))))))
         {
             out[i] = replace_all(&w, &core, &format!("و {rest}"));
             core = rest;
@@ -1327,7 +1519,12 @@ fn fix_ocr_farsi_first(text: &str) -> String {
         let plural = fullmatch_groups(r"(.+ها)(ی|ست)", &core);
         if let (Some(g2), Some(p)) = (&m2, &plural) {
             let (s2, sp) = (g2[1].clone().unwrap(), p[1].clone().unwrap());
-            if pieces(&sp) < pieces(&s2) || (pieces(&sp) == pieces(&s2) && vocab.contains(&sp)) {
+            let prefer_plural = if have_sp {
+                pieces(&sp) < pieces(&s2) || (pieces(&sp) == pieces(&s2) && vocab.contains(&sp))
+            } else {
+                vocab.contains(&sp) && word_cost(&sp) <= word_cost(&s2)
+            };
+            if prefer_plural {
                 m2 = None;
             }
         }
@@ -1351,9 +1548,12 @@ fn fix_ocr_farsi_first(text: &str) -> String {
         if let Some(m) = fullmatch_groups(r"(.+ه)(ی|ها|های|هایی)", &core) {
             let (s, e) = (m[1].clone().unwrap(), m[2].clone().unwrap());
             let last2: String = s.chars().rev().take(2).collect::<Vec<_>>().into_iter().rev().collect();
-            if silent(&s) && in_v(&s)
-                && (!in_v(&core) || pieces(&core) > pieces(&s) || (pieces(&core) == pieces(&s) && !["ده", "جه", "به", "قه", "گه"].contains(&last2.as_str())))
-            {
+            let split_ok = if have_sp {
+                !in_v(&core) || pieces(&core) > pieces(&s) || (pieces(&core) == pieces(&s) && !["ده", "جه", "به", "قه", "گه"].contains(&last2.as_str()))
+            } else {
+                !in_v(&core) || (word_cost(&core) >= 13.5 && !["ده", "جه", "به", "قه", "گه"].contains(&last2.as_str()))
+            };
+            if silent(&s) && in_v(&s) && split_ok {
                 out[i] = replace_all(&out[i], &core, &format!("{s}\u{200c}{e}"));
             }
         }
@@ -1364,9 +1564,12 @@ fn fix_ocr_farsi_first(text: &str) -> String {
         if n == 1 {
             return x != "و";
         }
-        if n == 2 && !OCR_SHORT_WORDS.contains(&x) && have_sp {
-            let ids = nllb_sp().unwrap().encode(x);
-            return ids.len() > 1 || ids.first().copied().unwrap_or(0) > 120000;
+        if n == 2 && !OCR_SHORT_WORDS.contains(&x) {
+            if have_sp {
+                let ids = nllb_sp().unwrap().encode(x);
+                return ids.len() > 1 || ids.first().copied().unwrap_or(0) > 120000;
+            }
+            return word_cost(x) >= 13.5;
         }
         false
     };
@@ -1382,18 +1585,24 @@ fn fix_ocr_farsi_first(text: &str) -> String {
             }
             let parts = &out[k..k + n];
             let whole: String = parts.concat();
-            let join_frag = fullmatch(r"[\w‌]+", &whole) && vocab.contains(&whole) && parts.iter().any(|x| fragment(x));
+            let swapped = if fullmatch(r"[\p{L}‌]+", &whole) { best_swap(&whole) } else { whole.clone() };
+            let cand = if vocab.contains(&swapped) && (!vocab.contains(&whole) || word_cost(&swapped) + 3.0 < word_cost(&whole)) {
+                &swapped
+            } else {
+                &whole
+            };
+            let join_frag = fullmatch(r"[\w‌]+", cand) && vocab.contains(cand) && parts.iter().any(|x| fragment(x));
             let join_broken_pair = !join_frag
                 && n == 2
-                && fullmatch(r"[\p{L}‌]+", &whole)
+                && fullmatch(r"[\p{L}‌]+", cand)
                 && !KEEP_APART_OCR.contains(&parts[0].as_str())
                 && !KEEP_APART_OCR.contains(&parts[1].as_str())
-                && costs.get(whole.as_str()).is_some_and(|c| {
+                && costs.get(cand.as_str()).is_some_and(|c| {
                     let (ca, cb) = (wcost(&parts[0]), wcost(&parts[1]));
-                    c.cost <= 12.5 && (!vocab.contains(&parts[0]) || !vocab.contains(&parts[1]) || ca >= 13.5 || cb >= 13.5) && c.cost + 2.5 < ca + cb
+                    c.cost <= 12.5 && (!vocab.contains(&parts[0]) || !vocab.contains(&parts[1]) || ca >= 13.5 || cb >= 13.5 || (c.cost <= 9.0 && c.cost + 4.0 < ca + cb)) && c.cost + 2.5 < ca + cb
                 });
             if join_frag || join_broken_pair {
-                out.splice(k..k + n, [whole]);
+                out.splice(k..k + n, [cand.clone()]);
                 joined = true;
                 break;
             }
@@ -1479,6 +1688,62 @@ mod tests {
         ];
         let paras = ocr_paragraphs(&lines);
         assert_eq!(paras, vec!["علی رضایی", "مریم احمدی", "سارا محمدی"]);
+    }
+
+    #[test]
+    fn merge_ocr_preserves_words_and_rejects_glued_gibberish() {
+        // Repeated «و» must never let a misaligned shorter span drop «مسلح»
+        let m1 = merge_ocr(
+            "كودك بايد از اين بل بكندد و اكاهانه ومسلح و",
+            "كودك باید از اين بل بكنرد و آكاهانه و مسلح و",
+        );
+        assert!(m1.contains("مسلح"), "dropped word: {m1}");
+
+        // Glued unknown blobs from PP-OCRv5 must never replace separate readable Vision words
+        let m2 = merge_ocr(
+            "اولدوز كفت: زن بابام بدش مى آيد. اكرنه ، يكى بهات مى آوردم",
+            "اولوزکتزن باام شیداکرفه، بک بهات می‌آوردم",
+        );
+        assert!(m2.contains("بابام") && m2.contains("بدش"), "glued gibberish won: {m2}");
+
+        let m3 = merge_ocr(
+            "ننه كلاغه كفت: ينهانى بيار. زن بابات بونمى برد .",
+            "ننهکلاغهکفتینهانی بیاد زنبابات بونمی برد",
+        );
+        assert!(m3.contains("ننه") && m3.contains("کلاغه"), "glued gibberish won: {m3}");
+    }
+
+    #[test]
+    fn fix_ocr_farsi_repairs_persian_dots_and_glued_words_without_sp() {
+        let s1 = fix_ocr_farsi("هميثه از آدمهاى بيجاره و بدبختى مثل تو دستكيرى مى كنم، البنه");
+        assert!(s1.contains("همیشه") && s1.contains("بیچاره") && s1.contains("دستگیری") && s1.contains("البته"), "got: {s1}");
+
+        let s2 = fix_ocr_farsi("اكنون زمان آن است كه درادبيات كودكان به دونكنه توجه كنيم واصولا اين دورا اساس كارقرار دهيم.");
+        assert!(s2.contains("در ادبیات") && s2.contains("دو نکته") && s2.contains("دو را") && s2.contains("کار قرار"), "got: {s2}");
+
+        let s3 = fix_ocr_farsi("مسائل كونا كون اخلاقى واجتماعى را درشرايط وموقعيتهاى");
+        assert!(s3.contains("گوناگون") && s3.contains("در شرایط"), "got: {s3}");
+
+        let s4 = fix_ocr_farsi("زن بابام بدش می‌آید");
+        assert!(s4.contains("بابام"), "split colloquial word: {s4}");
+
+        let s5 = fix_ocr_farsi("غیراز این دلشان می‌خواعد همیشه دم هوای تمیز");
+        assert!(s5.contains("غیر از") && s5.contains("می‌خواهد") && s5.contains("دم هوای"), "got: {s5}");
+
+        let s8 = fix_ocr_farsi("لنه کلاغه حی داد و هی بودند در بیداری استانبول");
+        assert!(s8.contains("ننه کلاغه") && s8.contains("می‌داد") && s8.contains("می‌بودند") && s8.contains("بیداری") && s8.contains("استانبول"), "got: {s8}");
+
+        // a correctly joined compound must not be split into two words
+        let s6 = fix_ocr_farsi("همه‌ی این‌های خبر مانعت");
+        assert!(s6.contains("این‌های"), "compound split: {s6}");
+
+        // a word broken in two by the scan is joined back
+        let s7 = fix_ocr_farsi("ادبیات کود کان را");
+        assert!(s7.contains("کودکان"), "broken word: {s7}");
+
+        // a final «ک» that is really «ی» («براک» → «برای»)
+        let s8 = fix_ocr_farsi("مرا براک بچه");
+        assert!(s8.contains("برای"), "final kaf for yeh: {s8}");
     }
 }
 

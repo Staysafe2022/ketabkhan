@@ -89,7 +89,10 @@ pub struct Document {
     pub n_pages: usize,
     pub had_scans: bool,
     pub pictures: HashSet<usize>,
-    lang: std::sync::OnceLock<&'static str>,
+    /// The book's language. None: a scan of which no page has been read yet
+    lang: Mutex<Option<&'static str>>,
+    /// Scanned pages read since opening: the first few may still correct the language (an English cover on a Persian book)
+    lang_pages: std::sync::atomic::AtomicUsize,
     figs: std::sync::OnceLock<Vec<(usize, usize, String)>>,
     pub font_fix: Vec<(char, String)>,
     words: DocWords,
@@ -251,7 +254,8 @@ impl Document {
             n_pages,
             had_scans,
             pictures,
-            lang: std::sync::OnceLock::new(),
+            lang: Mutex::new(None),
+            lang_pages: std::sync::atomic::AtomicUsize::new(0),
             figs: std::sync::OnceLock::new(),
             font_fix,
             words,
@@ -279,18 +283,27 @@ impl Document {
                 break;
             }
         }
+        doc.settle_language();
+        doc
+    }
+
+    /// The language as the pages read so far show it. A scanned book opens with no text at all, and was taken for Persian
+    /// for good: every paragraph of an English scan was then dropped as a foreign line.
+    fn settle_language(&self) {
         let lang = {
-            let st = doc.st.lock().unwrap();
+            let st = self.st.lock().unwrap();
             let view: Vec<Vec<String>> = st
                 .pages
                 .iter()
                 .enumerate()
-                .map(|(n, p)| if st.scanned.contains(&(n + 1)) && !doc.probes.lock().unwrap().0.contains(&(n + 1)) { Vec::new() } else { p.clone() })
+                .map(|(n, p)| if st.scanned.contains(&(n + 1)) && !self.probes.lock().unwrap().0.contains(&(n + 1)) { Vec::new() } else { p.clone() })
                 .collect();
-            detect_language(&view)
+            let letters = view.iter().flatten().flat_map(|p| p.chars()).filter(|c| c.is_alphabetic()).take(40).count();
+            if letters < 40 && !st.scanned.is_empty() { None } else { Some(detect_language(&view)) }
         };
-        let _ = doc.lang.set(lang);
-        doc
+        if lang.is_some() {
+            *self.lang.lock().unwrap() = lang;
+        }
     }
 
     pub fn page_boxes(&self, n: usize) -> Option<&(f64, f64, Vec<Vec<[f64; 5]>>)> {
@@ -367,6 +380,13 @@ impl Document {
                     }
                     st.pages[n - 1] = paras;
                     st.scanned.remove(&n);
+                    drop(st);
+                    if self.had_scans || self.lang.lock().unwrap().is_none() {
+                        let read = self.lang_pages.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if read < 5 || self.lang.lock().unwrap().is_none() {
+                            self.settle_language();
+                        }
+                    }
                 }
             }
             if ahead && self.st.lock().unwrap().scanned.contains(&(n + 1)) {
@@ -458,8 +478,15 @@ impl Document {
         self.st.lock().unwrap().scanned.insert(n);
     }
 
+    /// Reads page `n` if it is a scanned one not yet read, so that `lang` and `can_translate` are known
+    pub fn read_scan(self: &Arc<Self>, n: usize) {
+        if self.st.lock().unwrap().scanned.contains(&n) {
+            self.raw(n, false);
+        }
+    }
+
     pub fn lang(&self) -> &'static str {
-        self.lang.get().copied().unwrap_or("fa")
+        self.lang.lock().unwrap().unwrap_or("fa")
     }
 
     pub fn has_text(&self) -> bool {
@@ -600,6 +627,8 @@ impl Document {
             }
             return raw.into_iter().map(|p| repair(&p, opts.reversed, opts.persian_yeh)).filter(|t| !t.is_empty()).collect();
         }
+        // (a scanned page is read first: it may be what shows the book's language)
+        self.read_scan(n);
         if opts.translate && self.can_translate() {
             let raw = self.translated_page(n);
             return raw.iter().map(|p| repair_default(p)).filter(|t| !t.is_empty()).collect();
@@ -625,7 +654,9 @@ impl Document {
         paras.retain(|p| !crate::text::archive_path(p));
         if self.lang() == "fa" {
             paras.retain(|p| rtl(p) || !search(CITATION_LINE, p));
-            paras.retain(|p| !latin_only_paragraph(p));
+            if self.lang.lock().unwrap().is_some() {
+                paras.retain(|p| !latin_only_paragraph(p));
+            }
             paras.retain(|p| rtl(p) || !(split_ws(p).len() >= 25 || search(r"^\s*(?:Title|Abstract|Keywords|Key words)\s*:", p)));
         }
         let mut notes = std::mem::take(&mut self.st.lock().unwrap().notes_after);
@@ -1139,6 +1170,8 @@ pub fn textutil_paragraphs(data: &[u8], ext: &str) -> Result<Vec<String>, String
 
 pub fn open_document_layout(name: &str, mut pages: Vec<(Vec<LayoutItem>, f64, f64, bool)>, engines: Arc<Engines>) -> Arc<Document> {
     let mut items: Vec<Vec<LayoutItem>> = pages.iter_mut().map(|p| std::mem::take(&mut p.0)).collect();
+    crate::oldfont::mend(&mut items);
+    let unreadable = crate::oldfont::unreadable_pages(&items);
     crate::text::fill_lost_glyphs(&mut items);
     crate::text::mend_reversed_numbers(&mut items);
     for page in items.iter_mut() {
@@ -1172,8 +1205,14 @@ pub fn open_document_layout(name: &str, mut pages: Vec<(Vec<LayoutItem>, f64, f6
             boxes[n].clear();
         }
     }
+    if engines.ocr.is_some() {
+        for n in (0..paras.len()).filter(|n| unreadable[*n]) {
+            paras[n].clear();
+            boxes[n].clear();
+        }
+    }
     let empty_body: Vec<bool> = paras.iter().map(|p| p.is_empty()).collect();
-    let scan_images: Vec<bool> = images.iter().copied().zip(empty_body).map(|(im, empty)| im && empty).collect();
+    let scan_images: Vec<bool> = images.iter().zip(&unreadable).map(|(im, u)| *im || *u).zip(empty_body).map(|(im, empty)| im && empty).collect();
     drop_imprint_pages(&mut paras);
     drop_back_matter(&mut paras);
     for (p, b) in paras.iter().zip(boxes.iter_mut()) {
@@ -1287,7 +1326,8 @@ pub fn open_typed(name: &str, text: &str, finglish: bool, engines: Arc<Engines>)
         n_pages,
         had_scans: false,
         pictures: HashSet::new(),
-        lang: std::sync::OnceLock::new(),
+        lang: Mutex::new(None),
+            lang_pages: std::sync::atomic::AtomicUsize::new(0),
         figs: std::sync::OnceLock::new(),
         font_fix: Vec::new(),
         words,
@@ -1308,7 +1348,7 @@ pub fn open_typed(name: &str, text: &str, finglish: bool, engines: Arc<Engines>)
         para_boxes: Vec::new(),
         running: Vec::new(),
     });
-    let _ = doc.lang.set(lang);
+    *doc.lang.lock().unwrap() = Some(lang);
     doc
 }
 
@@ -1340,6 +1380,32 @@ mod picture_tests {
         });
         assert!(doc.wait_for_picture(1, &|| false));
         t.join().unwrap();
+    }
+
+    /// A scan of two pages whose pictures «read» as given: the first byte picks the text
+    fn scan(cover: &'static str, body: &'static str) -> Arc<Document> {
+        let ocr = move |g: &[u8], _: usize, _: usize, _: &mut crate::ocr::Trace| vec![(if g[0] == 1 { cover } else { body }).to_string()];
+        Document::new("scan.pdf", vec![Vec::new(), Vec::new(), Vec::new(), Vec::new()], Vec::new(), Vec::new(),
+            Arc::new(Engines { ocr: Some(Box::new(ocr)), translate: None }), Some(vec![true; 4]))
+    }
+
+    #[test]
+    fn a_scan_gets_its_language_from_the_pages_read() {
+        let o = Opts { translate: false, ..Opts::default() };
+        let english = "The age-long oppression of colonial and weak nationalities by the imperialist powers has not only filled the working masses of the oppressed countries with animosity towards the oppressor nations, but has also aroused distrust in these nations in general, and even in their proletariat, for many years to come.";
+        let persian = "این کتاب درباره‌ی تاریخ جنبش کارگری است و در آن از زندگی مردم و از کار و کوشش آنها در سال‌های گذشته سخن گفته می‌شود و خواننده با بسیاری از رویدادهای آن روزگار آشنا می‌شود. نویسنده در این کتاب کوشیده است تا همه‌ی آنچه را که دیده و شنیده بود بی‌کم و کاست برای خوانندگان امروز بنویسد و به یادگار بگذارد تا فراموش نشود.";
+        let d = scan(english, english);
+        d.give_picture(3, vec![2; 16], 4, 4);
+        assert_eq!(d.page_text(3, o).join(" "), english);
+        assert_eq!(d.lang(), "en");
+        // a Persian book with an English cover
+        let d = scan("THE HISTORY OF THE WORKING CLASS MOVEMENT, by the author of many other books", persian);
+        for (n, k) in [(1, 1), (3, 2)] {
+            d.give_picture(n, vec![k; 16], 4, 4);
+            d.page_text(n, o);
+        }
+        assert_eq!(d.lang(), "fa");
+        assert!(d.page_text(3, o).join(" ").contains("جنبش کارگری"));
     }
 
     #[test]

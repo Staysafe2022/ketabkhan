@@ -11,6 +11,7 @@ pub mod ebook;
 pub mod phon;
 pub mod pyre;
 pub mod spm;
+pub mod oldfont;
 pub mod text;
 pub mod vocab;
 pub mod g2p;
