@@ -9,6 +9,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.system.Os;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -529,6 +530,21 @@ public final class MainActivity extends Activity implements Exporter.Asker {
             if (a.outer == null) return;
             a.pageBarPainted = true;
             a.applyBarColors(ground, ink);
+        });
+    }
+
+    static void openBatterySettings() {
+        final MainActivity a = current;
+        if (a == null) return;
+        a.runOnUiThread(() -> {
+            try {
+                a.startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception e) {
+                try {
+                    a.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", a.getPackageName(), null)));
+                } catch (Exception ignored) { }
+            }
         });
     }
 

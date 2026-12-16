@@ -1140,6 +1140,17 @@ function syncModalState() {
   panelStack.forEach((p, i) => p.style.zIndex = String(70 + i));
   syncWelcomeMedia();
 }
+async function syncBatteryOpt() {
+  const box = $("batteryOptBox");
+  if (!box || !isAndroidShell()) return;
+  try {
+    const r = await jget("/api/battery_opt");
+    box.hidden = !r || r.ignoring !== false;
+  } catch (_) { box.hidden = true; }
+}
+if ($("batteryOptBtn")) $("batteryOptBtn").onclick = () => {
+  jpost("/api/battery_opt_open", {}).catch(() => {});
+};
 function openPanel(id) {
   if (document.body.classList.contains("locked")) return;
   if ($(id).hidden) panelOpener.set(id, document.activeElement?.closest?.(".more-tools,.top-book-tools")?.querySelector("summary") || document.activeElement);
@@ -1148,6 +1159,7 @@ function openPanel(id) {
   if (at >= 0) panelStack.splice(at, 1);
   panelStack.push($(id));
   syncModalState();
+  if (id === "settings") syncBatteryOpt();
   $(id).querySelector("button,select,input")?.focus();
 }
 // said by a screen reader, shown nowhere
@@ -2265,14 +2277,18 @@ $("markHere").onclick = () => {
   addMark(p, S.paras[p]);
 };
 $("marksExport").onclick = async () => {
-  const text = (S.doc ? S.doc.name + "\n\n" : "") + marks.list.map(m => "صفحه‌ی " + fa(m.page) + "\n" + m.text + (m.note ? "\nیادداشت: " + m.note : "")).join("\n\n") + "\n";
+  const head = S.doc ? "# " + S.doc.name + "\n\n" : "";
+  const text = head + marks.list.map(m => {
+    const quote = String(m.text || "").split("\n").map(l => "> " + l).join("\n");
+    return "## صفحه‌ی " + fa(m.page) + "\n\n" + quote + (m.note ? "\n\n**یادداشت:** " + m.note : "");
+  }).join("\n\n---\n\n") + "\n";
   if (isAndroidShell()) {
-    try { await jpost("/api/clip", { text }); toast("فهرست کپی شد؛ آن را در برنامه‌ی دیگری بچسبانید."); } catch (e) { toast(e.message); }
+    try { await api("/api/clip", { method: "POST", body: text }); toast("فهرست یادداشت‌ها کپی شد؛ آن را در برنامه‌ی دیگری بچسبانید."); } catch (e) { toast(e.message); }
     return;
   }
-  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
   const a = document.createElement("a");
-  a.href = url; a.download = "khana-notes.txt"; a.click();
+  a.href = url; a.download = "khana-notes.md"; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 let chipTimer;

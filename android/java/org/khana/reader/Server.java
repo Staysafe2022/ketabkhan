@@ -235,6 +235,17 @@ final class Server {
                 MainActivity.paintBar(0xFF000000 | Integer.parseInt(g1, 16), 0xFF000000 | Integer.parseInt(g2, 16));
                 return json(200, "{\"ok\":true}");
             }
+            if ("GET".equals(method) && "/api/battery_opt".equals(path)) {
+                if (!tokenOk(tok)) return json(403, "{}");
+                android.os.PowerManager pm = ctx.getSystemService(android.os.PowerManager.class);
+                boolean ignoring = pm == null || pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+                return json(200, "{\"ignoring\":" + ignoring + "}");
+            }
+            if ("POST".equals(method) && "/api/battery_opt_open".equals(path)) {
+                if (!tokenOk(tok)) return json(403, "{}");
+                MainActivity.openBatterySettings();
+                return json(200, "{\"ok\":true}");
+            }
             if ("POST".equals(method) && "/api/clip".equals(path)) {
                 if (!tokenOk(tok)) return json(403, "{}");
                 if (isLocked()) { // (the app lock: this request does not go through the core, so it asks)
