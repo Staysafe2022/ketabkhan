@@ -55,6 +55,7 @@ from this source when Android asks. Both new editions use the same new key and p
 3. **Android:** the new `org.khana.reader.next` APKs share one key. Its certificate's SHA-256 fingerprint is
    `EA:5A:BD:6B:BA:AC:8D:EB:50:DF:CA:F1:4F:71:0D:02:7E:50:02:14:C3:84:98:00:F1:22:79:42:90:74:95:0F`
    (`apksigner verify --print-certs FILE.apk` shows it). The older `org.khana.reader` release has a different signing certificate. Android refuses to install an update signed with another key.
+4. Or verify a downloaded folder / APK locally in one command: `bash tools/verify_release.sh dist/`.
 
 ## Staying safe with books and PDFs
 
@@ -107,7 +108,7 @@ device ID, advertising ID, **the list of installed apps**, searches and IP addre
 shared where the law requires or permits, including under court orders; and apps must comply with the law of the Islamic Republic.
 We found no independent, recent evidence that Bazaar has tampered with apps or handed over a particular user's data, and we do not
 repeat claims we could not source. For automatic updates without a store account, [Obtainium](https://github.com/ImranR98/Obtainium)
-can follow this repository's releases (we did not make or audit it). The Farsi guide below says more.
+can follow this repository's releases (we did not make or audit it; ready-to-import configs: [`packaging/obtainium-full.json`](packaging/obtainium-full.json) and [`packaging/obtainium-lite.json`](packaging/obtainium-lite.json)). The Farsi guide below says more.
 
 ## What it does
 
@@ -290,7 +291,7 @@ GrapheneOS: the safety design of the PDF handling follows the [GrapheneOS PDF Vi
 **توصیه برای کسی که امنیتش مهم است:**
 
 - کتاب‌خوان را فقط از همین صفحه بگیرید و امضا و SHA-256 را بررسی کنید.
-- اگر به‌روزرسانی خودکار می‌خواهید، برنامه‌ی آزاد [Obtainium](https://github.com/ImranR98/Obtainium) نسخه‌های تازه را مستقیم از GitHub می‌گیرد: نشانی `github.com/Staysafe2022/ketabkhan` را در آن وارد کنید. (Obtainium را ما نساخته‌ایم و بررسی نکرده‌ایم.)
+- اگر به‌روزرسانی خودکار می‌خواهید، برنامه‌ی آزاد [Obtainium](https://github.com/ImranR98/Obtainium) نسخه‌های تازه را مستقیم از GitHub می‌گیرد: نشانی `github.com/Staysafe2022/ketabkhan` را در آن وارد کنید یا فایل آماده‌ی [`packaging/obtainium-full.json`](packaging/obtainium-full.json) / [`packaging/obtainium-lite.json`](packaging/obtainium-lite.json) را در آن وارد نمایید (Obtainium را ما نساخته‌ایم و بررسی نکرده‌ایم). برای بررسی خودکار SHA-256 و امضای APKها روی کامپیوتر می‌توانید از [`tools/verify_release.sh`](tools/verify_release.sh) استفاده کنید.
 - فهرست برنامه‌های گوشی می‌تواند درباره‌ی شما چیزهایی بگوید. هر فروشگاهی که روی گوشی نصب است، چه داخلی چه خارجی، معمولاً این فهرست را می‌بیند.
 
 ### برنامه‌های دیگرِ گوشی (مثلاً یک فروشگاه) چه چیزی از کتاب‌خوان می‌بینند؟
