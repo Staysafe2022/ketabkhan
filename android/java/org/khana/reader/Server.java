@@ -237,12 +237,14 @@ final class Server {
             }
             if ("GET".equals(method) && "/api/battery_opt".equals(path)) {
                 if (!tokenOk(tok)) return json(403, "{}");
+                if (isLocked()) return json(423, "{\"locked\":true}");
                 android.os.PowerManager pm = ctx.getSystemService(android.os.PowerManager.class);
                 boolean ignoring = pm == null || pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
                 return json(200, "{\"ignoring\":" + ignoring + "}");
             }
             if ("POST".equals(method) && "/api/battery_opt_open".equals(path)) {
                 if (!tokenOk(tok)) return json(403, "{}");
+                if (isLocked()) return json(423, "{\"locked\":true}");
                 MainActivity.openBatterySettings();
                 return json(200, "{\"ok\":true}");
             }

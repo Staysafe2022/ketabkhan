@@ -847,8 +847,8 @@ if ($("backupExport") && $("backupImport") && $("backupImportFile") && $("backup
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       let bin = "";
-      for (let i = 0; i < bytes.length; i += 0x8000) {
-        bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      for (let i = 0; i < bytes.length; i += 0x4000) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + 0x4000));
       }
       const r = await jpost("/api/backup_import", { password, dataBase64: btoa(bin) });
       $("backupPass").value = "";

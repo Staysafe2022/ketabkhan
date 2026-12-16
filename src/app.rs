@@ -24,7 +24,7 @@ pub struct VoiceInfo {
 }
 
 /// The version shown in «درباره‌ی کتاب‌خوان». Keep it equal to android/AndroidManifest.xml (versionName) when a release is made.
-pub const APP_VERSION: &str = "1.82";
+pub const APP_VERSION: &str = "1.84";
 
 /// The first voice is the default for a new install. From version 1.80 the list is the reader's own voice (14: a 5-second
 /// clip of the owner, read by the voice engine) and one woman's voice (2, a CC0 donation). The Dec 2026 clarity test (share of
@@ -86,6 +86,9 @@ fn valid_edit_filename(name: &str) -> bool {
 }
 
 fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    if input.len() > 96 * 1024 * 1024 {
+        return Err("فایل پشتیبان خیلی بزرگ است.".into());
+    }
     let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     if clean.is_empty() || !clean.len().is_multiple_of(4) {
         return Err("داده‌ی فایل معتبر نیست.".into());
@@ -2521,8 +2524,8 @@ impl App {
                 })))
             }
             "backup_export_post" => {
-                let req = body_json()?;
-                let pw = req.get("password").and_then(Value::as_str).unwrap_or("");
+                let mut req = body_json()?;
+                let mut pw = take_text(&mut req, "password");
                 let mut settings = load_settings();
                 settings.insert("recent".into(), json!({}));
                 let mut edits = Map::new();
@@ -2539,9 +2542,12 @@ impl App {
                     }
                 }
                 let edits_count = edits.len();
-                let payload = serde_json::to_vec(&json!({"v": 1, "settings": settings, "edits": edits}))
+                let mut payload = serde_json::to_vec(&json!({"v": 1, "settings": settings, "edits": edits}))
                     .map_err(|e| ApiError::Internal(e.to_string()))?;
-                let encrypted = crate::vault::encrypt_backup(pw, &payload).map_err(bad)?;
+                let enc_res = crate::vault::encrypt_backup(&pw, &payload);
+                crate::ffi::wipe::string(&mut pw);
+                crate::ffi::wipe::bytes(&mut payload);
+                let encrypted = enc_res.map_err(bad)?;
                 std::fs::create_dir_all(save_dir()).map_err(|e| ApiError::Internal(e.to_string()))?;
                 let p = save_dir().join("khana-backup.khana-backup");
                 crate::private_fs::atomic_write(&p, &encrypted).map_err(|e| ApiError::Internal(e.to_string()))?;
@@ -2549,12 +2555,22 @@ impl App {
                 Ok(reply_json(&json!({"ok": true, "edits": edits_count})))
             }
             "backup_import_post" => {
-                let req = body_json()?;
-                let pw = req.get("password").and_then(Value::as_str).unwrap_or("");
-                let b64 = req.get("dataBase64").and_then(Value::as_str).unwrap_or("");
-                let raw = decode_base64(b64).map_err(bad)?;
-                let plain = crate::vault::decrypt_backup(pw, &raw).map_err(bad)?;
-                let v: Value = serde_json::from_slice(&plain).map_err(|_| bad("فایل پشتیبان معتبر نیست."))?;
+                let mut req = body_json()?;
+                let mut pw = take_text(&mut req, "password");
+                let mut b64 = take_text(&mut req, "dataBase64");
+                let raw_res = decode_base64(&b64);
+                crate::ffi::wipe::string(&mut b64);
+                let mut raw = match raw_res {
+                    Ok(r) => r,
+                    Err(e) => { crate::ffi::wipe::string(&mut pw); return Err(bad(e)); }
+                };
+                let dec_res = crate::vault::decrypt_backup(&pw, &raw);
+                crate::ffi::wipe::string(&mut pw);
+                crate::ffi::wipe::bytes(&mut raw);
+                let mut plain = dec_res.map_err(bad)?;
+                let parse_res = serde_json::from_slice::<Value>(&plain);
+                crate::ffi::wipe::bytes(&mut plain);
+                let v = parse_res.map_err(|_| bad("فایل پشتیبان معتبر نیست."))?;
                 if v.get("v").and_then(Value::as_u64) != Some(1) {
                     return Err(bad("نسخه‌ی فایل پشتیبان پشتیبانی نمی‌شود."));
                 }

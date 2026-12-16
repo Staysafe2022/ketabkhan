@@ -269,7 +269,10 @@ pub fn migrate_to_plain(
 
 /// Encrypts a portable offline backup blob with a user passphrase (PBKDF2-HMAC-SHA256 + Encrypt-then-MAC).
 pub fn encrypt_backup(password: &str, plaintext: &[u8]) -> Result<Vec<u8>, String> {
-    if lock::normalize(password).chars().count() < 8 {
+    let mut norm = lock::normalize(password);
+    let len = norm.chars().count();
+    wipe::string(&mut norm);
+    if len < 8 {
         return Err("رمز پشتیبان باید دست‌کم ۸ نویسه باشد.".into());
     }
     if plaintext.len() > MAX_BACKUP_BYTES {
