@@ -608,7 +608,7 @@ impl Job {
                "lastPage": self.last_page,
                "currentPage": self.current_page.load(Ordering::Relaxed),
                "filename": self.filename,
-               "kind": if self.filename.ends_with(".pdf") { "pdf" } else { "audio" },
+               "kind": if self.filename.ends_with(".pdf") { "pdf" } else if self.filename.ends_with(".epub") { "epub" } else { "audio" },
                "saved": self.saved.lock().unwrap().as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()})
     }
 
@@ -1323,6 +1323,49 @@ fn run_pdf_job(job: Arc<Job>, doc: Arc<Document>, first: usize, last: usize, opt
         }
         crate::platform::farsi_pdf(&blocks, &font, &saved)?;
         crate::platform::saved(&saved, "pdf");
+        *job.saved.lock().unwrap() = Some(saved);
+        Ok(())
+    })();
+    job.finish(res);
+}
+
+fn run_epub_job(job: Arc<Job>, doc: Arc<Document>, first: usize, last: usize, opts: Opts) {
+    let _awake = crate::platform::awake(c"Ketab Khan is saving an EPUB");
+    let res = (|| -> Result<(), String> {
+        *job.total_chars.lock().unwrap() = last + 1 - first;
+        let title = doc.spoken_title(opts);
+        let mut pages: Vec<(String, Vec<String>)> = Vec::new();
+        for n in first..=last {
+            if job.cancelled.load(Ordering::SeqCst) {
+                return Err("cancelled".into());
+            }
+            job.current_page.store(n, Ordering::Relaxed);
+            tts::wait_for_power(&|| job.cancelled.load(Ordering::SeqCst));
+            tts::cool_down();
+            if !doc.wait_for_picture(n, &|| job.cancelled.load(Ordering::SeqCst)) {
+                return Err("cancelled".into());
+            }
+            let paras: Vec<String> = doc.page_text(n, opts).into_iter().filter(|p| p != crate::doc::PICTURE_PAGE).collect();
+            if !paras.is_empty() {
+                pages.push((format!("صفحه {}", fa_digits(n)), paras));
+            }
+            *job.done_chars.lock().unwrap() = n + 1 - first;
+        }
+        if pages.is_empty() {
+            return Err("در این صفحه\u{200c}ها متنی نیست.".into());
+        }
+        let rtl = (opts.translate && doc.can_translate()) || doc.lang() == "fa";
+        let lang = if rtl { "fa" } else { doc.lang() };
+        let mut saved = unique_path(save_dir().join(&job.filename));
+        loop {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
+            if options.open(&saved).is_ok() || !saved.exists() { break; }
+            saved = unique_path(saved);
+        }
+        crate::ebook::write_epub(&title, lang, rtl, &pages, &saved)?;
+        crate::platform::saved(&saved, "epub");
         *job.saved.lock().unwrap() = Some(saved);
         Ok(())
     })();
@@ -2261,6 +2304,29 @@ impl App {
                 let info = job.info();
                 let opts = Opts { translate: true, ..Opts::default() };
                 std::thread::spawn(move || run_pdf_job(job, d, first, last, opts));
+                Ok(reply_json(&info))
+            }
+            "epub_post" => {
+                let req = body_json()?;
+                let d = self.docs.lock().unwrap().clone();
+                let d = match d {
+                    Some(d) if req.get("doc").and_then(|v| v.as_str()) == Some(d.id.as_str()) => d,
+                    _ => return Err(ApiError::NotFound("سند پیدا نشد. فایل را دوباره باز کنید.".into())),
+                };
+                let num = |k: &str, dflt: usize| req.get(k).and_then(|v| v.as_f64()).map(|x| x.max(0.0) as usize).unwrap_or(dflt);
+                let (first, last) = (num("first", 1).max(1), num("last", d.n_pages).min(d.n_pages));
+                if first > last {
+                    return Err(bad("بازه\u{200c}ی صفحه\u{200c}ها درست نیست."));
+                }
+                let s = load_settings();
+                let flag = |k: &str| req.get(k).and_then(|v| v.as_bool()).unwrap_or_else(|| s.get(k).and_then(|v| v.as_bool()).unwrap_or(false));
+                let opts = Opts { reversed: flag("reversed"), persian_yeh: flag("persianYeh"), translate: flag("translate") && d.can_translate() };
+                let stem = output_stem(std::path::Path::new(&d.name));
+                let tr_tag = if opts.translate { " - فارسی" } else { "" };
+                let rng = if first == 1 && last == d.n_pages { String::new() } else if first == last { format!(" - p{first}") } else { format!(" - p{first}-{last}") };
+                let job = self.add_job(Job::new(format!("{stem}{tr_tag}{rng}.epub"), d.id.clone(), first, last));
+                let info = job.info();
+                std::thread::spawn(move || run_epub_job(job, d, first, last, opts));
                 Ok(reply_json(&info))
             }
             "job_get" => {

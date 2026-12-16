@@ -201,7 +201,7 @@ function applySettings() {
   const v = S.voices.find(x => x.id === s.voice);
   renderMultiVoiceExport();
   syncExportControls();
-  if (saveKind !== "pdf") {
+  if (!isDocSave()) {
     const mvOn = !!s.exportMultiVoice && typeof exportVoiceIds === "function";
     const mvIds = mvOn ? exportVoiceIds() : [];
     if (mvOn && mvIds.length >= 2) {
@@ -583,7 +583,7 @@ function renderMultiVoiceExport() {
   if (!cb || !box || !grid) return;
   const on = !!S.settings.exportMultiVoice;
   cb.checked = on;
-  box.hidden = !on || saveKind === "pdf";
+  box.hidden = !on || isDocSave();
   const picked = new Set(exportVoiceIds());
   grid.textContent = "";
   for (const v of (S.voices || [])) {
@@ -3865,7 +3865,7 @@ $("sleepMenu").addEventListener("keydown", e => {
 
 /** The save window's line: how long the sound file will be, for the pages chosen. */
 function showSaveLength() {
-  if (!S.doc || saveKind === "pdf") { $("mp3Len").textContent = ""; return; }
+  if (!S.doc || isDocSave()) { $("mp3Len").textContent = ""; return; }
   const scope = document.querySelector("input[name=scope]:checked").value;
   let first = S.page, last = S.page;
   if (scope === "all") { first = 1; last = S.doc.pages; }
@@ -3878,7 +3878,7 @@ var job = null, exportStarting = false;
 let pollT;
 function syncExportControls() {
   const busy = exportStarting || job?.status === "running";
-  $("multiVoiceField").hidden = saveKind === "pdf";
+  $("multiVoiceField").hidden = isDocSave();
   for (const control of $("mp3").querySelectorAll('input, select, #multiVoiceGrid button, #multiVoiceDefault')) {
     control.disabled = Boolean(busy);
   }
@@ -3887,6 +3887,7 @@ function syncExportControls() {
   syncWelcomeMedia();
 }
 var saveKind = "mp3";  // (var: applySettings may run before this line)
+const isDocSave = () => saveKind === "pdf" || saveKind === "epub";
 function openSave(kind) {
   if (!S.doc) { toast("اول یک فایل را باز کنید."); return; }
   if (!exportStarting && job?.status !== "running") {
@@ -3895,27 +3896,29 @@ function openSave(kind) {
     $("mp3Elapsed").hidden = true;
     $("mp3Diagnostics").hidden = true;
     $("from").value = fa(S.page); $("to").value = fa(S.doc.pages);
-    document.querySelector(`input[name=scope][value=${kind === "pdf" ? "all" : "page"}]`).checked = true;
+    document.querySelector(`input[name=scope][value=${isDocSave() ? "all" : "page"}]`).checked = true;
   }
-  const pdf = saveKind === "pdf";
-  $("mp3Cancel").textContent = pdf ? "لغو" : "توقف و نگه‌داشتن بخش آماده";
+  const pdf = saveKind === "pdf", epub = saveKind === "epub", docSave = isDocSave();
+  $("mp3Cancel").textContent = docSave ? "لغو" : "توقف و نگه‌داشتن بخش آماده";
   if (job?.status !== "running") $("mp3Cancel").disabled = false;
-  $("mp3Title").textContent = pdf ? "ذخیره‌ی ترجمه‌ی فارسی به صورت PDF" : "ذخیره به صورت فایل صدا";
+  $("mp3Title").textContent = pdf ? "ذخیره‌ی ترجمه‌ی فارسی به صورت PDF" : epub ? "ذخیره‌ی کتاب به صورت EPUB دسترس‌پذیر" : "ذخیره به صورت فایل صدا";
   $("screenOnHint").hidden = $("coolPlaceHint").hidden = !isAndroidShell();
-  $("fmtField").hidden = pdf; $("careField").hidden = pdf; $("endWordField").hidden = pdf; $("poetryField").hidden = pdf;
+  $("fmtField").hidden = docSave; $("careField").hidden = docSave; $("endWordField").hidden = docSave; $("poetryField").hidden = docSave;
   syncBitrate();
-  if (!pdf) showChapters();
-  $("mp3Start").textContent = pdf ? "ساختن PDF" : "ساختن فایل صدا";
+  if (!docSave) showChapters();
+  $("mp3Start").textContent = pdf ? "ساختن PDF" : epub ? "ساختن EPUB" : "ساختن فایل صدا";
   applySettings();
   showSaveLength();
-  // (Android: the PDF is put where the reader chooses, in the system's «ذخیره» window, not straight into Downloads)
-  if (pdf) $("mp3Voice").textContent = "هر صفحه روی همین دستگاه به فارسی ترجمه می‌شود (برای هر صفحه چند ثانیه تا یک دقیقه)" +
-    (isAndroidShell() ? "؛ بعد پنجره‌ی «ذخیره» باز می‌شود تا جای فایل PDF را انتخاب کنید." : " و فایل PDF در پوشه‌ی Downloads ذخیره می‌شود.");
+  // (Android: the PDF/EPUB is put where the reader chooses, in the system's «ذخیره» window, not straight into Downloads)
+  if (docSave) $("mp3Voice").textContent = (epub
+    ? "متن تمیز و قابل تنظیم کتاب (مناسب برای صفحه‌خوان و کم‌بینایان) در فایل EPUB ذخیره می‌شود"
+    : "هر صفحه روی همین دستگاه به فارسی ترجمه می‌شود (برای هر صفحه چند ثانیه تا یک دقیقه)") +
+    (isAndroidShell() ? "؛ بعد پنجره‌ی «ذخیره» باز می‌شود تا جای فایل را انتخاب کنید." : " و در پوشه‌ی Downloads ذخیره می‌شود.");
   openPanel("mp3");
 }
 // (the quality is asked for next to the format, and only when the format is MP3; chapter marks too)
 function syncBitrate() {
-  const mp3 = saveKind !== "pdf" && document.querySelector("input[name=afmt]:checked").value === "mp3";
+  const mp3 = !isDocSave() && document.querySelector("input[name=afmt]:checked").value === "mp3";
   $("bitrateField").hidden = !mp3; $("chapterField").hidden = !mp3;
 }
 /* The book's chapters, for marks in the MP3: the PDF's own outline when it has one, else the chapters the core finds
@@ -3961,6 +3964,7 @@ document.querySelectorAll("input[name=afmt]").forEach(r => r.addEventListener("c
 $("mp3Btn").onclick = () => openSave("mp3");
 $("mp3TopBtn").onclick = () => $("mp3Btn").click();
 $("pdfBtn").onclick = () => openSave("pdf");
+if ($("epubBtn")) $("epubBtn").onclick = () => openSave("epub");
 for (const id of ["pageInput", "from", "to"]) $(id).addEventListener("input", e => { const t = fa(latinDigits(e.target.value).replace(/\D/g, "")); if (t !== e.target.value) e.target.value = t; });
 $("from").oninput = $("to").oninput = () => { document.querySelector('input[name=scope][value=range]').checked = true; showSaveLength(); };
 document.querySelectorAll("input[name=scope]").forEach(r => r.addEventListener("change", showSaveLength));
@@ -4005,6 +4009,7 @@ $("mp3Start").onclick = async () => {
       }
     }
     job = saveKind === "pdf" ? await jpost("/api/pdf", { doc: S.doc.id, first, last })
+      : saveKind === "epub" ? await jpost("/api/epub", { doc: S.doc.id, first, last, reversed: S.settings.reversed, persianYeh: S.settings.persianYeh, translate: translating() })
       : await jpost("/api/mp3", { doc: S.doc.id, first, last, voice: S.settings.voice,
       voices: $("multiVoiceExport").checked ? exportVoiceIds() : [],
       speed: S.settings.speed,
@@ -4024,7 +4029,7 @@ $("mp3Start").onclick = async () => {
 };
 $("mp3Reveal").onclick = () => {
   // (where sound files stay inside the app: its own list is shown)
-  if (S.library && saveKind !== "pdf") { $("mp3").hidden = true; openPanel("libPanel"); return libShow(); }
+  if (S.library && !isDocSave()) { $("mp3").hidden = true; openPanel("libPanel"); return libShow(); }
   if (job) jpost("/api/reveal?id=" + job.id, {}).catch(e => toast(e.message));
 };
 $("mp3Cancel").onclick = async () => {
@@ -4038,14 +4043,14 @@ $("mp3Cancel").onclick = async () => {
 // opened again): show the work's progress again instead of the start page. The work itself never stopped.
 function resumeExport(j) {
   job = j;
-  saveKind = j.kind === "pdf" ? "pdf" : "mp3";
+  saveKind = j.kind === "pdf" ? "pdf" : j.kind === "epub" ? "epub" : "mp3";
   jobClock = { id: j.id, t0: Date.now() - (Number(j.elapsedSeconds) || 0) * 1000 };
-  const pdf = saveKind === "pdf";
-  $("mp3Title").textContent = pdf ? "ذخیره‌ی ترجمه‌ی فارسی به صورت PDF" : "ذخیره به صورت فایل صدا";
-  $("mp3Cancel").textContent = pdf ? "لغو" : "توقف و نگه‌داشتن بخش آماده";
+  const pdf = saveKind === "pdf", epub = saveKind === "epub", docSave = isDocSave();
+  $("mp3Title").textContent = pdf ? "ذخیره‌ی ترجمه‌ی فارسی به صورت PDF" : epub ? "ذخیره‌ی کتاب به صورت EPUB دسترس‌پذیر" : "ذخیره به صورت فایل صدا";
+  $("mp3Cancel").textContent = docSave ? "لغو" : "توقف و نگه‌داشتن بخش آماده";
   $("mp3Cancel").disabled = false; $("mp3Cancel").hidden = false;
   $("mp3Status").hidden = false; $("mp3Reveal").hidden = true;
-  $("fmtField").hidden = pdf; $("careField").hidden = pdf; $("endWordField").hidden = pdf; $("poetryField").hidden = pdf;
+  $("fmtField").hidden = docSave; $("careField").hidden = docSave; $("endWordField").hidden = docSave; $("poetryField").hidden = docSave;
   syncExportControls();
   openPanel("mp3");
   // (the progress sits below the settings, which are only shown greyed: bring it into view)
@@ -4111,12 +4116,12 @@ async function poll() {
   $("mp3Bar").style.width = (job.status === "done" ? 100 : pct) + "%";
   $("mp3Prog").setAttribute("aria-valuenow", job.status === "done" ? 100 : pct);
   const len = durText(job.seconds, true);
-  const pdf = saveKind === "pdf";
+  const pdf = saveKind === "pdf", epub = saveKind === "epub", docSave = isDocSave();
   const elapsed = $("mp3Elapsed");
   elapsed.hidden = job.status !== "running" || !Number.isFinite(job.elapsedSeconds);
   if (!elapsed.hidden) elapsed.textContent = `زمان سپری‌شده: ${durText(job.elapsedSeconds, true)}`;
   const diagnostics = $("mp3Diagnostics");
-  if (!pdf && job.progress >= 0.01 && Array.isArray(job.profile)) {
+  if (!docSave && job.progress >= 0.01 && Array.isArray(job.profile)) {
     diagnostics.hidden = false;
     diagnostics.textContent = takeDiagText(job.profile, job.reasons, job.elapsedSeconds);
   } else diagnostics.hidden = true;
@@ -4130,7 +4135,7 @@ async function poll() {
     $("mp3Pct").textContent = fa(pct) + "%";
     $("mp3Eta").textContent = job.lowBattery ? "" : timeLeft(job.progress);
     $("mp3Text").classList.toggle("hot", job.heat >= 2 || !!job.lowBattery);
-    $("mp3Text").textContent = job.lowBattery ? "باتری کم است (۲۰٪ یا کمتر). کار متوقف شده است و با وصل کردن شارژر خودش ادامه پیدا می‌کند." : job.heat >= 2 ? (job.heat >= 3 ? "دستگاه خیلی داغ شده است. کار تا خنک شدن آن متوقف شده است و بعد خودش ادامه پیدا می‌کند." : "دستگاه داغ شده است. برای سلامت آن، کار آهسته‌تر پیش می‌رود.") : pdf ? "در حال ترجمه…" : (pct === 0 ? (S.doc?.scanned && job.currentPage >= 1 ? `در حال خواندن و آماده کردن بخش نخست (صفحه‌ی ${fa(job.currentPage)})…` : "در حال آماده کردن نخستین بخش… (ممکن است چند ثانیه تا چند دقیقه طول بکشد)") : `در حال ساختن… تا اینجا ${len} صدا`);
+    $("mp3Text").textContent = job.lowBattery ? "باتری کم است (۲۰٪ یا کمتر). کار متوقف شده است و با وصل کردن شارژر خودش ادامه پیدا می‌کند." : job.heat >= 2 ? (job.heat >= 3 ? "دستگاه خیلی داغ شده است. کار تا خنک شدن آن متوقف شده است و بعد خودش ادامه پیدا می‌کند." : "دستگاه داغ شده است. برای سلامت آن، کار آهسته‌تر پیش می‌رود.") : docSave ? (epub ? "در حال ساختن فایل EPUB…" : "در حال ترجمه…") : (pct === 0 ? (S.doc?.scanned && job.currentPage >= 1 ? `در حال خواندن و آماده کردن بخش نخست (صفحه‌ی ${fa(job.currentPage)})…` : "در حال آماده کردن نخستین بخش… (ممکن است چند ثانیه تا چند دقیقه طول بکشد)") : `در حال ساختن… تا اینجا ${len} صدا`);
     pollT = setTimeout(poll, 700); return;
   }
   syncExportControls();
@@ -4139,7 +4144,7 @@ async function poll() {
   $("mp3Text").classList.remove("hot");
   $("mp3Pct").textContent = job.status === "done" ? fa(100) + "%" : (pct > 0 ? fa(pct) + "%" : "");
   if (job.status === "done") {
-    $("mp3Text").textContent = (S.library && !pdf ? `فایل ساخته شد و در «فایل‌های من» است: «${job.saved}»` : isAndroidShell() ? `فایل PDF آماده شد: «${job.saved}». جایش را در پنجره‌ی «ذخیره» انتخاب کنید.` : `فایل در پوشه‌ی دانلودها ذخیره شد: «${job.saved}»`) + (pdf ? "" : ` · ${len}`);
+    $("mp3Text").textContent = (S.library && !docSave ? `فایل ساخته شد و در «فایل‌های من» است: «${job.saved}»` : isAndroidShell() ? `فایل آماده شد: «${job.saved}». جایش را در پنجره‌ی «ذخیره» انتخاب کنید.` : `فایل در پوشه‌ی دانلودها ذخیره شد: «${job.saved}»`) + (docSave ? "" : ` · ${len}`);
     $("mp3Reveal").hidden = false;
   } else if (job.status === "cancelled") {
     $("mp3Text").textContent = job.saved ? `متوقف شد. صدای آماده‌شده به‌صورت فایل ناقص نگه داشته شد: «${job.saved}» · ${len}` : "متوقف شد؛ هنوز بخشی از صدا آماده نشده بود.";

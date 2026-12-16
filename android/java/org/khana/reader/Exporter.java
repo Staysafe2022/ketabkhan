@@ -37,7 +37,7 @@ public final class Exporter {
         }
 
         String mime() {
-            return "mp3".equals(kind) ? "audio/mpeg" : "wav".equals(kind) ? "audio/wav" : "json".equals(kind) ? "application/json" : "application/pdf";
+            return "mp3".equals(kind) ? "audio/mpeg" : "wav".equals(kind) ? "audio/wav" : "json".equals(kind) ? "application/json" : "epub".equals(kind) ? "application/epub+zip" : "application/pdf";
         }
     }
 
@@ -64,6 +64,7 @@ public final class Exporter {
             // (a sound file stays in the app, in «فایل‌های من»: only a PDF, which is made at the moment it is saved, is offered again)
             if (n.endsWith(".mp3") || n.endsWith(".wav")) byPath.put(f.getPath(), new Saved(f, n.endsWith(".mp3") ? "mp3" : "wav"));
             else if (n.endsWith(".pdf")) add(new Saved(f, "pdf"));
+            else if (n.endsWith(".epub")) add(new Saved(f, "epub"));
             else if (n.equals("khana-lexicon.json")) { //noinspection ResultOfMethodCallIgnored
                 f.delete();
             }
@@ -86,7 +87,7 @@ public final class Exporter {
             if ("mp3".equals(kind) || "wav".equals(kind)) {
                 // (kept inside the app: no «save as» screen until the reader asks for a copy, «ذخیره در گوشی…»)
                 byPath.put(f.getPath(), new Saved(f, kind));
-            } else if ("pdf".equals(kind)) {
+            } else if ("pdf".equals(kind) || "epub".equals(kind)) {
                 add(new Saved(f, kind));
             } else if ("reveal".equals(kind)) {
                 Saved s = byPath.get(f.getPath());
@@ -96,7 +97,7 @@ public final class Exporter {
                     byPath.put(f.getPath(), s);
                 }
                 if (s == null) continue;
-                if (!"pdf".equals(s.kind)) {
+                if (!"pdf".equals(s.kind) && !"epub".equals(s.kind)) {
                     // (a sound file of the library: a copy may be saved as often as the reader likes)
                     if (!waiting.contains(s)) waiting.addFirst(s);
                 } else if (s.uri != null) {
@@ -168,7 +169,7 @@ public final class Exporter {
             if ("json".equals(s.kind)) { //noinspection ResultOfMethodCallIgnored
                 s.file.delete();
             }
-            Toast.makeText(ctx, "pdf".equals(s.kind) || "json".equals(s.kind) ? "فایل ذخیره نشد. با «ذخیره / باز کردن» دوباره امتحان کنید." : "رونوشت ذخیره نشد. فایل در «فایل‌های من» می‌ماند.", Toast.LENGTH_LONG).show();
+            Toast.makeText(ctx, "pdf".equals(s.kind) || "epub".equals(s.kind) || "json".equals(s.kind) ? "فایل ذخیره نشد. با «ذخیره / باز کردن» دوباره امتحان کنید." : "رونوشت ذخیره نشد. فایل در «فایل‌های من» می‌ماند.", Toast.LENGTH_LONG).show();
             return;
         }
         Context app = ctx.getApplicationContext();
@@ -177,7 +178,7 @@ public final class Exporter {
             WRITING.incrementAndGet();
             try {
                 write(app, s, u);
-                if (s.kind.equals("pdf") || s.kind.equals("json")) {
+                if (s.kind.equals("pdf") || s.kind.equals("epub") || s.kind.equals("json")) {
                     synchronized (Exporter.class) {
                         s.uri = u;
                     }
@@ -207,7 +208,7 @@ public final class Exporter {
         if (Server.isLocked()) throw new IllegalStateException("App Lock is active");
         try (OutputStream out = ctx.getContentResolver().openOutputStream(u, "wt")) {
             if (out == null) throw new IllegalStateException("the place cannot be written");
-            if (s.kind.equals("mp3") || s.kind.equals("wav") || s.kind.equals("json")) {
+            if (s.kind.equals("mp3") || s.kind.equals("wav") || s.kind.equals("json") || s.kind.equals("epub")) {
                 try (InputStream in = Files.newInputStream(s.file.toPath())) {
                     byte[] buf = new byte[1 << 16];
                     int n;
