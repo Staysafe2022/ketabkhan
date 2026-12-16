@@ -72,7 +72,6 @@ pub const OCR_GLUED: &[(&str, &str)] = &[
     // whole words found in the scan's full OCR as not in the dictionary (checked in context)
     ("آقاکلاغه", "آقا کلاغه"),
     ("وآقاکلاغه", "و آقا کلاغه"),
-    ("اوادوز", "اولدوز"),
     ("قسهمای", "قصه‌های"),
     ("بجدها", "بچه‌ها"),
     ("بمحیاط", "به حیاط"),

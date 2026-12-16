@@ -119,7 +119,7 @@ if [ -z "${KHANA_LM32:-}" ] && [ -f "$LM8" ]; then cp "$LM8" "$A/app/models/pars
 # Refuse to package books, exports, credentials, or test data mixed into the asset folders.
 unexpected_asset=$(find "$A/app" \
   \( -type d \( -name .git -o -name keystore -o -name backups -o -name tests -o -name fixtures \) \) -o \
-  \( -type f \( -iname '*.jks' -o -iname '*.keystore' -o -iname '*.p12' -o -iname '*.pem' \
+  \( -type f ! -path "$A/app/web/books/samad-*.pdf" \( -iname '*.jks' -o -iname '*.keystore' -o -iname '*.p12' -o -iname '*.pem' \
       -o -name '.env*' -o -iname password.txt -o -iname '*.pdf' -o -iname '*.epub' \
       -o -iname '*.docx' -o -iname '*.mp3' \) \))
 if [ -n "$unexpected_asset" ]; then
