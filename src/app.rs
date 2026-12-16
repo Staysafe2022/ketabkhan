@@ -181,6 +181,7 @@ fn default_settings() -> Map<String, Value> {
     m.insert("simpleMode".into(), json!(false));
     m.insert("captionOn".into(), json!(false));
     m.insert("strongMark".into(), json!(false));
+    m.insert("skipNoise".into(), json!(true));
     m
 }
 
@@ -311,7 +312,6 @@ impl Speech {
         };
         let speed = (speed.clamp(0.5, 2.0) * tempo).clamp(0.5, 2.0);
         let eng = self.engine()?;
-        let text = tts::speech_clean(text);
         self.reading.fetch_add(1, Ordering::SeqCst);
         let _live = LiveRead(self);
         self.busy.1.notify_all();
@@ -319,6 +319,9 @@ impl Speech {
         let _turn = Turn::take(&self.busy, Turn::room() + 2, None, cancel)?;
         let started = Instant::now();
         let settings = load_settings();
+        let skip_noise = settings.get("skipNoise").and_then(|v| v.as_bool()).unwrap_or(true);
+        let cleaned_in = if skip_noise { tts::speech_skip_noise(text) } else { text.to_string() };
+        let text = tts::speech_clean(&cleaned_in);
         let speed = (speed * rhythm_pace(&settings)).clamp(0.5, 2.0);
         let mut pairs = lexicon_pairs(&settings);
         if let Some((w, sp)) = extra_lex {
@@ -880,11 +883,12 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
         // When each page's sound begins in the file, for the chapter marks
         let mut page_start: std::collections::BTreeMap<usize, f64> = std::collections::BTreeMap::new();
         let eng = speech().engine()?;
-        let pause_scale = {
+        let (pause_scale, skip_noise) = {
             let settings = load_settings();
             let pairs = lexicon_pairs(&settings);
             eng.g2p.set_lexicon(&pairs);
             eng.natural.store(settings.get("naturalTone").and_then(|v| v.as_bool()).unwrap_or(true), Ordering::Relaxed);
+            let skip_noise = settings.get("skipNoise").and_then(|v| v.as_bool()).unwrap_or(true);
             let cp = settings.get("commaPause").and_then(|v| v.as_str()).unwrap_or("short");
             tts::set_comma_pause(cp);
             let p_scale = match settings.get("sentencePause").and_then(|v| v.as_str()) {
@@ -894,7 +898,7 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
                 Some("xlong") => 2.6,
                 _ => 1.0,
             };
-            p_scale
+            (p_scale, skip_noise)
         };
         let mut out = std::io::BufWriter::new(std::fs::File::create(&path).map_err(|e| e.to_string())?);
         use std::io::{Seek, SeekFrom, Write};
@@ -985,7 +989,11 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
                     let mut last_batch = None;
                     for (index, (turn, text)) in groups.into_iter().enumerate() {
                         if cancel_ref() || abort_ref.load(Ordering::Relaxed) { return Ok(true); }
-                        let cleaned = tts::speech_clean(&text);
+                        let cleaned = if skip_noise {
+                            tts::speech_clean(&tts::speech_skip_noise(&text))
+                        } else {
+                            tts::speech_clean(&text)
+                        };
                         // Poetry: every verse line is its own unit, so each gets its own pause.
                         let cleaned = if r_ref.poetry { sub(r"[ \t]*\n[ \t]*", "\n\n", &cleaned) } else { cleaned };
                         let mut sentences = if strip(&cleaned).is_empty() {

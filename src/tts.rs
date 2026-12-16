@@ -2125,6 +2125,19 @@ pub fn voice_file(models: &Path, extra: bool, wav: &str) -> PathBuf {
     if extra { models.join("voices").join(wav) } else { models.join("parsigo/voices").join(wav) }
 }
 
+/// Skip URLs, emails, numeric citation brackets ([1], [۱۲-۱۴]), and page/reference citations ((ص ۱۲), (ر.ک: ...), (pp. 10-12))
+/// during narration while keeping the visible book text untouched.
+pub fn speech_skip_noise(text: &str) -> String {
+    let t = sub(r"(?i)\b(?:https?://|ftp://|www\.)[^\s()<>«»\x22'،؛؟]+(?<![.,;:!?])", " ", text);
+    let t = sub(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", " ", &t);
+    let t = sub(r"\[\s*[0-9۰-۹]+(?:\s*[-–—,،]\s*[0-9۰-۹]+)*\s*\]", "", &t);
+    let t = sub(r"\(\s*(?:ص|صص|ر\.?\s*ک\.?|نک\.?|همان‌جا|همان\s*جا|همان|پاورقی|یادداشت)\.?(?:\s*[:،]?\s*[^()]{0,40})?\)", "", &t);
+    let t = sub(r"(?i)\(\s*(?:pp?\.|cf\.|ibid\.?|op\.?\s*cit\.?|see\s+pp?\.)[^()]{0,40}\)", "", &t);
+    let t = sub(r"[ \t]+([.،؛؟!])", "\\1", &t);
+    let t = sub(r"[ \t]{2,}", " ", &t);
+    t.lines().map(|l| l.trim()).collect::<Vec<_>>().join("\n")
+}
+
 pub fn speech_clean(text: &str) -> String {
     // A table of contents arrives as one paragraph: «…به خانه برگشت/ 105 - مریم کاظمی/ باغ…/ 111».
     // End each entry at its page number so the voice stops there instead of running «bargaSt 105 Maryam» together.
@@ -2220,6 +2233,26 @@ mod decoder_window_check {
     fn preserves_readable_parenthetical_words() {
         let sentence = "او گفت (good morning) و رفت.";
         assert_eq!(speech_clean(sentence), sentence);
+    }
+
+    #[test]
+    fn speech_skip_noise_strips_urls_and_citations_only() {
+        assert_eq!(
+            speech_skip_noise("این مطلب [۱] در منبع آمده (ص ۱۲۳) و در https://example.com/a است."),
+            "این مطلب در منبع آمده و در است."
+        );
+        assert_eq!(
+            speech_skip_noise("برای نمونه (ر.ک: فصل دوم) و (همان‌جا) یا www.example.org و user@example.com را ببینید [12-14]."),
+            "برای نمونه و یا و را ببینید."
+        );
+        assert_eq!(
+            speech_skip_noise("See details (pp. 10-12) and (cf. chapter 2)."),
+            "See details and."
+        );
+        let keep_en = "او گفت (good morning) و رفت.";
+        assert_eq!(speech_skip_noise(keep_en), keep_en);
+        let keep_fa = "این کتاب (چاپ اول) در سال ۱۳۵۷ و تاریخ 1390/11/22 چاپ شد.";
+        assert_eq!(speech_skip_noise(keep_fa), keep_fa);
     }
 
     #[test]
