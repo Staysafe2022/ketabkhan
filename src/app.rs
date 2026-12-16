@@ -2498,6 +2498,28 @@ impl App {
                 crate::platform::reveal(&p);
                 Ok(reply_json(&json!({"ok": true})))
             }
+            "lookup_get" => {
+                let word = q.get("word").map(|s| s.trim()).unwrap_or("");
+                if word.is_empty() || word.chars().count() > 80 {
+                    return Err(bad("یک کلمه را انتخاب کنید."));
+                }
+                let ph = crate::lexicon::lookup_phonemes(word);
+                let readable = ph.map(crate::lexicon::readable_pronunciation).unwrap_or_default();
+                let has_arabic = word.chars().any(|c| ('\u{0600}'..='\u{06FF}').contains(&c));
+                let has_latin = word.chars().any(|c| c.is_ascii_alphabetic());
+                let translation = if has_latin && !has_arabic && crate::translate::ready() {
+                    let lang = q.get("lang").map(|s| s.as_str()).filter(|l| matches!(*l, "en" | "nl" | "de" | "fr" | "es" | "it" | "pt" | "tr" | "pl")).unwrap_or("en");
+                    crate::translate::translate_sentences(&[word.to_string()], lang).into_iter().next().unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                Ok(reply_json(&json!({
+                    "word": word,
+                    "inDict": ph.is_some(),
+                    "readable": readable,
+                    "translation": translation
+                })))
+            }
             "backup_export_post" => {
                 let req = body_json()?;
                 let pw = req.get("password").and_then(Value::as_str).unwrap_or("");

@@ -1302,6 +1302,32 @@ pub fn is_dictionary_word(word: &str) -> bool {
     kaamel_dict().contains_key(word)
 }
 
+/// Look up a word's phoneme string in the bundled offline Persian dictionaries.
+pub fn lookup_phonemes(word: &str) -> Option<&'static str> {
+    let w = word.trim();
+    if w.is_empty() { None } else { ipa_dictionary_rescue(w) }
+}
+
+/// Convert internal phoneme symbols (e.g. `?AbAdi`, `manteqi`) to a reader-friendly Latin guide.
+pub fn readable_pronunciation(ph: &str) -> String {
+    let mut out = String::with_capacity(ph.len() + 8);
+    for (i, ch) in ph.chars().enumerate() {
+        match ch {
+            'A' => out.push('ā'),
+            'S' => out.push_str("sh"),
+            'C' => out.push_str("ch"),
+            'Z' | ';' => out.push_str("zh"),
+            'q' => out.push_str("gh"),
+            'x' => out.push_str("kh"),
+            '?' => {
+                if i > 0 { out.push('\''); }
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 fn kaamel_dict_lookup(word: &str) -> Option<&'static str> {
     let map = kaamel_dict();
     map.get(word).map(|s| s.as_str())
@@ -2062,6 +2088,16 @@ mod tests {
         assert_eq!(g2p.phonemise("مسلح شده", false).unwrap(), "mosallah Sode");
         assert_eq!(g2p.phonemise("رایج و جعلی", false).unwrap(), "rAyej va ja?li");
         assert_eq!(g2p.phonemise("تلاش‌ها و جانفشانی‌ها", false).unwrap(), "talAShA va jAnfeSAnihA");
+    }
+
+    #[test]
+    fn lookup_phonemes_and_readable_pronunciation() {
+        assert_eq!(lookup_phonemes("منطقی"), Some("manteqi"));
+        assert_eq!(readable_pronunciation("manteqi"), "manteghi");
+        assert_eq!(lookup_phonemes("آبادی"), Some("?AbAdi"));
+        assert_eq!(readable_pronunciation("?AbAdi"), "ābādi");
+        assert_eq!(readable_pronunciation("?AbA;ur"), "ābāzhur");
+        assert_eq!(readable_pronunciation("manAfe?"), "manāfe'");
     }
 }
 

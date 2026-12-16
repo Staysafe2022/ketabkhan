@@ -934,10 +934,19 @@ function openPronunciation(word) {
   pronunciation.letters = markedLetters(/\p{Script=Arabic}/u.test(initial) ? initial : word);
   pronunciation.selected = pronunciation.letters.findIndex(c => /\p{Script=Arabic}/u.test(c) && /\p{L}/u.test(c));
   $("pronTitle").textContent = "اصلاح تلفظ «" + word + "»";
+  if ($("pronLookup")) { $("pronLookup").hidden = true; $("pronLookup").textContent = ""; }
   if ($("pronText")) $("pronText").value = initial;
   if ($("pronReset")) $("pronReset").hidden = !saved;
   renderPronunciation(false);
   openPanel("pronPanel");
+  const lang = (S.doc && S.doc.lang) || "en";
+  jget(`/api/lookup?word=${encodeURIComponent(word)}&lang=${encodeURIComponent(lang)}`).then(r => {
+    if (!$("pronLookup") || pronunciation.word !== word || !r) return;
+    const parts = [];
+    if (r.inDict && r.readable) parts.push("تلفظ واژه‌نامه: " + r.readable);
+    if (r.translation) parts.push("ترجمه‌ی آفلاین: " + r.translation);
+    if (parts.length) { $("pronLookup").textContent = parts.join(" · "); $("pronLookup").hidden = false; }
+  }).catch(() => {});
   if ($("pronMicStatus")) { $("pronMicStatus").hidden = true; $("pronMicStatus").textContent = ""; }
   if ($("pronMicUse")) $("pronMicUse").hidden = true;
   // the microphone can tell the short vowels by matching the app's voices saying each version: make them now
