@@ -24,7 +24,7 @@ pub struct VoiceInfo {
 }
 
 /// The version shown in «درباره‌ی کتاب‌خوان». Keep it equal to android/AndroidManifest.xml (versionName) when a release is made.
-pub const APP_VERSION: &str = "1.84";
+pub const APP_VERSION: &str = "1.85";
 
 /// The first voice is the default for a new install. The list holds the reader's own voice (14: a 5-second clip of the
 /// owner, dedicated to the public domain under CC0) and three CC0 donated voices from Kyutai (`donated_andrea.wav`,
