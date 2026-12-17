@@ -783,15 +783,10 @@ $("lexList").addEventListener("click", async e => {
 if ($("lexExport")) $("lexExport").onclick = async () => {
   const lex = S.settings.lexicon || {};
   if (!Object.keys(lex).length) return toast("فهرست تلفظ‌ها خالی است.");
-  if (isAndroidShell()) {
-    try { await jpost("/api/lexicon_export", {}); } catch (e) { toast(e.message); }
-    return;
-  }
-  const blob = new Blob([JSON.stringify({ lexicon: lex }, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = "khana-lexicon.json"; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try {
+    await jpost("/api/lexicon_export", {});
+    toast(isAndroidShell() ? "فهرست تلفظ‌ها آماده شد؛ جای ذخیره را انتخاب کنید." : "فهرست تلفظ‌ها در پوشه‌ی Downloads ذخیره شد.");
+  } catch (e) { toast(e.message); }
 };
 if ($("lexImport") && $("lexImportFile")) {
   $("lexImport").onclick = () => $("lexImportFile").click();
@@ -2304,10 +2299,10 @@ $("marksExport").onclick = async () => {
     try { await api("/api/clip", { method: "POST", body: text }); toast("فهرست یادداشت‌ها کپی شد؛ آن را در برنامه‌ی دیگری بچسبانید."); } catch (e) { toast(e.message); }
     return;
   }
-  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url; a.download = "khana-notes.md"; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try {
+    await jpost("/api/marks_export", { text, name: S.doc ? S.doc.name : "" });
+    toast("فهرست یادداشت‌ها در پوشه‌ی Downloads ذخیره شد.");
+  } catch (e) { toast(e.message); }
 };
 let chipTimer;
 document.addEventListener("selectionchange", () => {

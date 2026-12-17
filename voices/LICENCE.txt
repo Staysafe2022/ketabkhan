@@ -15,3 +15,13 @@ used kindly, but this is a wish and not a condition.
 
 Dedicated on 10 December 2026 (the owner confirmed it in the project's
 working session).
+
+donated_lara.wav: CC0 1.0 Universal (public domain)
+  Source: https://huggingface.co/kyutai/tts-voices (`voice-donations/Lara_enhanced.wav`),
+  contributed through Kyutai's Unmute Voice Donation Project under CC0 1.0, prepared
+  by Ketab Khan as 24 kHz mono 16-bit PCM WAV (loudness normalized, metadata stripped).
+
+donated_andrea_es.wav: CC0 1.0 Universal (public domain)
+  Source: https://huggingface.co/kyutai/tts-voices (`voice-donations/Andrea_(Spanish)_enhanced.wav`),
+  contributed through Kyutai's Unmute Voice Donation Project under CC0 1.0, prepared
+  by Ketab Khan as 24 kHz mono 16-bit PCM WAV (loudness normalized, metadata stripped).

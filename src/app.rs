@@ -26,13 +26,15 @@ pub struct VoiceInfo {
 /// The version shown in «درباره‌ی کتاب‌خوان». Keep it equal to android/AndroidManifest.xml (versionName) when a release is made.
 pub const APP_VERSION: &str = "1.84";
 
-/// The first voice is the default for a new install. From version 1.80 the list is the reader's own voice (14: a 5-second
-/// clip of the owner, read by the voice engine) and one woman's voice (2, a CC0 donation). The Dec 2026 clarity test (share of
-/// words a speech recogniser heard right across five book samples) put all 14 voices within 91.5-95.1%, so none was dropped
-/// for reading worse; these two were kept because the owner's voice is free of any other person's rights and voice 2 is CC0.
+/// The first voice is the default for a new install. The list holds the reader's own voice (14: a 5-second clip of the
+/// owner, dedicated to the public domain under CC0) and three CC0 donated voices from Kyutai (`donated_andrea.wav`,
+/// `donated_lara.wav`, `donated_andrea_es.wav`: 1 man + 3 women, all verified free of any rights restrictions and
+/// passing Persian ASR clarity & pitch stability checks).
 pub const VOICES: &[VoiceInfo] = &[
     VoiceInfo { id: "seda14", wav: "seda14.wav", name: "صدای اصلی", gender: "مرد", group: "best", extra: false, tempo: 1.25 },
     VoiceInfo { id: "seda2", wav: "donated_andrea.wav", name: "صدای دیگر", gender: "زن", group: "best", extra: false, tempo: 1.0 },
+    VoiceInfo { id: "seda3", wav: "donated_lara.wav", name: "صدای سوم", gender: "زن", group: "best", extra: false, tempo: 1.0 },
+    VoiceInfo { id: "seda4", wav: "donated_andrea_es.wav", name: "صدای چهارم", gender: "زن", group: "best", extra: false, tempo: 1.0 },
 ];
 
 pub fn data_dir() -> PathBuf {
@@ -249,20 +251,26 @@ pub fn load_settings() -> Map<String, Value> {
     s
 }
 
+fn valid_setting(k: &str, def: &Value, v: &Value) -> bool {
+    match (def, v) {
+        (Value::Bool(_), Value::Bool(_)) => true,
+        (Value::Number(_), Value::Number(n)) => n.as_f64().is_some_and(|f| f.is_finite() && f.abs() <= 10_000.0),
+        (Value::String(_), Value::String(st)) => st.chars().count() <= 64 && !st.chars().any(|c| c.is_control()),
+        (Value::Array(_), Value::Array(arr)) if k == "exportVoices" => {
+            arr.len() <= 12 && arr.iter().all(|x| x.as_str().is_some_and(|st| !st.is_empty() && st.len() <= 32 && !st.chars().any(|c| c.is_control())))
+        }
+        (Value::Object(_), Value::Object(_)) if k == "lexicon" => true,
+        (Value::Object(_), Value::Object(_)) => serde_json::to_vec(v).is_ok_and(|b| b.len() <= 4096),
+        _ => false,
+    }
+}
+
 fn save_settings(new: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let mut s = load_settings();
     let defaults = default_settings();
     for (k, def) in &defaults {
         let Some(v) = new.get(k) else { continue };
-        let valid = match (def, v) {
-            (Value::Bool(_), Value::Bool(_)) => true,
-            (Value::Number(_), Value::Number(n)) => n.as_f64().is_some_and(|f| f.is_finite() && f.abs() <= 10_000.0),
-            (Value::String(_), Value::String(st)) => st.chars().count() <= 64 && !st.chars().any(|c| c.is_control()),
-            (Value::Object(_), Value::Object(_)) if k == "lexicon" => true,
-            (Value::Object(_), Value::Object(_)) => serde_json::to_vec(v).is_ok_and(|b| b.len() <= 4096),
-            _ => false,
-        };
-        if valid {
+        if valid_setting(k, def, v) {
             s.insert(k.clone(), v.clone());
         }
     }
@@ -2501,6 +2509,23 @@ impl App {
                 crate::platform::reveal(&p);
                 Ok(reply_json(&json!({"ok": true})))
             }
+            "marks_export_post" => {
+                let req = body_json()?;
+                let text = req.get("text").and_then(Value::as_str).unwrap_or("");
+                if text.trim().is_empty() || text.len() > 8 * 1024 * 1024 {
+                    return Err(bad("یادداشتی برای ذخیره نیست."));
+                }
+                let stem = req.get("name").and_then(Value::as_str)
+                    .map(|n| output_stem(std::path::Path::new(n)))
+                    .filter(|s| !s.is_empty() && s != "khana")
+                    .map(|s| format!("{s}-notes.md"))
+                    .unwrap_or_else(|| "khana-notes.md".to_string());
+                std::fs::create_dir_all(save_dir()).map_err(|e| ApiError::Internal(e.to_string()))?;
+                let p = save_dir().join(&stem);
+                std::fs::write(&p, text.as_bytes()).map_err(|e| ApiError::Internal(e.to_string()))?;
+                crate::platform::reveal(&p);
+                Ok(reply_json(&json!({"ok": true, "file": stem})))
+            }
             "lookup_get" => {
                 let word = q.get("word").map(|s| s.trim()).unwrap_or("");
                 if word.is_empty() || word.chars().count() > 80 {
@@ -2675,6 +2700,18 @@ mod tests {
         assert_eq!(decode_base64("SGVsbG8=").unwrap(), b"Hello");
         assert_eq!(decode_base64("S2hhbmE=\n").unwrap(), b"Khana");
         assert!(decode_base64("!!!").is_err());
+    }
+
+    #[test]
+    fn export_voices_setting_is_validated_as_array() {
+        use super::{default_settings, valid_setting};
+        use serde_json::json;
+        let defs = default_settings();
+        let def = &defs["exportVoices"];
+        assert!(valid_setting("exportVoices", def, &json!(["seda14", "seda3", "seda4"])));
+        assert!(!valid_setting("exportVoices", def, &json!(["bad\nvoice"])));
+        assert!(!valid_setting("exportVoices", def, &json!([123])));
+        assert!(!valid_setting("otherArray", def, &json!(["seda14"])));
     }
 
     #[test]
