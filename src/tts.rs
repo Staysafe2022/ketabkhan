@@ -338,7 +338,7 @@ pub struct Engine {
     small_slots: Vec<usize>,
     dec_out_small: Vec<usize>,
     dec_out_kv: Vec<usize>,
-    voice_memo: Mutex<Vec<(String, Arc<(Vec<f32>, usize)>)>>,
+    voice_memo: Mutex<Vec<(String, Arc<VoicePrompt>)>>,
     voice_build: Mutex<()>,
     flow_pool: Mutex<Vec<(Vec<ort::DynValue>, usize)>>,
     dec_pool: Mutex<Vec<(ort::DynValue, Vec<ort::DynValue>)>>,
@@ -368,9 +368,10 @@ struct Voice<'a> {
     cache: &'a [f32],
     off: usize,
     quick: bool,
+    prompt_pitch: Option<f64>,
 }
 
-type VoicePrompt = (Vec<f32>, usize);
+type VoicePrompt = (Vec<f32>, usize, Option<f64>);
 
 // Per export, in memory only. Reuse an identical, verified take of the same
 // phonemes and voice prompt, before applying this occurrence's cadence or gaps.
@@ -606,7 +607,7 @@ impl Engine {
         let _ = self.voice_cache(wav);
     }
 
-    fn voice_cache(&self, wav: &Path) -> Result<Arc<(Vec<f32>, usize)>, String> {
+    fn voice_cache(&self, wav: &Path) -> Result<Arc<VoicePrompt>, String> {
         let mtime = std::fs::metadata(wav).and_then(|m| m.modified()).map(|t| format!("{t:?}")).unwrap_or_default();
         let key = format!("{}|{mtime}", wav.display());
         {
@@ -694,6 +695,7 @@ impl Engine {
                 a[n_a - tail_fade + i] *= 1.0 - (i as f32 / tail_fade as f32);
             }
         }
+        let (prompt_pitch, _) = audio::voice_quality(&a, RATE);
         let n = a.len();
         let lat = {
             let out = self
@@ -735,7 +737,7 @@ impl Engine {
                 compact.extend_from_slice(&full[src..src + off * row]);
             }
         }
-        let v = Arc::new((compact, off));
+        let v = Arc::new((compact, off, prompt_pitch));
         let mut memo = self.voice_memo.lock().unwrap();
         memo.push((key, v.clone()));
         while memo.len() > 12 {
@@ -1253,9 +1255,13 @@ impl Engine {
         if tokens == 0 {
             return Ok(Vec::new());
         }
-        let usual = {
+        let learned_pitch = {
             let p = self.pitch.lock().unwrap();
             p.get(voice.id).filter(|v| v.len() >= 5).map(|v| median(&mut v.clone()))
+        };
+        let (usual, pitch_tol) = match learned_pitch {
+            Some(u) => (Some(u), 0.28),
+            None => (voice.prompt_pitch, 0.48),
         };
         let rate = {
             let p = self.pace.lock().unwrap();
@@ -1316,7 +1322,10 @@ impl Engine {
         // skipped words used to pass. One Vosk listen per voiced take now catches those clear faults.
         let shell_listen = cfg!(shell) && !voice.quick && SHELL_LISTEN.load(std::sync::atomic::Ordering::Relaxed) && asr::ready();
         let mut best_words_ok = true;
-        for take in 0..hard_cap {
+        for take in 0..(hard_cap + 2) {
+            if take >= hard_cap && best_same_voice {
+                break;
+            }
             if take >= adaptive_tries && best_voiced && best_complete && best_same_voice && best_words_ok {
                 break;
             }
@@ -1328,16 +1337,18 @@ impl Engine {
                 return Err("cancelled".to_string());
             }
             let temp_scale = match take {
-                0 => if voice.quick && word_count == 1 { 0.65 } else { 1.0 },
-                1 => 0.72,
-                _ => 0.55,
+                0 => if tokens <= 4 || word_count <= 2 || (voice.quick && word_count == 1) { 0.65 } else { 0.80 },
+                1 => 0.65,
+                2 => 0.52,
+                3 => 0.44,
+                _ => 0.38,
             };
             // Never sleep to cool down while starting up or refilling a low playback buffer
             if !voice.quick {
                 cool_down();
             }
             let t = std::time::Instant::now();
-            let retry_available = take + 1 < hard_cap;
+            let retry_available = take + 1 < hard_cap || (!best_same_voice && take + 1 < hard_cap + 2);
             let generated = self.generate_chunk(voice, &encoded, temp_scale, retry_available, rng, cancel)?;
             lap(0, t);
             let (latents, hit_eos) = match generated {
@@ -1408,13 +1419,25 @@ impl Engine {
                 lap(2, t_check);
                 continue;
             }
-            let (pitch, voiced_frac) = audio::voice_quality(&speech, RATE);
+            let (pitch, pitch_start, pitch_tail, voiced_frac) = audio::voice_quality_parts(&speech, RATE);
             let voiced_ok = dur < 0.65 || (pitch.is_some() && voiced_frac >= 0.08);
-            let same_voice = match (pitch, usual) {
-                (Some(p), Some(u)) => (p / u).log2().abs() < 0.36,
-                (None, Some(_)) if dur >= 0.42 => false,
+            let whole_voice_ok = match (pitch, usual) {
+                (Some(p), Some(u)) => (p / u).log2().abs() < pitch_tol,
+                (None, Some(_)) if dur >= 0.30 => false,
                 _ => voiced_ok,
             };
+            let tail_tol = (pitch_tol + 0.14).min(0.55);
+            let intra_voice_ok = match (pitch_start, pitch_tail) {
+                (Some(ps), Some(pt)) => {
+                    let shift_ok = (pt / ps).log2().abs() < 0.45;
+                    let usual_ok = usual.map_or(true, |u| {
+                        (ps / u).log2().abs() < tail_tol && (pt / u).log2().abs() < tail_tol
+                    });
+                    shift_ok && usual_ok
+                }
+                _ => true,
+            };
+            let same_voice = whole_voice_ok && intra_voice_ok;
             lap(2, t_check);
             // In quick/low-buffer or mobile live mode, accept immediately once voice is clean, non-noisy,
             // non-stuttering, finished cleanly (hit_eos), not skipped (too short), AND not bloated (repeated words!),
@@ -1431,7 +1454,14 @@ impl Engine {
             let not_bloated = solid <= 1.54 * expected_loose + 0.42;
             let complete = (hit_eos || word_count > 16) && not_skipped && not_bloated;
             if std::env::var_os("KHANA_TAKE_DEBUG").is_some() {
-                eprintln!("take{take} tok={tokens} solid={solid:.2} exp={expected_loose:.2} x={:.2} frac={frac:.2} eos={hit_eos} voiced={voiced_ok} same={same_voice} | {chunk}", solid / expected_loose.max(0.01));
+                eprintln!(
+                    "take{take} tok={tokens} solid={solid:.2} exp={expected_loose:.2} x={:.2} frac={frac:.2} eos={hit_eos} voiced={voiced_ok} same={same_voice} p={:.0} ps={:.0} pt={:.0} u={:.0} | {chunk}",
+                    solid / expected_loose.max(0.01),
+                    pitch.unwrap_or(0.0),
+                    pitch_start.unwrap_or(0.0),
+                    pitch_tail.unwrap_or(0.0),
+                    usual.unwrap_or(0.0)
+                );
             }
             if expected_raw > 0.0 {
                 REASONS[16].fetch_add((100.0 * solid / expected_raw).round() as u64, std::sync::atomic::Ordering::Relaxed);
@@ -1529,7 +1559,7 @@ impl Engine {
                 asr::heard_ok(heard, &missing)
             };
             let b = |x: bool| if x { 1.0 } else { 0.0 };
-            let key = [b(voiced_ok), b(complete), b(same_voice), b(hit_eos), b(words_ok), b(dur_ok), b(pace_ok), -(missing.len() as f64), heard.unwrap_or(1.0),
+            let key = [b(voiced_ok), b(same_voice), b(complete), b(hit_eos), b(words_ok), b(dur_ok), b(pace_ok), -(missing.len() as f64), heard.unwrap_or(1.0),
                        -(1.0 - ratio).abs(), if dead <= 0.35 { 0.0 } else { -dead }];
             if best_key.map_or(true, |bk| key.partial_cmp(&bk) == Some(std::cmp::Ordering::Greater)) {
                 best = Some(speech.clone());
@@ -1756,7 +1786,7 @@ impl Engine {
         if cancel() {
             return Err("cancelled".to_string());
         }
-        let voice = Voice { id: voice_id, cache: &vc.0, off: vc.1, quick };
+        let voice = Voice { id: voice_id, cache: &vc.0, off: vc.1, quick, prompt_pitch: vc.2 };
         let prompt = export.map(|_| Arc::downgrade(&vc));
         let cache = export.zip(prompt.as_ref());
         let chunker = Chunker { tok: &self.sp };
@@ -2205,9 +2235,9 @@ mod decoder_window_check {
 
     #[test]
     fn export_cache_reuses_only_an_exact_voice_and_phrase() {
-        let prompt = Arc::new((Vec::new(), 0));
+        let prompt = Arc::new((Vec::new(), 0, None));
         let current = Arc::downgrade(&prompt);
-        let other = Arc::new((Vec::new(), 0));
+        let other = Arc::new((Vec::new(), 0, None));
         let changed = Arc::downgrade(&other);
         let export = ExportSpeech::default();
         export.remember("seda1", &current, "ketAb", &[0.2, 0.3]);

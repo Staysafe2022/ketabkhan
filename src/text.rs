@@ -100,6 +100,7 @@ pub fn repair(line: &str, reversed_text: bool, persian_yeh: bool) -> String {
     // (not before a dot that starts a Latin word: «in .DLLs», «the .NET»)
     t = sub(r"\s+([,،؛:!?؟]|\.(?![A-Za-z0-9]))", r"\1", &t);
     t = sub(r"([،؛])(?=[ء-غف-يپچژکگی])", r"\1 ", &t);
+    t = sub(&format!(r"(?<=[{FA_LETTER}]{{2}})\.(?=[{FA_LETTER}]{{2}})"), ". ", &t);
     t = sub(r"(?<=[ء-ی])[()](?=[ء-ی])", " ", &t);
     // (left over when a bracketed English title breaks across lines)
     t = sub(r"\s*\(\s*\)\s*", " ", &t);
@@ -114,10 +115,21 @@ pub fn repair(line: &str, reversed_text: bool, persian_yeh: bool) -> String {
     t = sub(&format!(r"(?<![{FA_LETTER}\u200c])(\u0646?\u0645\u06cc)\u064b(?=[{FA_LETTER}])"), "\\1\u{200c}", &t);
     t = sub(&format!(r"(?<=[{FA_LETTER}])\u064b(?=[{FA_LETTER}])"), "", &t);
     t = sub(&format!(r"(?<=[{FA_LETTER}\u200c])\s+\u0650(?=\s|$)"), "\u{0650}", &t);
+    t = sub(&format!(r"(?<![{FA_LETTER}\u200c])([\u064b-\u0652])([{FA_LETTER}])"), r"\2\1", &t);
+    t = t.replace("آ\u{0651}", "آ");
+    t = sub(&format!(r"(?<![{FA_LETTER}\u200c])ماهِی(?![{FA_LETTER}\u200c])"), "ماهیِ", &t);
     if rtl(&t) {
         t = quote_suffix(&t);
     }
     t = sub(r"([\u064b-\u0652])([^\u064b-\u0652\s]{1,2})\1", r"\2\1", &t);
+    t = sub(&format!(r"(?<![{FA_LETTER}\u200c])ک\u0651لی(?![{FA_LETTER}\u200c])"), "کل\u{0651}ی", &t);
+    t = sub(&format!(r"(?<![{FA_LETTER}\u200c])پ\u0650ر(?![{FA_LETTER}\u200c])"), "پر\u{0650}", &t);
+    t = sub(&format!(r"(?<![{FA_LETTER}\u200c])ابوال\u064fحسن(?![{FA_LETTER}\u200c])"), "ابوالح\u{064f}س\u{0652}ن", &t);
+    t = sub(&format!(r"(?<![{FA_LETTER}\u200c])پر\u064eپر(?![{FA_LETTER}\u200c])"), "پ\u{064e}رپ\u{064e}ر", &t);
+    t = sub(&format!(r"(?<![{FA_LETTER}\u200c])چر\u064eخش(?![{FA_LETTER}\u200c])"), "چرخ\u{064e}ش", &t);
+    t = sub(&format!(r"(?<![{FA_LETTER}\u200c])راپر(?![{FA_LETTER}\u200c])"), "را پر", &t);
+    t = sub(&format!(r"(?<![{FA_LETTER}\u200c])عطرعلف"), "عطر علف", &t);
+    t = sub(&format!(r"(?<![{FA_LETTER}\u200c])ازدنیا(?![{FA_LETTER}\u200c])"), "از دنیا", &t);
     t = strip(&sub(r"[ \t\u00a0]+", " ", &t)).to_string();
     t = sub(r"(?<![\w\u200c])ب(?=آ)", "به ", &t);
     t = sub(r"(?<=[\u0621-\u063A\u0641-\u064A\u067E\u0686\u0698\u06A9\u06AF\u06CC])(?=[0-9۰-۹٠-٩])", " ", &t);
@@ -2946,8 +2958,17 @@ pub fn paragraphs_with_boxes(lines: &[LLine]) -> (Vec<String>, Vec<Vec<[f64; 5]>
             let start_shift = if rtl(&p.text) { (p.x1 - l.x1).abs() } else { (p.x0 - l.x0).abs() };
             let end_shift = if rtl(&p.text) { (p.x0 - l.x0).abs() } else { (p.x1 - l.x1).abs() };
             let opposite_edges = (p.x0 - l.x0) * (p.x1 - l.x1) < 0.0;
-            let centered_pair = (opposite_edges && start_shift > 0.45 * h && end_shift > 0.45 * h)
-                || (start_shift > 1.2 * h && end_shift > 1.2 * h);
+            let first_in_para = pboxes.last().is_none_or(|b| b.len() <= 1);
+            let body_continuation = col_w >= 16.0 * h
+                && pw >= 0.72 * col_w
+                && start_shift <= 4.0 * h
+                && (!opposite_edges
+                    || lw >= 0.72 * col_w
+                    || first_in_para
+                    || (end_shift >= start_shift * 2.0 && !search(r#"[.!?؟:»"”)\]]$"#, &p.text)));
+            let centered_pair = !body_continuation
+                && ((opposite_edges && start_shift > 0.45 * h && end_shift > 0.45 * h)
+                    || (start_shift > 1.2 * h && end_shift > 1.2 * h));
             let short_pair = pw < 0.65 * col_w && lw < 0.65 * col_w && !same_edges;
             let ended = pw < 0.75 * col_w && !same_edges && search(r"[.!?؟:»)\]…]$", &p.text);
             let label = search(r"^\s*(?:Keywords|Key words|Abstract|Title|کلیدواژه(?:\x{200c}?ها)?|کلید واژه(?:\x{200c}?ها)?|واژگان کلیدی|چکیده)\s*:", &l.text);
@@ -3154,6 +3175,54 @@ mod pdf_layout_tests {
         let line = join_split_words(&repair_default("روا نشناسیلزبین،گی،دوجنسگرا،تر نسوکوییر"), &doc);
         assert!(line.contains("گی، "), "expected comma spacing in: {line}");
         assert!(line.contains("روان") && line.contains("شناسی") && line.contains("لزبین"), "expected repaired روان‌شناسی لزبین in: {line}");
+    }
+
+    #[test]
+    fn indented_ragged_left_rtl_paragraph_stays_whole() {
+        let items = vec![
+            LayoutItem { s: "مادر و بچه، صبح تا شام دنبال همدیگر می‌افتادند و گاهی هم قاطی ماهی".into(), x0: 58.0, top: 217.0, x1: 363.0, bot: 228.0, size: 11.0, rtl: true },
+            LayoutItem { s: "های دیگر می‌شدند و تندتند، توی یک‌تکه جا، می‌رفتند و بر می‌گشتند. این بچه،".into(), x0: 52.0, top: 238.6, x1: 376.0, bot: 249.6, size: 11.0, rtl: true },
+            LayoutItem { s: "یکی یک دانه بود چون از ده هزار تخمی که مادر گذاشته بود تنها همین یک".into(), x0: 59.5, top: 260.2, x1: 376.0, bot: 271.2, size: 11.0, rtl: true },
+            LayoutItem { s: "بچه سالم در آمده بود.".into(), x0: 283.0, top: 281.8, x1: 376.0, bot: 292.8, size: 11.0, rtl: true },
+            LayoutItem { s: "چند روزی بود که ماهی کوچولو تو فکر بود و خیلی کم حرف می‌زد. با تنبلی و".into(), x0: 51.3, top: 307.4, x1: 363.2, bot: 318.4, size: 11.0, rtl: true },
+            LayoutItem { s: "بی‌میلی از این‌طرف به آن‌طرف می‌رفت و بر می‌گشت و بیشتر وقت‌ها هم از".into(), x0: 68.8, top: 329.0, x1: 376.0, bot: 340.0, size: 11.0, rtl: true },
+            LayoutItem { s: "مادرش عقب می‌افتاد. مادر خیال می‌کرد بچه‌اش کسالتی دارد که به‌زودی برطرف".into(), x0: 51.7, top: 350.6, x1: 352.4, bot: 361.6, size: 11.0, rtl: true },
+            LayoutItem { s: "خواهد شد، اما نگو که درد ماهی سیاه از چیز دیگری است!".into(), x0: 135.9, top: 372.2, x1: 376.0, bot: 383.2, size: 11.0, rtl: true },
+        ];
+        let paras = paragraphs_from_layout(&items, 600.0);
+        assert_eq!(paras.len(), 2, "got: {paras:?}");
+        assert!(paras[0].contains("قاطی ماهی های دیگر می‌شدند"));
+    }
+
+    #[test]
+    fn short_final_line_with_right_jitter_stays_in_paragraph() {
+        let items = vec![
+            LayoutItem { s: "این بند اول متن کتاب است که چند".into(), x0: 55.0, top: 78.4, x1: 376.0, bot: 89.4, size: 11.0, rtl: true },
+            LayoutItem { s: "ماهی سیاه کوچولو گفت که این داستان".into(), x0: 55.0, top: 100.0, x1: 376.0, bot: 111.0, size: 11.0, rtl: true },
+            LayoutItem { s: "به اینجا می‌رسد و از جویبار بیرون".into(), x0: 50.0, top: 121.6, x1: 376.0, bot: 132.6, size: 11.0, rtl: true },
+            LayoutItem { s: "می‌رود.".into(), x0: 290.0, top: 143.2, x1: 356.0, bot: 154.2, size: 11.0, rtl: true },
+            LayoutItem { s: "تیتر میانی".into(), x0: 170.0, top: 168.0, x1: 250.0, bot: 179.0, size: 11.0, rtl: true },
+            LayoutItem { s: "ادامه خط اول متن در سطر بعدی است".into(), x0: 52.0, top: 192.0, x1: 375.0, bot: 203.0, size: 11.0, rtl: true },
+            LayoutItem { s: "و در سطر دوم هم مطلب ادامه دارد".into(), x0: 54.0, top: 213.6, x1: 376.0, bot: 224.6, size: 11.0, rtl: true },
+            LayoutItem { s: "و این هم سطر آخر همان بند است.".into(), x0: 58.0, top: 235.2, x1: 376.0, bot: 246.2, size: 11.0, rtl: true },
+        ];
+        let paras = paragraphs_from_layout(&items, 600.0);
+        assert_eq!(paras.len(), 3, "got: {paras:?}");
+        assert!(paras[0].ends_with("بیرون می‌رود."));
+        assert_eq!(paras[1], "تیتر میانی");
+    }
+
+    #[test]
+    fn misplaced_pdf_diacritics_and_spaced_enclitics_are_repaired() {
+        assert_eq!(repair_default("ماهِی پیر و آّب و ِپهن و َدم"), "ماهیِ پیر و آب و پِهن و دَم");
+        assert_eq!(
+            repair_default("کّلی و پِر و ابوالُحسن و پرَپر و چرَخش"),
+            "کلّی و پرِ و ابوالحُسْن و پَرپَر و چرخَش"
+        );
+        assert_eq!(repair_default("بچه ات و همه اش و زمانه یی و گنده گنده یی"), "بچه‌ات و همه‌اش و زمانه‌یی و گنده گنده‌یی");
+        assert_eq!(repair_default("زیر سنگی گرفت خوابید.نصف شب بیدار شد."), "زیر سنگی گرفت خوابید. نصف شب بیدار شد.");
+        assert_eq!(repair_default("دره راپر کرده بود و عطرعلف‌های کوهی"), "دره را پر کرده بود و عطر علف‌های کوهی");
+        assert_eq!(repair_default("ازدنیا گردی"), "از دنیا گردی");
     }
 }
 

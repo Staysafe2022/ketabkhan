@@ -146,7 +146,7 @@ pub fn shape_with_speed(x: Vec<f32>, sample_rate: usize, kind: Kind, speed: f64)
                 |t, len| {
                     let tail = 0.55f64.min(len * 0.48);
                     let w = smooth((t - (len - tail)) / tail);
-                    1.0 + 0.13 * w
+                    1.0 + 0.075 * w
                 },
                 |t, len| {
                     let tail = 0.50f64.min(len * 0.42);
@@ -171,7 +171,7 @@ pub fn shape_with_speed(x: Vec<f32>, sample_rate: usize, kind: Kind, speed: f64)
                     let focus = (-((t / len.max(0.2) - 0.25) / 0.22).powi(2)).exp();
                     let tail = 0.46f64.min(len * 0.42);
                     let w = smooth((t - (len - tail)) / tail);
-                    1.0 + 0.045 * focus + 0.07 * w
+                    1.0 + 0.03 * focus + 0.045 * w
                 },
                 |t, len| {
                     let tail = 0.45f64.min(len * 0.40);
@@ -194,7 +194,7 @@ pub fn shape_with_speed(x: Vec<f32>, sample_rate: usize, kind: Kind, speed: f64)
                     let head = 1.0 - smooth(t / 0.48f64.min(len * 0.4));
                     let tail = 0.38f64.min(len * 0.35);
                     let w = smooth((t - (len - tail)) / tail);
-                    1.0 + 0.045 * head - 0.04 * w
+                    1.0 + 0.035 * head - 0.03 * w
                 },
                 |t, len| {
                     let tail = 0.38f64.min(len * 0.35);
@@ -240,7 +240,7 @@ pub fn shape_with_speed(x: Vec<f32>, sample_rate: usize, kind: Kind, speed: f64)
                 |t, len| {
                     let tail = 0.32f64.min(len * 0.35);
                     let w = smooth((t - (len - tail)) / tail);
-                    1.0 + 0.05 * w
+                    1.0 + 0.035 * w
                 },
                 |t, len| {
                     let tail = 0.30f64.min(len * 0.32);

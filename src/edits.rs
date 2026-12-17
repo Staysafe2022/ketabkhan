@@ -9,7 +9,7 @@ pub struct Edits {
 }
 
 fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '\u{200c}'
+    c.is_alphanumeric() || c == '\u{200c}' || ('\u{064b}'..='\u{0655}').contains(&c) || c == '\u{0670}'
 }
 
 pub fn replace_word(text: &str, from: &str, to: &str) -> String {

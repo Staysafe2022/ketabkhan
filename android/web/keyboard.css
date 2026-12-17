@@ -110,7 +110,7 @@ html.android-reader:root .bar { position: sticky; top: 0; z-index: 50; }
 
 /* lighter outlines on the phone, as on iOS: 1 px, not 2 px (the high-contrast looks and "increase contrast" keep their strong borders) */
 @media not (prefers-contrast: more) {
-  html.android-reader:root:not([data-theme="black"]):not([data-theme="blackyellow"]) :is(button, .btn, summary, .search input, select) { border-width: 1px; }
+  html.android-reader:root:not([data-theme="black"]):not([data-theme="blackyellow"]) :is(button:not(.shelf-spot):not(.linklike):not(.resume-x), .btn, summary, .search input, select) { border-width: 1px; }
 }
 
 /* a smaller reading bar, as wide as the text board (not wider), with slimmer tiles and voice picker */

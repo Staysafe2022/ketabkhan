@@ -126,6 +126,12 @@ pub fn pronounce_word(word: &str) -> String {
                 } else if out.ends_with('a') && (marks.contains(SUKUN) || (!last && !"اآیو".contains(letters[i + 1].0))) {
                     out.pop();
                     out.push('o');
+                } else if prev_marks.contains(DAMMA) && out.ends_with('o') {
+                    let silent_xv = i > 0 && letters[i - 1].0 == 'خ' && letters.get(i + 1).is_some_and(|l| matches!(l.0, 'د' | 'ر' | 'ش'));
+                    if !silent_xv {
+                        out.pop();
+                        out.push('u');
+                    }
                 } else if prev_marks.contains(DAMMA) {
                 } else if prev_has_vowel {
                     out.push('v');
@@ -136,13 +142,18 @@ pub fn pronounce_word(word: &str) -> String {
             'ی' => {
                 if dagger {
                     out.push('A');
+                } else if last && prev_marks.contains(DAGGER_ALEF) {
+                    // Silent trailing alif-maqsura ی after dagger alef on preceding consonant (e.g. مُوسٰی, عِیسٰی)
                 } else if hamza && !first {
                     out.push('?');
                     out.push_str(vowel);
                 } else if first || !vowel.is_empty() || shadda {
                     out.push_str(if shadda { "yy" } else { "y" });
                     out.push_str(vowel);
-                } else if out.ends_with('a') && marks.contains(SUKUN) {
+                } else if prev_marks.contains(KASRA) && out.ends_with('e') {
+                    out.pop();
+                    out.push('i');
+                } else if out.ends_with('a') && (marks.contains(SUKUN) || !last) {
                     out.pop();
                     out.push_str("ey");
                 } else if prev_has_vowel && !last {
@@ -163,7 +174,11 @@ pub fn pronounce_word(word: &str) -> String {
                     }
                 } else {
                     out.push_str(if shadda { "hh" } else { "h" });
-                    out.push_str(tanwin.unwrap_or(vowel));
+                    if dagger {
+                        out.push('A');
+                    } else {
+                        out.push_str(tanwin.unwrap_or(vowel));
+                    }
                 }
             }
             _ => {
@@ -414,7 +429,10 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
         return pronounce_word(marked_word);
     }
     if letters.len() == 3
-        && letters[0].1.chars().any(|m| vowel_mark(m).is_some())
+        && letters[0].1.chars().find_map(vowel_mark).is_some_and(|v| {
+            let first_base_v = base_ph.chars().find(|c| matches!(c, 'a' | 'e' | 'o' | 'A' | 'i' | 'u'));
+            matches!(v, "o" | "e") && (first_base_v == Some('a') || (v == "o" && first_base_v == Some('e')))
+        })
         && letters[1].1.is_empty()
         && (letters[2].1.is_empty() || letters[2].1 == "\u{0650}" || letters[2].1.chars().all(|m| tanwin_sound(m).is_some()))
         && !letters.iter().skip(1).any(|(c, _)| "اآوی".contains(*c))
@@ -428,7 +446,12 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
     let mut out = String::new();
     let mut p = 0usize;
     let total_letters = letters.len();
+    let mut skip_next = false;
     for (idx, (ch, marks)) in letters.iter().enumerate() {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         let want_v = marks.chars().find_map(vowel_mark);
         let want_sukun = marks.contains(SUKUN);
         let want_shadda = marks.contains(SHADDA);
@@ -460,6 +483,17 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
             }
             continue;
         }
+        if *ch == 'ا' && idx > 0 && (want_madda || want_dagger) {
+            if p < ph_chars.len() && ph_chars[p] == '?' {
+                out.push('?');
+                p += 1;
+            }
+            while p < ph_chars.len() && matches!(ph_chars[p], 'a' | 'A' | 'e' | 'o') {
+                p += 1;
+            }
+            out.push('A');
+            continue;
+        }
         if *ch == 'ا' && want_tanwin.is_some() {
             while p < ph_chars.len() && (is_v(ph_chars[p]) || ph_chars[p] == 'n') {
                 p += 1;
@@ -482,6 +516,35 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
                 out.push('e');
             }
             out.push_str("ye");
+            continue;
+        }
+        if want_hamza && matches!(*ch, 'ا' | 'و' | 'ی') {
+            if *ch == 'ی' {
+                while p < ph_chars.len() && matches!(ph_chars[p], 'a' | 'e' | 'o' | 'i' | 'y') {
+                    out.push(ph_chars[p]);
+                    p += 1;
+                }
+            } else {
+                while p < ph_chars.len() && matches!(ph_chars[p], 'a' | 'e' | 'o') {
+                    out.push(ph_chars[p]);
+                    p += 1;
+                }
+            }
+            if p < ph_chars.len() && ph_chars[p] == '?' {
+                out.push('?');
+                p += 1;
+            } else {
+                if *ch == 'و' && p < ph_chars.len() && ph_chars[p] == 'v' {
+                    p += 1;
+                }
+                out.push('?');
+            }
+            if let Some(v) = want_v {
+                if p < ph_chars.len() && matches!(ph_chars[p], 'a' | 'e' | 'o') {
+                    p += 1;
+                }
+                out.push_str(v);
+            }
             continue;
         }
         let Some(target_c) = consonant(*ch).or(match *ch { 'ه' => Some("h"), 'و' => Some("v"), 'ی' => Some("y"), _ => None }) else {
@@ -516,7 +579,24 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
                     }
                 }
             } else if let Some(v) = want_v {
-                out.push_str(v);
+                let next_unvoweled_yeh = letters.get(idx + 1).is_some_and(|(nc, nm)| {
+                    *nc == 'ی' && !nm.chars().any(|m| vowel_mark(m).is_some() || tanwin_sound(m).is_some() || matches!(m, SHADDA | HAMZA_ABOVE | DAGGER_ALEF))
+                }) && !letters.get(idx + 2).is_some_and(|(c, _)| "اآو".contains(*c));
+                if v == "e" && next_unvoweled_yeh {
+                    while p < ph_chars.len() && matches!(ph_chars[p], 'i' | 'y') {
+                        p += 1;
+                    }
+                    out.push('i');
+                    skip_next = true;
+                } else if v == "a" && next_unvoweled_yeh {
+                    while p < ph_chars.len() && matches!(ph_chars[p], 'i' | 'y') {
+                        p += 1;
+                    }
+                    out.push_str("ey");
+                    skip_next = true;
+                } else {
+                    out.push_str(v);
+                }
             }
             continue;
         }
@@ -537,6 +617,7 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
                     out.push(tc);
                 }
                 if want_tanwin.is_some() || want_dagger || want_v.is_some() || want_sukun {
+                    let orig_v = ph_chars.get(p).copied();
                     // Replace/remove short vowel (a/e/o) right after this consonant
                     if p < ph_chars.len() && matches!(ph_chars[p], 'a' | 'e' | 'o') {
                         p += 1;
@@ -553,11 +634,53 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
                         }
                     } else if want_dagger {
                         out.push('A');
+                        if idx + 2 == total_letters && letters[idx + 1].0 == 'ی' {
+                            while p < ph_chars.len() && (is_v(ph_chars[p]) || ph_chars[p] == 'y') {
+                                p += 1;
+                            }
+                            skip_next = true;
+                        }
                     } else if let Some(v) = want_v {
-                        // a fatha before an alef is the alef's own sound («بَاب» bAb)
-                        let alef_next = v == "a" && p < ph_chars.len() && ph_chars[p] == 'A' && letters.get(idx + 1).is_some_and(|l| l.0 == 'ا');
-                        if !alef_next {
-                            out.push_str(v);
+                        let next_unvoweled_yeh = letters.get(idx + 1).is_some_and(|(nc, nm)| {
+                            *nc == 'ی' && !nm.chars().any(|m| vowel_mark(m).is_some() || tanwin_sound(m).is_some() || matches!(m, SHADDA | HAMZA_ABOVE | DAGGER_ALEF))
+                        }) && !letters.get(idx + 2).is_some_and(|(c, _)| "اآو".contains(*c));
+                        let next_unvoweled_vav = letters.get(idx + 1).is_some_and(|(nc, nm)| {
+                            *nc == 'و' && !nm.chars().any(|m| vowel_mark(m).is_some() || tanwin_sound(m).is_some() || matches!(m, SHADDA | HAMZA_ABOVE | DAGGER_ALEF))
+                        }) && !letters.get(idx + 2).is_some_and(|(c, _)| "اآوی".contains(*c));
+                        if v == "e" && next_unvoweled_yeh {
+                            while p < ph_chars.len() && matches!(ph_chars[p], 'i' | 'y') {
+                                p += 1;
+                            }
+                            out.push('i');
+                            skip_next = true;
+                        } else if v == "a" && next_unvoweled_yeh {
+                            while p < ph_chars.len() && matches!(ph_chars[p], 'i' | 'y') {
+                                p += 1;
+                            }
+                            out.push_str("ey");
+                            skip_next = true;
+                        } else if v == "o" && next_unvoweled_vav {
+                            if *ch == 'خ' && orig_v == Some('o') && letters.get(idx + 2).is_some_and(|(c, _)| matches!(c, 'د' | 'ر' | 'ش')) {
+                                out.push('o');
+                            } else {
+                                while p < ph_chars.len() && matches!(ph_chars[p], 'u' | 'v') {
+                                    p += 1;
+                                }
+                                out.push('u');
+                            }
+                            skip_next = true;
+                        } else if v == "a" && next_unvoweled_vav {
+                            while p < ph_chars.len() && matches!(ph_chars[p], 'u' | 'v') {
+                                p += 1;
+                            }
+                            out.push('o');
+                            skip_next = true;
+                        } else {
+                            // a fatha before an alef is the alef's own sound («بَاب» bAb)
+                            let alef_next = v == "a" && p < ph_chars.len() && ph_chars[p] == 'A' && letters.get(idx + 1).is_some_and(|l| l.0 == 'ا');
+                            if !alef_next {
+                                out.push_str(v);
+                            }
                         }
                     }
                 }
@@ -607,6 +730,73 @@ mod tests {
         assert_eq!(apply_user_marks("حُسنِ", "hasan"), "hosne");
         assert_eq!(apply_user_marks("حُسْنِ", "hasan"), "hosne");
         assert_eq!(apply_user_marks("حُکمِ", "hakam"), "hokme");
+    }
+
+    #[test]
+    fn all_eleven_harekats_work_alone_and_merged() {
+        // Standalone pronounce_word across all 11 harakat: َ ِ ُ ْ ّ ً ٌ ٍ ٓ ٔ ٰ
+        assert_eq!(pronounce_word("مَرد"), "mard");
+        assert_eq!(pronounce_word("مُرد"), "mord");
+        assert_eq!(pronounce_word("دُور"), "dur");
+        assert_eq!(pronounce_word("نُور"), "nur");
+        assert_eq!(pronounce_word("خُوب"), "xub");
+        assert_eq!(pronounce_word("گُوش"), "guS");
+        assert_eq!(pronounce_word("مُوش"), "muS");
+        assert_eq!(pronounce_word("خُود"), "xod");
+        assert_eq!(pronounce_word("خُورد"), "xord");
+        assert_eq!(pronounce_word("خُوش"), "xoS");
+        assert_eq!(pronounce_word("دَور"), "dor");
+        assert_eq!(pronounce_word("نَورُوز"), "noruz");
+        assert_eq!(pronounce_word("شِیر"), "Sir");
+        assert_eq!(pronounce_word("سِیر"), "sir");
+        assert_eq!(pronounce_word("شَیر"), "Seyr");
+        assert_eq!(pronounce_word("سَیر"), "seyr");
+        assert_eq!(pronounce_word("خَیر"), "xeyr");
+        assert_eq!(pronounce_word("رَئِیس"), "ra?is");
+        assert_eq!(pronounce_word("مُوسٰی"), "musA");
+        assert_eq!(pronounce_word("عِیسٰی"), "?isA");
+        assert_eq!(pronounce_word("اِلٰهی"), "?elAhi");
+        assert_eq!(pronounce_word("فَعّال"), "fa??Al");
+        assert_eq!(pronounce_word("مُعَلِّم"), "mo?allem");
+
+        // Merged apply_user_marks on partial/single-letter user marks
+        assert_eq!(apply_user_marks("مَرد", "mord"), "mard");
+        assert_eq!(apply_user_marks("مُرد", "mard"), "mord");
+        assert_eq!(apply_user_marks("بُرش", "boreS"), "boreS");
+        assert_eq!(apply_user_marks("پِسر", "pesar"), "pesar");
+        assert_eq!(apply_user_marks("پَسر", "pesar"), "pasar");
+        assert_eq!(apply_user_marks("بِبر", "bebar"), "bebar");
+        assert_eq!(apply_user_marks("سَپر", "separ"), "sapar");
+        assert_eq!(apply_user_marks("مَلِک", "molk"), "malek");
+        assert_eq!(apply_user_marks("مُلک", "malak"), "molk");
+        assert_eq!(apply_user_marks("عِلم", "?alam"), "?elm");
+        assert_eq!(apply_user_marks("کِرم", "karam"), "kerm");
+        assert_eq!(apply_user_marks("شُکر", "Sekar"), "Sokr");
+        assert_eq!(apply_user_marks("شِکر", "Sekar"), "Sekar");
+        assert_eq!(apply_user_marks("شِیر", "Seyr"), "Sir");
+        assert_eq!(apply_user_marks("شَیر", "Sir"), "Seyr");
+        assert_eq!(apply_user_marks("سِیر", "seyr"), "sir");
+        assert_eq!(apply_user_marks("سَیر", "sir"), "seyr");
+        assert_eq!(apply_user_marks("دُور", "dor"), "dur");
+        assert_eq!(apply_user_marks("دَور", "dur"), "dor");
+        assert_eq!(apply_user_marks("خُوب", "xob"), "xub");
+        assert_eq!(apply_user_marks("خُورد", "xord"), "xord");
+        assert_eq!(apply_user_marks("نَوروز", "noruz"), "noruz");
+        assert_eq!(apply_user_marks("فَورًا", "foran"), "foran");
+        assert_eq!(apply_user_marks("مُوسٰی", "musA"), "musA");
+        assert_eq!(apply_user_marks("مُوسیٰ", "musA"), "musA");
+        assert_eq!(apply_user_marks("عِیسٰی", "?isA"), "?isA");
+        assert_eq!(apply_user_marks("اِلٰهی", "?elAhi"), "?elAhi");
+        assert_eq!(apply_user_marks("قرآن", "qor?An"), "qor?An");
+        assert_eq!(apply_user_marks("درآمد", "darAmad"), "darAmad");
+        assert_eq!(apply_user_marks("خانه‌ٔ", "xAne"), "xAneye");
+        assert_eq!(apply_user_marks("خانهٔ", "xAne"), "xAneye");
+        assert_eq!(apply_user_marks("تأثیر", "ta?sir"), "ta?sir");
+        assert_eq!(apply_user_marks("تأثیر", "tasir"), "ta?sir");
+        assert_eq!(apply_user_marks("سؤال", "so?Al"), "so?Al");
+        assert_eq!(apply_user_marks("رَئِیس", "ra?is"), "ra?is");
+        assert_eq!(apply_user_marks("مُعَلِّم", "mo?allem"), "mo?allem");
+        assert_eq!(apply_user_marks("فَعّال", "fa??Al"), "fa??Al");
     }
 
     #[test]

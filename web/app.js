@@ -722,11 +722,14 @@ function renderLexicon() {
     `<div class="lexrow"><span class="w">${esc(w)} ← <b>${esc(p)}</b></span>` +
     `<button type="button" data-say="${esc(w)}">▶</button><button type="button" data-del="${esc(w)}">حذف</button></div>`).join("");
 }
+let lexGen = 0;
 async function saveLexicon(lex) {
-  S.settings.lexicon = lex; ttsCache.clear(); bufCache.clear(); renderLexicon();
+  lexGen++;
+  S.settings.lexicon = lex; ttsCache.clear(); bufCache.clear(); dropOldSpeech(); renderLexicon();
   clearTimeout(saveT);
   S.settings = await jpost("/api/settings", S.settings);
   renderLexicon();
+  if (reader.active) restartReading(true, "تلفظ تازه اعمال شد…");
 }
 // a file name in a right-to-left line: the extension kept whole («متن من.txt», not «txt.متن من»)
 // (the ending kept left-to-right after a Persian name; #fileName takes its direction from the name, so «t13.pdf» is not «.pdft13»)
@@ -881,7 +884,7 @@ $("fixWord").onclick = () => {
 const pronunciation = { word: "", letters: [], selected: -1, generation: 0, customText: "", resume: null, resumeOnCancel: false };
 function markedLetters(word) {
   const letters = [];
-  for (const c of String(word).replace(/[\u200c\u200d\ufeffـ]/g, "")) {
+  for (const c of String(word).replace(/[\u200d\ufeffـ]/g, "")) {
     if (/\p{M}/u.test(c) && letters.length) letters[letters.length - 1] += c;
     else letters.push(c);
   }
@@ -1082,7 +1085,11 @@ if ($("pronEzafe")) $("pronEzafe").onclick = () => {
   let spelling = currentPronSpelling().trim();
   if (!spelling) return toast("اول تلفظ را بنویسید یا حرکت انتخاب کنید.");
   if (/\p{Script=Arabic}/u.test(spelling)) {
-    spelling = spelling.replace(/[\u064b-\u0655\u0670]+$/u, "") + "\u0650";
+    const trimmed = spelling.replace(/[\u064b-\u0650\u0652-\u0655\u0670]+$/u, "");
+    const last = trimmed.slice(-1);
+    if (last === "ه" || last === "ۀ" || last === "ة") spelling = trimmed + "\u0654";
+    else if (last === "ا" || last === "آ" || last === "و") spelling = trimmed + "ی\u0650";
+    else spelling = trimmed + "\u0650";
   } else {
     spelling = spelling.replace(/e+$/i, "") + "e";
   }
@@ -3178,7 +3185,7 @@ function queueSpeech(make, urgent, key) {
   });
 }
 // What makes a reading sentence sound different: a change of any of these makes every sentence prepared before useless.
-const speechPrefix = () => S.settings.voice + "|" + S.settings.speed + "|" + (S.settings.naturalTone !== false) + "|" + (S.settings.skipNoise !== false) + "|" + (!!S.settings.poetryMode) + "|" + (S.settings.commaPause || "short") + "|";
+const speechPrefix = () => lexGen + "|" + S.settings.voice + "|" + S.settings.speed + "|" + (S.settings.naturalTone !== false) + "|" + (S.settings.skipNoise !== false) + "|" + (!!S.settings.poetryMode) + "|" + (S.settings.commaPause || "short") + "|";
 // A new voice or speed: sentences still waiting in the old one are dropped here, and the phone stops making the ones it has begun
 // (each was a few seconds of work; a reading keeps up to 30 seconds ahead, so the new voice used to wait about half a minute).
 // (counted from the clock, so a page opened again never sends a count lower than one the phone has seen)
@@ -4638,6 +4645,7 @@ async function sendEdit(body, keep) {
     }
     // (1.29 deep check: the page shown now, which may be a later one if «بعدی» was pressed while this edit was saved)
     const y = window.scrollY, here = S.page;
+    lexGen++; ttsCache.clear(); bufCache.clear(); dropOldSpeech();
     pageCache.clear(); stopReading();
     await loadPage(here);
     if (!S.doc || S.doc.id !== doc) return false;

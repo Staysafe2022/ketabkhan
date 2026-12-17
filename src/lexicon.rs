@@ -49,9 +49,9 @@ pub fn consonants_ok(word: &str, ph: &str) -> bool {
         let m = match c {
             'ب' => 'b', 'پ' => 'p', 'ت' | 'ط' => 't', 'ث' | 'س' | 'ص' => 's', 'ج' => 'j', 'چ' => 'C', 'خ' => 'x', 'د' => 'd',
             'ذ' | 'ز' | 'ض' | 'ظ' => 'z', 'ر' => 'r', 'ژ' => ';', 'ش' => 'S', 'غ' | 'ق' => 'q', 'ف' => 'f', 'ک' | 'ك' => 'k',
-            'گ' => 'g', 'ل' => 'l', 'م' => 'm', 'ن' | '\u{064B}' => 'n',
+            'گ' => 'g', 'ل' => 'l', 'م' => 'm', 'ن' | '\u{064B}' | '\u{064C}' | '\u{064D}' => 'n',
             'ا' | 'آ' | 'و' | 'ی' | 'ي' | 'ى' | 'ه' | 'ة' | 'ۀ' | 'ع' | 'ء' | 'أ' | 'إ' | 'ئ' | 'ؤ' | 'ح' | '\u{200c}' => continue,
-            c if ('\u{064C}'..='\u{0652}').contains(&c) || c == '\u{0670}' => continue,
+            c if ('\u{064E}'..='\u{0655}').contains(&c) || c == '\u{0670}' => continue,
             _ => return true,
         };
         if !want.ends_with(m) { want.push(m); }
@@ -1195,6 +1195,310 @@ const RUST_LEXICON: &[(&str, &str)] = &[
     ("روانشناسی", "ravAnSenAsi"),
     ("اشنا", "?ASnA"),
     ("سکس", "seks"),
+    ("می‌دانی", "midAni"),
+    ("نمی‌دانی", "nemidAni"),
+    ("می‌رسد", "miresad"),
+    ("نمی‌رسد", "nemiresad"),
+    ("می‌رسند", "miresand"),
+    ("نمی‌رسند", "nemiresand"),
+    ("می‌رسم", "miresam"),
+    ("می‌رسی", "miresi"),
+    ("می‌رسیم", "miresim"),
+    ("می‌رسید", "miresid"),
+    ("چشم به هم", "CeSm be ham"),
+    ("چشم‌به‌هم", "CeSm be ham"),
+    ("تخمی", "toxmi"),
+    ("دور هم", "dore ham"),
+    ("دور خودش", "dore xodeS"),
+    ("دور خود", "dore xod"),
+    ("دور خودشان", "dore xodeSAn"),
+    ("سر در بیاورم", "sar dar biyAvaram"),
+    ("سر در بیاورد", "sar dar biyAvarad"),
+    ("سر در بیاورند", "sar dar biyAvarand"),
+    ("سر در آورد", "sar dar ?Avard"),
+    ("سر در آوردم", "sar dar ?Avardam"),
+    ("سر در نیاورد", "sar dar nayAvard"),
+    ("تو این", "tu ?in"),
+    ("تو فکر", "tu fekr"),
+    ("تو فکرم", "tu fekram"),
+    ("تو دلش", "tu delaS"),
+    ("تو دلم", "tu delam"),
+    ("تو خانه", "tu xAne"),
+    ("تو کوچه", "tu kuCe"),
+    ("عالم و فیلسوف", "?Alem ?o filsuf"),
+    ("کوراوغلو", "kuroqlu"),
+    ("کوراوغلی", "kuroqli"),
+    ("دومرول", "domrul"),
+    ("لبوفروش", "labuforuS"),
+    ("لبو فروش", "labuforuS"),
+    ("لبو‌فروش", "labuforuS"),
+    ("لبو", "labu"),
+    ("گرسنه", "gorosne"),
+    ("موش گرسنه", "muSe gorosne"),
+    ("آفتاب‌نزده", "?AftAb nazade"),
+    ("آفتاب نزده", "?AftAb nazade"),
+    ("آفتابنزده", "?AftAb nazade"),
+    ("کوراوغلوست", "kuroqlust"),
+    ("اوغلو", "?oqlu"),
+    ("آقاکلاغه", "?AqA kalAqe"),
+    ("چنلی بل", "Canli bel"),
+    ("چنلی بئل", "Canli bel"),
+    ("چنلی\u{200c}بل", "Canli bel"),
+    ("چنلی بلی\u{200c}ها", "Canli belihA"),
+    ("مهتر", "mehtar"),
+    ("مورتوز", "murtuz"),
+    ("همه\u{200c}تان", "hametAn"),
+    ("برگ\u{200c}ها", "barghA"),
+    ("دوشیزه", "duSize"),
+    ("بریم", "berim"),
+    ("خواهی", "xAhi"),
+    ("نخواهی", "naxAhi"),
+    ("دور و بر", "dor ?o bar"),
+    ("دور و برش", "dor ?o baraS"),
+    ("دور و برشان", "dor ?o bareSAn"),
+    ("دور و برم", "dor ?o baram"),
+    ("تنگ غروب", "tange qorub"),
+    ("کرم شب\u{200c}تاب", "kerme SabtAb"),
+    ("کرم شب تاب", "kerme SabtAb"),
+    ("پاشد", "pA Sod"),
+    ("نوبت تست", "nobate tost"),
+    ("خانه\u{200c}ی تست", "xAneye tost"),
+    ("خانه تست", "xAneye tost"),
+    ("می\u{200c}رشت", "mireSt"),
+    ("می\u{200c}ترکم", "mitarekam"),
+    ("پشتک\u{200c}وارو", "poStak vAru"),
+    ("پشتک وارو", "poStak vAru"),
+    ("بیاد می\u{200c}آورد", "be yAd mi?Avarad"),
+    ("نوک پر", "noke par"),
+    ("ست", "?ast"),
+    ("برکه", "berke"),
+    ("برکه\u{200c}ی", "berkeye"),
+    ("برکه\u{200c}ای", "berkeyi"),
+    ("معلق زنان", "mo?allaq zanAn"),
+    ("معلق\u{200c}زنان", "mo?allaq zanAn"),
+    ("شنا کند", "SenA konad"),
+    ("گل و گشاد", "gal ?o goSAd"),
+    ("گل و گشادی", "gal ?o goSAdi"),
+    ("دختران ده", "doxtarAne deh"),
+    ("دهی بود", "dehi bud"),
+    ("مردم ده", "mardome deh"),
+    ("توی ده", "tuye deh"),
+    ("از ده", "?az deh"),
+    ("به ده", "be deh"),
+    ("آب تنی", "?Abtani"),
+    ("آب\u{200c}تنی", "?Abtani"),
+    ("نورم", "nuram"),
+    ("جلو نورم", "jeloye nuram"),
+    ("پیشت", "piSat"),
+    ("روی من", "ruye man"),
+    ("روی تو", "ruye to"),
+    ("روی او", "ruye ?u"),
+    ("روی ما", "ruye mA"),
+    ("روی شما", "ruye SomA"),
+    ("قورتتان", "qurtetAn"),
+    ("قورتت", "qurtat"),
+    ("قورتش", "qurtaS"),
+    ("قورت", "qurt"),
+    ("قهقهه\u{200c}ی", "qahqaheye"),
+    ("قبول نکنید", "qabul nakonid"),
+    ("در می\u{200c}برید", "dar mibarid"),
+    ("حقه باز", "hoqe bAz"),
+    ("حقه\u{200c}باز", "hoqe bAz"),
+    ("آی حقه باز", "?Ay hoqe bAz"),
+    ("آی حقه\u{200c}باز", "?Ay hoqe bAz"),
+    ("تو کارت", "tu kArat"),
+    ("شلپی", "Solopi"),
+    ("بکشیمش", "bekoSimaS"),
+    ("بکشمش", "bekoSamaS"),
+    ("می\u{200c}کشدش", "mikoSadaS"),
+    ("می\u{200c}کشمش", "mikoSamaS"),
+    ("می\u{200c}کشدت", "mikoSadat"),
+    ("همه\u{200c}تان را می\u{200c}کشم", "hametAn rA mikoSam"),
+    ("ماهیخوار را بکشم", "mAhixAr rA bekoSam"),
+    ("ماهیخوار را بکشی", "mAhixAr rA bekoSi"),
+    ("بدجنس را نکشم", "badjens rA nakoSam"),
+    ("مرا هم بکشید", "marA ham bekoSid"),
+    ("مرا می\u{200c}کشد", "marA mikoSad"),
+    ("سگه را بکشیم", "sage rA bekoSim"),
+    ("کسی را می\u{200c}کشند", "kasi rA mikoSand"),
+    ("کوراوغلو را بکشند", "kuroqlu rA bekoSand"),
+    ("زن را بکشند", "zan rA bekoSand"),
+    ("او را بکشد", "?u rA bekoSad"),
+    ("خودش را بکشد", "xodaS rA bekoSad"),
+    ("آدم نکشد", "?Adam nakoSad"),
+    ("مع مع", "me? me?"),
+    ("مع\u{200c}مع", "me? me?"),
+    ("بع بع", "ba? ba?"),
+    ("بع\u{200c}بع", "ba? ba?"),
+    ("راپر", "rA por"),
+    ("لاک پشت\u{200c}ها", "lAkpoSthA"),
+    ("لاک\u{200c}پشت\u{200c}ها", "lAkpoSthA"),
+    ("چرت می\u{200c}زدند", "Cort mizadand"),
+    ("جای دیگر قهقهه\u{200c}ی", "jAye digar qahqaheye"),
+    ("قیرآت", "qirAt"),
+    ("دورآت", "durAt"),
+    ("خانهای", "xAnhAye"),
+    ("حسن\u{200c}خان", "hasan xAn"),
+    ("حسن خان", "hasan xAn"),
+    ("علی\u{200c}کیشی", "?ali kiSi"),
+    ("علی کیشی", "?ali kiSi"),
+    ("علی\u{200c}کیشی\u{200c}نام", "?ali kiSi nAm"),
+    ("توقات", "toqAt"),
+    ("ایلخی", "?ilxi"),
+    ("ایلخی\u{200c}بان", "?ilxibAn"),
+    ("ایلخی بان", "?ilxibAn"),
+    ("میخلی بابا", "mixeli bAbA"),
+    ("جلالی لر", "jalAli lar"),
+    ("جلالی\u{200c}لر", "jalAli lar"),
+    ("ایواز", "?eyvAz"),
+    ("مهترزاده", "mehtarzAde"),
+    ("مهترزاده\u{200c}ی", "mehtarzAdeye"),
+    ("دلی حسن", "dali hasan"),
+    ("دلی\u{200c}ها", "dalihA"),
+    ("حمزه\u{200c}بگ", "hamze beg"),
+    ("حمزه بیگ", "hamze beyg"),
+    ("بالی\u{200c}بیگ", "bAli beyg"),
+    ("بالی\u{200c}بگ", "bAli beg"),
+    ("دونا خانم", "dunA xAnom"),
+    ("آخور", "?Axor"),
+    ("تیهو", "tihu"),
+    ("کره\u{200c}ها", "korrehA"),
+    ("کره اسب", "korre ?asb"),
+    ("کره اسب\u{200c}ها", "korre ?asbhA"),
+    ("کره\u{200c}اسبی", "korre ?asbi"),
+    ("قشون بکشد", "qoSun bekeSad"),
+    ("قشون بکشند", "qoSun bekeSand"),
+    ("لشکر بکشیم", "laSkar bekeSim"),
+    ("به چرا ول", "be CarA vel"),
+    ("به چرا نبری", "be CarA nabari"),
+    ("سم بر زمین", "som bar zamin"),
+    ("مرد میدانی", "marde meydAni"),
+    ("عیش\u{200c}وعشرت", "?eyS ?o ?eSrat"),
+    ("درهم\u{200c}تراز", "darhamtar ?az"),
+    // samad-06 p3 Azeri poem (Ali-Jan Mowji)
+    ("گئتمک گرک بیرئوز گه دیاره بوملکدن", "getmak gerak bir ?ozge diyAre bu molkdan"),
+    ("کیم گون به گون زیاده گلیر ماجرا سسی", "kim gun be gun ziyAde galir mAjarA sasi"),
+    ("خدادن ایسته", "xodAdan ?ista"),
+    ("بوبحر ایچره بیرنجات", "bu bahr ?iCre bir nejAt"),
+    ("گردابه دوشسه کشتی نئلر ناخداسسی", "gerdAbe duSsa keSti neylar nAxodA sasi"),
+    // samad-06 p8 Azeri poem
+    ("منی بینادان بسله دی", "mani binAdAn basladi"),
+    ("داغلار قوینوندا قوینوندا", "dAqlAr qoynundA qoynundA"),
+    ("تولک ترلانلار سسله دی", "tulak tarlAnlAr sasladi"),
+    ("دولاندا ایگیت یاشیما", "dolAndA ?igit yASimA"),
+    ("یاغی چیخدی ساواشیما", "yAqi Cixdi sAvASimA"),
+    ("دلیلر گلدی باشیما", "dalilar galdi bASimA"),
+    ("سفر اییله دیم هر یانا", "safar ?eyladim har yAnA"),
+    ("دئو لاری گتیردیم جانا", "devlAri gatirdim jAnA"),
+    ("قیرآتیم گلدی جولانا", "qirAtim galdi julAnA"),
+    // samad-06 p9 Azeri poem
+    ("قیرآتی گتیردیم جولانا", "qirAti gatirdim julAnA"),
+    ("وارسا ایگیدلرین میدانا گلسین", "vArsA ?igidlarin meydAnA galsin"),
+    ("گؤرسون دلیلرین ایندی گوجونو", "gorsun dalilarin ?indi gojunu"),
+    ("بویانسین اندامی آل قانا", "boyAnsin ?andAmi ?Al qAnA"),
+    ("گلسین", "galsin"),
+    ("کوراوغلو اییلمز یاغی یا", "kuroqlu ?eyilmaz yAqiyA"),
+    ("مردین اسگیک اولماز باشیندان قادا", "mardin ?asgik ?olmAz bASindAn qAdA"),
+    ("نعره لر چکرم من بو دو نیادا", "na?ralar Cakaram man bu donyAdA"),
+    ("گؤستررم محشری دوشمانا", "gostararam mahSari doSmAnA"),
+    ("گؤسترم محشری دوشمانا", "gostaram mahSari doSmAnA"),
+    // samad-06 p10 Azeri poem
+    ("ایگیت اولان هئچ آیریلماز ائلیندن", "?igit ?olAn heC ?AyrilmAz ?elindan"),
+    ("ترلان اولان سونا و ئرمز گؤلوندن", "tarlAn ?olAn sonA vermaz golundan"),
+    ("یاغی آمان چکیر جومرد الیندن", "yAqi ?AmAn Cakir jomard ?alindan"),
+    ("لش لشین اوستو نه قالایان منم", "laS laSin ?ostona qAlAyAn manam"),
+    ("قول دئیه رلر", "qul deyarlar"),
+    ("قولون بوینون بورارلار", "qulun boynun burArlAr"),
+    ("قوللار قاباغیندا گئدن تیرم من", "qullAr qAbAqindA gedan tiram man"),
+    ("قاراباغ", "qArA bAq"),
+    ("میخلی", "mixeli"),
+    ("نهضت میخلی بابا", "nehzate mixeli bAbA"),
+    ("مهتری سالخورده", "mehtari sAlxorde"),
+    ("مهتر خان بزرگ", "mehtare xAne bozorg"),
+    ("کوراوغلوی", "kuroqluye"),
+    ("تبریزلی آراکل", "tabrizli ?ArAkel"),
+    ("گیزیر اوغلومصطفابگ", "gizir ?oqlu mostafA beg"),
+    ("اوغلومصطفابگ", "?oqlu mostafA beg"),
+    ("گیزیر", "gizir"),
+    ("بدو جرئت", "bedu jor?at"),
+    // Systemic & full 21-book Samad Behrangi audit fixes
+    ("سرش", "saraS"),
+    ("ترا", "torA"),
+    ("کز کرد", "koz kard"),
+    ("کز کرده", "koz karde"),
+    ("کز کرده بود", "koz karde bud"),
+    ("تو آمد", "tu ?Amad"),
+    ("تو بیاید", "tu biyAyad"),
+    ("تو رفت", "tu raft"),
+    ("تو برود", "tu beravad"),
+    ("تو نیاید", "tu nayAyad"),
+    ("تو کرد", "tu kard"),
+    ("تو دل", "tu del"),
+    ("تو صورت", "tu surat"),
+    ("تو سرش", "tu saraS"),
+    ("تو سرت", "tu sarat"),
+    ("تو جیبش", "tu jibaS"),
+    ("تو اتاق", "tu ?otAq"),
+    ("تو صحرا", "tu sahrA"),
+    ("پچ پچ", "peC peC"),
+    ("پچ\u{200c}پچ", "peC peC"),
+    ("قاه قاه", "qAh qAh"),
+    ("قاه\u{200c}قاه", "qAh qAh"),
+    ("سر و روش", "sar ?o ruS"),
+    ("روش را بوسید", "ruS rA busid"),
+    ("روش را کرد", "ruS rA kard"),
+    ("روش نشست", "ruS neSast"),
+    ("دوشیزه\u{200c}کلاغه", "duSize kalAqe"),
+    ("دوشیزه کلاغه", "duSize kalAqe"),
+    ("آقاکلاغه\u{200c}ی", "?AqA kalAqeye"),
+    ("قراول", "qarAvol"),
+    ("قراول\u{200c}ها", "qarAvolhA"),
+    ("قراولها", "qarAvolhA"),
+    ("جلدت", "jeldat"),
+    ("دگنک", "daganak"),
+    ("دگنکی", "daganaki"),
+    ("دوخاقوجا", "duxA qojA"),
+    ("میاوو", "miyAvu"),
+    ("لندید", "londid"),
+    ("آلونکش", "?AlunakaS"),
+    ("کورمکوری", "kurmakuri"),
+    ("خرخرم", "xerxeram"),
+    ("کفرآمیزی", "kofrAmizi"),
+    ("کفرآمیز", "kofrAmiz"),
+    ("شکرخوریها", "SekarxorihA"),
+    ("شکرخوری\u{200c}ها", "SekarxorihA"),
+    ("بخره\u{200c}ها", "bexarehA"),
+    ("واشدنی", "vA Sodani"),
+    ("شاهسون", "SAhsevan"),
+    ("اره\u{200c}ی دو دم", "?arreye do dam"),
+    ("دنیا گردی", "donyA gardi"),
+    ("کرم هم می\u{200c}خورد", "kerm ham mixorad"),
+    ("کرم مهربانی", "kerme mehrabAni"),
+    ("فقط پهن بود", "faqat pehen bud"),
+    ("توی پهن", "tuye pehen"),
+    ("شکر می\u{200c}گزارد", "Sokr migozArad"),
+    ("شکر یگانگی", "Sokre yegAnegi"),
+    ("تل خارها", "talle xArhA"),
+    ("تل خار", "talle xAr"),
+    ("گلوله خورد و مرد", "golule xord ?o mord"),
+    ("پهلوی ننه\u{200c}ام", "pahluye naneam"),
+    ("دیوانگیش گل کرده", "divAnegiS gol karde"),
+    ("جو و علوفه\u{200c}اش", "jo ?o ?olufeaS"),
+    ("از این ملک", "?az ?in molk"),
+    ("ملک و ملت", "molk va mellat"),
+    ("سم اسب", "some ?asb"),
+    ("مرد تاجر", "marde tAjer"),
+    ("مرد گفت", "mard goft"),
+    ("مرد صابون\u{200c}پز", "marde sAbunpaz"),
+    ("مرد و مرکب", "mard va markab"),
+    ("مرد سن و سال داری", "marde sen ?o sAldAri"),
+    ("مرد شاد و خندان", "marde SAd va xandAn"),
+    ("مرد از سیر تا پیاز", "mard ?az sir tA piyAz"),
+    ("مرد سطل به دست", "marde satl be dast"),
+    ("مرد سطل بدست", "marde satl bedast"),
+    ("رفتم به باغ", "raftam be bAq"),
+    ("پر را به آب زد", "par rA be ?Ab zad"),
+    ("پاشد نشست", "pA Sod neSast"),
 ];
 
 const ALWAYS_EZAFE: &[&str] = &["علیه"];
@@ -1533,7 +1837,7 @@ impl LexiconG2P {
                 None
             } else {
                 let alt = words.iter().map(|w| fancy_regex::escape(w).into_owned()).collect::<Vec<_>>().join("|");
-                Some(rx(&format!("(?<![\\w\u{200c}])({alt})(?![\\w\u{200c}])")))
+                Some(rx(&format!("(?<![\\w\u{200c}\u{064b}-\u{0655}\u{0670}])({alt})(?![\\w\u{200c}\u{064b}-\u{0655}\u{0670}])")))
             };
             *cur = (lex, re);
             self.memo.lock().unwrap().clear();
@@ -1558,7 +1862,8 @@ impl LexiconG2P {
     }
 
     fn phonemise_uncached(&self, text: &str, keep_ezafe: bool) -> R {
-        let mut text = sub(r"ق\.\s?م\.?", "قبل از میلاد", text);
+        let text_norm = translate_map(text, YEH_KAF);
+        let mut text = sub(r"ق\.\s?م\.?", "قبل از میلاد", &text_norm);
         text = sub(r"(?<![\w\u200c])نوار‌پیچ(?![\w\u200c])", "نوارپیچ", &text);
         // PDF text can use an Arabic yeh, a presentation form, or an extra half-space.
         // Match only the standalone pronoun so words such as ویژه keep their own vowels.
@@ -1606,7 +1911,7 @@ impl LexiconG2P {
                         && (!ks.ends_with("یده") || ks.ends_with("امیده") || ks.ends_with("نویده"))
                         && !matches!(ks.as_str(), "ماده" | "جاده" | "ساده" | "آماده" | "پیاده" | "اراده" | "استفاده" | "فوقالعاده" | "خانواده" | "آلوده" | "فرسوده" | "آسوده" | "ستوده" | "افزوده" | "گشوده" | "ربوده" | "سروده" | "آزموده" | "پیموده" | "فرموده" | "نموده" | "بوده" | "زده" | "مانده" | "رانده" | "خوانده" | "نده" | "شرمنده" | "آینده" | "نماینده" | "پرنده" | "درنده" | "برنده" | "خنده" | "بنده" | "زنده" | "کنده" | "گنده"))
                     && !ks.ends_with(['ا', 'آ', 'و', 'ی'])
-                    && !matches!(ks.as_str(), "فقه" | "وجه" | "زره" | "آگه" | "ابله" | "شبه" | "تبه"),
+                    && !matches!(ks.as_str(), "فقه" | "وجه" | "زره" | "آگه" | "ابله" | "شبه" | "تبه" | "خواه" | "نخواه"),
             };
             if split_ezafe { format!("{stem}\u{200c}ی") } else { whole.to_string() }
         });
@@ -1631,7 +1936,35 @@ impl LexiconG2P {
         );
         text = sub(r"(?<=[\d۰-۹٠-٩]) قم(?![\w])", " قبل از میلاد", &text);
         text = sub(r"(?<=[\d۰-۹٠-٩])\s*ص\.?(?![\w])", " صفحه", &text);
-        text = sub(r"(?<![\d۰-۹٠-٩])([\d۰-۹٠-٩]{2,4})\s*[-–]\s*([\d۰-۹٠-٩]{2,4})(?![\d۰-۹٠-٩])", r"\1 تا \2", &text);
+        let parse_digits = |s: &str| -> Option<u32> {
+            let mut v = 0u32;
+            for ch in s.chars() {
+                let d = match ch {
+                    '0'..='9' => ch as u32 - '0' as u32,
+                    '۰'..='۹' => ch as u32 - '۰' as u32,
+                    '٠'..='٩' => ch as u32 - '٠' as u32,
+                    _ => return None,
+                };
+                v = v * 10 + d;
+            }
+            Some(v)
+        };
+        text = sub_fn(
+            r"(?<![\d۰-۹٠-٩])([\d۰-۹٠-٩]{2,4})\s*[-–]\s*([\d۰-۹٠-٩]{2,4})(?![\d۰-۹٠-٩])(\s*قبل از میلاد)?",
+            &text,
+            |c| {
+                let (a_s, b_s) = (&c[1], &c[2]);
+                let bce = g(c, 3).unwrap_or("");
+                if bce.is_empty() && a_s.chars().count() == 4 && b_s.chars().count() == 4 {
+                    if let (Some(a), Some(b)) = (parse_digits(a_s), parse_digits(b_s)) {
+                        if (1000..=2100).contains(&a) && (1000..=2100).contains(&b) && a > b {
+                            return format!("{b_s} تا {a_s}");
+                        }
+                    }
+                }
+                format!("{a_s} تا {b_s}{bce}")
+            },
+        );
         let mut found: Vec<(usize, usize, String)> = Vec::new();
         {
             let lex = self.lexicon.lock().unwrap();
@@ -1683,7 +2016,8 @@ impl LexiconG2P {
                     .iter()
                     .map(|s| s.to_string())
                     .collect();
-                let n_seg = if search(r"[\d۰-۹٠-٩A-Za-z]", seg) { 1 } else { split_ws(seg).iter().filter(|w| search(r"\w", w)).count() };
+                let plain_seg = !search(r"[\d۰-۹٠-٩A-Za-z]", seg);
+                let n_seg = if !plain_seg { 1 } else { split_ws(seg).iter().filter(|w| search(r"\w", w)).count() };
                 // Letter abbreviations read as nonsense to the G2P, which then drops the ezafe before them; a plain noun stands in.
                 if INITIALS.contains(&span.trim()) {
                     cut = split_ws(&self.phonemise_marked(&format!("{} حزب", rstrip(seg)), keep_ezafe)?).iter().map(|s| s.to_string()).collect();
@@ -1692,7 +2026,7 @@ impl LexiconG2P {
                     cut = split_ws(&self.phonemise_marked(&format!("{} او", rstrip(seg)), keep_ezafe)?).iter().map(|s| s.to_string()).collect();
                     nxt = cut.last().cloned().into_iter().collect();
                 }
-                if span.contains('\u{200c}') && cut.len() > nxt.len() + n_seg {
+                if plain_seg && cut.len() > nxt.len() + n_seg {
                     cut = split_ws(&self.phonemise_marked(&format!("{} او", rstrip(seg)), keep_ezafe)?).iter().map(|s| s.to_string()).collect();
                     nxt = cut.last().cloned().into_iter().collect();
                 }
@@ -1703,7 +2037,7 @@ impl LexiconG2P {
                 // "mordadmah" after «28»), and cutting that many off the end cuts a segment word
                 // too: then mark the span with «او» instead, and failing that read the segment alone.
                 let seg_norm = crate::normfa::normalize(seg);
-                let fits = |p: &String| crate::g2p::phoneme_misses(&seg_norm, p) < 2;
+                let fits = |p: &String| (!plain_seg || split_ws(p).len() <= n_seg) && crate::g2p::phoneme_misses(&seg_norm, p) < 2;
                 if !kept.as_ref().is_some_and(fits) {
                     let mut marked: Vec<String> = split_ws(&self.phonemise_marked(&format!("{} او", rstrip(seg)), keep_ezafe)?).iter().map(|s| s.to_string()).collect();
                     marked.pop();
@@ -1890,9 +2224,9 @@ impl LexiconG2P {
         }
         let in_fix = |w: &str| lookup(WORD_FIX, w).is_some();
         let has_harakat = |w: &str| {
-            let trimmed = w.trim_end_matches(|c: char| !"آابپتثجچحخدذرزژسشصضطظعغفقکگلمنوهیيئؤأإةۀ\u{064b}\u{064c}\u{064d}\u{064e}\u{064f}\u{0650}\u{0651}\u{0652}".contains(c));
+            let trimmed = w.trim_end_matches(|c: char| !"آابپتثجچحخدذرزژسشصضطظعغفقکگلمنوهیيئؤأإةۀ\u{064b}\u{064c}\u{064d}\u{064e}\u{064f}\u{0650}\u{0651}\u{0652}\u{0653}\u{0654}\u{0655}\u{0670}".contains(c));
             let without_ezafe_kasra = trimmed.strip_suffix('\u{0650}').unwrap_or(trimmed);
-            without_ezafe_kasra.chars().any(|c| ('\u{064b}'..='\u{0652}').contains(&c))
+            without_ezafe_kasra.chars().any(|c| ('\u{064b}'..='\u{0655}').contains(&c) || c == '\u{0670}')
         };
         let word_key = |w: &str| core(w).trim_end_matches('\u{0650}').to_string();
         let pair_fix = |a: &str, b: &str| WORD_FIX_PAIRS.iter().find(|((x, y), _)| *x == a && *y == b).map(|(_, v)| *v);
@@ -1909,7 +2243,7 @@ impl LexiconG2P {
                     let w_for_marks = if ez_kasra { clean_w.trim_end_matches('\u{0650}') } else { clean_w };
                     let had_ez = phw[j].ends_with('1') || ez_kasra;
                     let base = if let Some(b) = phw[j].strip_suffix("ye1") {
-                        b
+                        if w_for_marks.ends_with(['ی', 'ي']) { &phw[j][..phw[j].len() - 2] } else { b }
                     } else if let Some(b) = phw[j].strip_suffix("e1") {
                         b
                     } else {
@@ -1918,8 +2252,15 @@ impl LexiconG2P {
                     let marked = crate::phon::apply_user_marks(w_for_marks, base);
                     if !marked.is_empty() {
                         phw[j] = if had_ez && !marked.ends_with('1') {
-                            let suf = if ends_any(&marked, &["A", "u", "i", "o", "e"]) { "ye1" } else { "e1" };
-                            format!("{marked}{suf}")
+                            let has_yeh_ezafe = w_for_marks.ends_with(['ی', 'ي', '\u{0654}']) && marked.ends_with("ye");
+                            if has_yeh_ezafe {
+                                format!("{marked}1")
+                            } else if marked.ends_with('y') {
+                                format!("{marked}e1")
+                            } else {
+                                let suf = if ends_any(&marked, &["A", "u", "i", "o", "e"]) { "ye1" } else { "e1" };
+                                format!("{marked}{suf}")
+                            }
                         } else {
                             marked
                         };
@@ -1987,6 +2328,7 @@ impl LexiconG2P {
         ph = split_ws(&ph).iter().map(|w| mikon_fixed(w)).collect::<Vec<_>>().join(" ");
         ph = split_ws(&ph).iter().map(|w| sub(r"^(.+?)e?ye1?\?e?ye(1?)$", r"\1e?e\2", w)).collect::<Vec<_>>().join(" ");
         ph = split_ws(&ph).iter().map(|w| sub(r"^(.+e)\?(aS|at|am)$", r"\1\2", &sub(r"^(.+e)\?i$", r"\1yi", w))).collect::<Vec<_>>().join(" ");
+        ph = sub(r"\b(\S+?e(am|at|aS|im|id|and))\s+\?\2\b", r"\1", &ph);
         ph = split_ws(&ph).iter().map(|w| ezafe_after_ain(w)).collect::<Vec<_>>().join(" ");
         // را never takes the ezafe («راه‌های دیگری را آزمودند» → "rAye1"); the same sound is رای (vote), so only when no رای is written
         if !search(r"(?<![\x{0621}-\x{06D3}])(ر[اآ][یئ]|رأی)", text) {
@@ -2088,6 +2430,124 @@ mod tests {
         assert_eq!(g2p.phonemise("مسلح شده", false).unwrap(), "mosallah Sode");
         assert_eq!(g2p.phonemise("رایج و جعلی", false).unwrap(), "rAyej va ja?li");
         assert_eq!(g2p.phonemise("تلاش‌ها و جانفشانی‌ها", false).unwrap(), "talAShA va jAnfeSAnihA");
+        assert_eq!(g2p.phonemise("مگر نه اینست که", false).unwrap(), "magar na ?inast ke");
+        assert_eq!(g2p.phonemise("می‌دانی مادر", false).unwrap(), "midAni mAdar");
+        assert_eq!(g2p.phonemise("کوراوغلو", false).unwrap(), "kuroqlu");
+        assert_eq!(g2p.phonemise("دومرول", false).unwrap(), "domrul");
+        assert_eq!(g2p.phonemise("پسرک لبوفروش", false).unwrap(), "pesarake labuforuS");
+        assert_eq!(g2p.phonemise("موش گرسنه", false).unwrap(), "muSe gorosne");
+        assert_eq!(g2p.phonemise("هر چیزی به آخر می‌رسد", false).unwrap(), "har Cizi be ?Axar miresad");
+        assert_eq!(g2p.phonemise("چشم به هم نگذاشته‌ام", false).unwrap(), "CeSm be ham nagozASteam");
+        assert_eq!(g2p.phonemise("سر در بیاورم", false).unwrap(), "sar dar biyAvaram");
+        assert_eq!(g2p.phonemise("دور خودش", false).unwrap(), "dore xodeS");
+        assert_eq!(g2p.phonemise("عالم و فیلسوف", false).unwrap(), "?Alem ?o filsuf");
+        assert_eq!(g2p.phonemise("همه‌تان", false).unwrap(), "hametAn");
+        assert_eq!(g2p.phonemise("برگ‌ها", false).unwrap(), "barghA");
+        assert_eq!(g2p.phonemise("دوشیزه", false).unwrap(), "duSize");
+        assert_eq!(g2p.phonemise("تو خواهی رفت", false).unwrap(), "to xAhi raft");
+        assert_eq!(g2p.phonemise("چنلی بل", false).unwrap(), "Canli bel");
+        assert_eq!(g2p.phonemise("کرم شب‌تاب", false).unwrap(), "kerme SabtAb");
+        assert_eq!(g2p.phonemise("دور و برشان", false).unwrap(), "dor ?o bareSAn");
+        assert_eq!(g2p.phonemise("تنگ غروب", false).unwrap(), "tange qorub");
+        assert_eq!(g2p.phonemise("نوبت تست", false).unwrap(), "nobate tost");
+        assert_eq!(g2p.phonemise("دختر پاشد", false).unwrap(), "doxtar pA Sod");
+        assert_eq!(g2p.phonemise("پشم می‌رشت", false).unwrap(), "paSm mireSt");
+        assert!(g2p.phonemise("وقتی این را بیاد می‌آورد", false).unwrap().contains("be yAd mi?Avarad"));
+        assert!(g2p.phonemise("حقش بود بکشیمش", false).unwrap().contains("bekoSimaS"));
+        assert_eq!(g2p.phonemise("لب برکه", false).unwrap(), "labe berke");
+        assert_eq!(g2p.phonemise("معلق زنان", false).unwrap(), "mo?allaq zanAn");
+        assert!(g2p.phonemise("کیسه‌ی گل و گشادی", false).unwrap().contains("gal ?o goSAdi"));
+        assert_eq!(g2p.phonemise("دختران ده", false).unwrap(), "doxtarAne deh");
+        assert_eq!(g2p.phonemise("جلو نورم", false).unwrap(), "jeloye nuram");
+        assert_eq!(g2p.phonemise("روی من بتابد", false).unwrap(), "ruye man betAbad");
+        assert_eq!(g2p.phonemise("قورتتان بدهم", false).unwrap(), "qurtetAn bedaham");
+        assert_eq!(g2p.phonemise("همه‌تان را می‌کشم", false).unwrap(), "hametAn rA mikoSam");
+        assert_eq!(g2p.phonemise("آی حقه باز", false).unwrap(), "?Ay hoqe bAz");
+        assert_eq!(g2p.phonemise("خوب کاری ست", false).unwrap(), "xub kAri ?ast");
+        assert_eq!(g2p.phonemise("ماهیخوار را بکشم", false).unwrap(), "mAhixAr rA bekoSam");
+        assert_eq!(g2p.phonemise("ماهیخوار را بکشی", false).unwrap(), "mAhixAr rA bekoSi");
+        assert_eq!(g2p.phonemise("بدجنس را نکشم", false).unwrap(), "badjens rA nakoSam");
+        assert_eq!(g2p.phonemise("بعد شلپی افتاد", false).unwrap(), "ba?d Solopi ?oftAd");
+        let mm = g2p.phonemise("صدای مع مع و بع بع دره را پر کرده بود", false).unwrap();
+        assert!(mm.contains("me? me?") && mm.contains("ba? ba?") && mm.contains("rA por"), "got: {mm}");
+        assert_eq!(g2p.phonemise("قیرآت", false).unwrap(), "qirAt");
+        assert_eq!(g2p.phonemise("دورآت", false).unwrap(), "durAt");
+        assert_eq!(g2p.phonemise("توقات", false).unwrap(), "toqAt");
+        assert_eq!(g2p.phonemise("ایلخی", false).unwrap(), "?ilxi");
+        assert_eq!(g2p.phonemise("خانهای بسیار", false).unwrap(), "xAnhAye besyAr");
+        assert_eq!(
+            g2p.phonemise("گئتمک گرک بیرئوز گه دیاره بوملکدن", false).unwrap(),
+            "getmak gerak bir ?ozge diyAre bu molkdan"
+        );
+        assert_eq!(
+            g2p.phonemise("کیم گون به گون زیاده گلیر ماجرا سسی", false).unwrap(),
+            "kim gun be gun ziyAde galir mAjarA sasi"
+        );
+        let moj = g2p.phonemise("«موجی» خدادن ایسته. بوبحر ایچره بیرنجات", false).unwrap();
+        assert!(moj.contains("xodAdan ?ista") && moj.contains("bu bahr ?iCre bir nejAt"), "got: {moj}");
+        assert_eq!(
+            g2p.phonemise("گردابه دوشسه کشتی نئلر ناخداسسی؟", false).unwrap(),
+            "gerdAbe duSsa keSti neylar nAxodA sasi"
+        );
+        assert_eq!(
+            g2p.phonemise("ایگیت اولان هئچ آیریلماز ائلیندن", false).unwrap(),
+            "?igit ?olAn heC ?AyrilmAz ?elindan"
+        );
+        assert_eq!(
+            g2p.phonemise("ترلان اولان سونا و ئرمز گؤلوندن", false).unwrap(),
+            "tarlAn ?olAn sonA vermaz golundan"
+        );
+        let qara = g2p.phonemise("در قاراباغ مردی به نام میخلی بابا", false).unwrap();
+        assert!(qara.contains("qArA bAq") && qara.contains("mixeli bAbA"), "got: {qara}");
+        assert_eq!(g2p.phonemise("نهضت میخلی بابا", false).unwrap(), "nehzate mixeli bAbA");
+        let meh = g2p.phonemise("به وسیله‌ی مهتری سالخورده علی‌کیشی‌نام", false).unwrap();
+        assert!(meh.contains("mehtari sAlxorde ?ali kiSi nAm"), "got: {meh}");
+        let arakel = g2p.phonemise("تبریزلی آراکل (۱۶۷۰- ۱۶۰۲)", false).unwrap();
+        assert!(arakel.contains("tabrizli ?ArAkel") && arakel.contains("do tA hezAr"), "got: {arakel}");
+        assert_eq!(g2p.phonemise("گیزیر اوغلومصطفابگ که", false).unwrap(), "gizir ?oqlu mostafA beg ke");
+        assert_eq!(g2p.phonemise("جلالی لر بودند", false).unwrap(), "jalAli lar budand");
+        assert!(g2p.phonemise("در میدان جنگ بدو جرئت می‌بخشد", false).unwrap().contains("bedu jor?at"));
+        assert_eq!(g2p.phonemise("سرش را بوسید و روش را بوسید", false).unwrap(), "saraS rA busid va ruS rA busid");
+        assert_eq!(g2p.phonemise("آمد ترا خبر کند", false).unwrap(), "?Amad torA xabar konad");
+        assert_eq!(g2p.phonemise("توی پهن کز کرده بود", false).unwrap(), "tuye pehen koz karde bud");
+        assert!(g2p.phonemise("زن بابا تو آمد", false).unwrap().contains("tu ?Amad"));
+        let s21 = g2p.phonemise("دوشیزه‌کلاغه و قراول‌ها و دوخاقوجا و میاوو", false).unwrap();
+        assert!(
+            s21.contains("duSize kalAqe") && s21.contains("qarAvolhA") && s21.contains("duxA qojA") && s21.contains("miyAvu"),
+            "got: {s21}"
+        );
+        let hom = g2p.phonemise("شکر می‌گزارد و کرم هم می‌خورد و تل خارها", false).unwrap();
+        assert!(hom.contains("Sokr migozArad") && hom.contains("kerm ham mixorad") && hom.contains("talle xArhA"), "got: {hom}");
+        let hom2 = g2p.phonemise("دختر پاشد نشست و پر را به آب زد و سم اسب و مرد تاجر", false).unwrap();
+        assert!(
+            hom2.contains("pA Sod neSast") && hom2.contains("par rA be ?Ab zad") && hom2.contains("some ?asb") && hom2.contains("marde tAjer"),
+            "got: {hom2}"
+        );
+        let snd = g2p.phonemise("اره‌ی دو دم و پچ پچ و قاه قاه", false).unwrap();
+        assert!(snd.contains("?arreye do dam") && snd.contains("peC peC") && snd.contains("qAh qAh"), "got: {snd}");
+        let mard_line = g2p.phonemise("مرد گفت: سلام و گلوله خورد و مرد", false).unwrap();
+        assert!(mard_line.starts_with("mard goft ") && mard_line.ends_with("golule xord ?o mord"), "got: {mard_line}");
+
+        // All 11 harakat inline through phonemise without lexicon-boundary corruption
+        for (word, want) in [
+            ("دَست", "dast"), ("نِشَست", "neSast"), ("شِکَست", "Sekast"),
+            ("پَست", "past"), ("هَست", "hast"), ("سُست", "sost"),
+            ("زَده", "zade"), ("بَرایِ", "barAye"), ("خانه‌ٔ", "xAneye"),
+            ("خانهٔ", "xAneye"), ("بُرش", "boreS"), ("شِیر", "Sir"),
+            ("دُور", "dur"), ("دَور", "dor"), ("مُوسٰی", "musA"),
+            ("اِلٰهی", "?elAhi"), ("فَورًا", "foran"), ("مُضافٌ", "mozAfon"),
+            ("شَکلٍ", "Saklen"), ("قرآن", "qor?An"),
+        ] {
+            assert_eq!(g2p.phonemise(word, false).unwrap(), want, "inline harakat: {word}");
+        }
+
+        // User dictionary fixing "مرد" as "مَرد" works consistently across contexts
+        g2p.set_lexicon(&[("مرد".into(), "مَرد".into())]);
+        assert_eq!(g2p.phonemise("مرد گفت", false).unwrap(), "mard goft");
+        assert_eq!(g2p.phonemise("یک مرد", false).unwrap(), "yek mard");
+        assert_eq!(g2p.phonemise("مرد فقیر", false).unwrap(), "marde faqir");
+        assert_eq!(g2p.phonemise("مردِ پیر", false).unwrap(), "marde pir");
+        g2p.set_lexicon(&[]);
     }
 
     #[test]

@@ -252,8 +252,10 @@ pub fn number_rhythm(ph: &str) -> String {
             }
         }
         let after_number = i >= 2 && (w[i - 1] == "?o" || w[i - 1] == "va") && number_word(&w[i - 2]);
+        let before_number = (i + 2 < w.len() && (w[i + 1] == "?o" || w[i + 1] == "va") && number_rank_ez(&w[i + 2]).is_some())
+            || (i + 1 < w.len() && number_rank(&w[i + 1]).is_some_and(|r| r >= 4));
         if let Some(base) = number_with_e(&w[i]) {
-            if base != "CAr" || after_number {
+            if after_number || before_number {
                 w[i] = base.to_string();
             }
         }
@@ -465,6 +467,25 @@ impl Chunker<'_> {
             }
         }
         chunks.into_iter().map(|c| c.replace('1', "")).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::number_rhythm;
+
+    #[test]
+    fn number_rhythm_preserves_non_number_words_ending_in_e() {
+        assert_eq!(number_rhythm("hafte mAh sAl"), "hafte mAh sAl");
+        assert_eq!(number_rhythm("yek hafte"), "yek hafte");
+        assert_eq!(
+            number_rhythm("panje va CAre va sade va hezAre va yeke"),
+            "panje va CAre va sade va hezAre va yeke"
+        );
+        assert_eq!(number_rhythm("biste va panj"), "bist ?o panj");
+        assert_eq!(number_rhythm("biste va panje1"), "bist ?o panj");
+        assert_eq!(number_rhythm("sade va panjAh"), "sad ?o panjAh");
+        assert_eq!(number_rhythm("panje hezAr"), "panj hezAr");
     }
 }
 

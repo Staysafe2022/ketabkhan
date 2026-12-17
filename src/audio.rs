@@ -134,10 +134,17 @@ pub fn voice_pitch(x: &[f32], rate: usize) -> Option<f64> {
 /// Returns `(median_pitch_hz, voiced_frame_fraction)` over active frames.
 /// Real speech has clear harmonic periodicity (voiced_fraction >= 0.16); static/noise/hiss has near-zero.
 pub fn voice_quality(x: &[f32], rate: usize) -> (Option<f64>, f64) {
+    let (p, _, _, vf) = voice_quality_parts(x, rate);
+    (p, vf)
+}
+
+/// Returns `(overall_pitch, first_half_pitch, tail_third_pitch, voiced_frame_fraction)`.
+/// First/tail medians are computed in time order before sorting, catching mid-chunk voice/pitch switches.
+pub fn voice_quality_parts(x: &[f32], rate: usize) -> (Option<f64>, Option<f64>, Option<f64>, f64) {
     let n = (rate as f64 * 0.04) as usize;
     let hop = (rate as f64 * 0.01) as usize;
     if x.len() < n * 3 || n == 0 || hop == 0 {
-        return (None, 0.0);
+        return (None, None, None, 0.0);
     }
     let mut planner = realfft::RealFftPlanner::<f64>::new();
     let fwd = planner.plan_fft_forward(2 * n);
@@ -163,13 +170,13 @@ pub fn voice_quality(x: &[f32], rate: usize) -> (Option<f64>, f64) {
             *b = if i < n { fr[i] as f64 - mean } else { 0.0 };
         }
         if fwd.process(&mut buf, &mut spec).is_err() {
-            return (None, 0.0);
+            return (None, None, None, 0.0);
         }
         for c in spec.iter_mut() {
             *c = realfft::num_complex::Complex::new(c.norm_sqr(), 0.0);
         }
         if inv.process(&mut spec, &mut ac).is_err() {
-            return (None, 0.0);
+            return (None, None, None, 0.0);
         }
         let mut best = lo;
         for l in lo..hi {
@@ -183,9 +190,17 @@ pub fn voice_quality(x: &[f32], rate: usize) -> (Option<f64>, f64) {
     }
     let voiced_frac = if frames == 0 { 0.0 } else { pitches.len() as f64 / frames as f64 };
     if frames < 2 || pitches.len() < 2 {
-        return (None, voiced_frac);
+        return (None, None, None, voiced_frac);
     }
-    (Some(median(&mut pitches)), voiced_frac)
+    let (first_half, tail_half) = if pitches.len() >= 18 {
+        let m = pitches.len();
+        let mut first = pitches[..m / 2].to_vec();
+        let mut tail = pitches[m * 2 / 3..].to_vec();
+        (Some(median(&mut first)), Some(median(&mut tail)))
+    } else {
+        (None, None)
+    };
+    (Some(median(&mut pitches)), first_half, tail_half, voiced_frac)
 }
 
 /// Detects metallic digital buzzing, screeching, static, or codec rail-clipping in synthesized audio (<1 ms).
@@ -542,5 +557,26 @@ mod pause_tests {
         // never shorter than 60 ms
         let tiny = scale_pauses(a.clone(), rate, 0.01);
         assert_eq!(n - tiny.len(), rate / 2 - rate * 60 / 1000);
+    }
+
+    #[test]
+    fn voice_quality_parts_detects_tail_pitch_drop() {
+        let rate = 24000usize;
+        let mut x = Vec::with_capacity(rate * 9 / 10);
+        for i in 0..(rate * 9 / 10) {
+            let t = i as f64 / rate as f64;
+            let f0 = if t < 0.6 { 160.0 } else { 85.0 };
+            let s = 0.3 * (2.0 * std::f64::consts::PI * f0 * t).sin()
+                + 0.15 * (2.0 * std::f64::consts::PI * 2.0 * f0 * t).sin();
+            x.push(s as f32);
+        }
+        let (overall, first, tail, vf) = super::voice_quality_parts(&x, rate);
+        assert!(vf > 0.9, "vf={vf}");
+        let overall = overall.expect("overall pitch");
+        let first = first.expect("first-half pitch");
+        let tail = tail.expect("tail pitch");
+        assert!((145.0..=175.0).contains(&overall), "overall={overall}");
+        assert!((145.0..=175.0).contains(&first), "first={first}");
+        assert!((75.0..=95.0).contains(&tail), "tail={tail}");
     }
 }

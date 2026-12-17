@@ -3917,7 +3917,7 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) button,
+:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) button:not(.shelf-spot),
 :root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) .btn {
   background: var(--surface);
   border-color: transparent;
@@ -3925,12 +3925,12 @@
   box-shadow: none;
   font-weight: 600;
 }
-:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) button:hover:not(:disabled),
+:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) button:not(.shelf-spot):hover:not(:disabled),
 :root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) .btn:hover {
   background: var(--tone-hover);
   border-color: transparent;
 }
-:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) button:active:not(:disabled),
+:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) button:not(.shelf-spot):active:not(:disabled),
 :root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) .btn:active { transform: scale(.98); }
 :root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) .primary,
 :root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) #openFileBtn {
@@ -4541,15 +4541,21 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
   .page-live-caption, #zoomMenu, #sleepMenu, .fixbtn, .lockbox) { box-shadow: none; }
 
 /* The niche in the start-page picture: tapping it opens a close-up with the titles of the books */
-.jump-art .shelf-spot {
+.jump-art #shelfSpot.shelf-spot {
   position: absolute;
   left: 92.4%; top: 21.4%; width: 6.8%; height: 21.4%;
   min-width: 0; min-height: 0; padding: 0; margin: 0;
   border: 0; border-radius: 10px; background: transparent; box-shadow: none;
+  -webkit-appearance: none; appearance: none; transform: none;
   cursor: zoom-in;
 }
-.jump-art .shelf-spot:hover { background: rgba(255, 244, 220, .10); }
-.jump-art .shelf-spot:focus-visible { outline: 3px solid var(--lapis); outline-offset: 2px; }
+.jump-art #shelfSpot.shelf-spot:hover { background: rgba(255, 244, 220, .10); border: 0; box-shadow: none; }
+.jump-art #shelfSpot.shelf-spot:active { background: rgba(255, 244, 220, .14); border: 0; box-shadow: none; transform: none; }
+@media (hover: none) {
+  .jump-art #shelfSpot.shelf-spot:hover,
+  .jump-art #shelfSpot.shelf-spot:active { background: transparent; }
+}
+.jump-art #shelfSpot.shelf-spot:focus-visible { outline: 3px solid var(--lapis); outline-offset: 2px; }
 .shelf-view {
   position: fixed; inset: 0; z-index: 90;
   display: flex; align-items: center; justify-content: center;
@@ -4610,9 +4616,8 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
 }
 .welcome .resume-hint .resume-x svg { width: 20px; height: 20px; }
 .welcome .shelf-open {
-  display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 10px;
-  margin: 12px auto 0; min-height: 48px; padding: 8px 22px; border-radius: 999px;
-  font-size: calc(16px * var(--ui-scale, 1)); font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+  margin: 12px auto 0; width: 48px; height: 48px; min-width: 48px; min-height: 48px;
+  padding: 0; border-radius: 50%;
 }
-.welcome .shelf-open svg { flex: none; width: 1.5em; height: 1.5em; }
-.welcome .shelf-open .shelf-count { font-size: .85em; font-weight: 500; color: var(--muted, inherit); }
+.welcome .shelf-open svg { flex: none; width: 24px; height: 24px; }
