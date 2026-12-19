@@ -10,6 +10,28 @@ pub use crate::consts::{HEH, YEH_KAF};
 
 pub const CHARS_PER_TEXT_PAGE: usize = 2200;
 
+/// A heading made bold by printing it twice, a point apart: «چند حرف» came out «چندچند حرف‌حرف». The second copy of a
+/// piece that lies almost on the first, with the same text and size, is dropped
+pub fn drop_overprints(items: &mut Vec<LayoutItem>) {
+    let mut seen: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
+    let mut keep = vec![true; items.len()];
+    for (k, i) in items.iter().enumerate() {
+        if i.s.trim().is_empty() {
+            continue;
+        }
+        let near = |o: &LayoutItem| (o.size - i.size).abs() < 0.05 * i.size.max(1.0)
+            && (o.x0 - i.x0).abs() < 0.2 * i.size && (o.top - i.top).abs() < 0.2 * i.size && (o.x1 - i.x1).abs() < 0.2 * i.size;
+        let list = seen.entry(i.s.as_str()).or_default();
+        if list.iter().any(|&j| near(&items[j])) {
+            keep[k] = false;
+        } else {
+            list.push(k);
+        }
+    }
+    let mut k = 0;
+    items.retain(|_| { k += 1; keep[k - 1] });
+}
+
 pub fn rtl(s: &str) -> bool {
     search(RTL_RE, s)
 }
@@ -3229,6 +3251,16 @@ mod pdf_layout_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heading_printed_twice_is_read_once() {
+        let it = |s: &str, x: f64, top: f64| LayoutItem { s: s.into(), x0: x, top, x1: x + 30.0, bot: top + 16.0, size: 16.0, rtl: true };
+        let mut page = vec![it("جهان", 283.6, 134.8), it("شناخت", 315.6, 134.8), it("جهان", 283.0, 134.1), it("شناخت", 314.9, 134.1),
+            // the same word again on the next line is text, not a shadow
+            it("جهان", 283.6, 160.0)];
+        drop_overprints(&mut page);
+        assert_eq!(page.iter().map(|i| i.s.as_str()).collect::<Vec<_>>(), ["جهان", "شناخت", "جهان"]);
+    }
 
     fn line(text: &str, top: f64) -> LLine {
         let items = [LayoutItem { s: text.to_string(), x0: 50.0, top, x1: 350.0, bot: top + 12.0, size: 12.0, rtl: true }];

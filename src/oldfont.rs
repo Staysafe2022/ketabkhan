@@ -354,7 +354,14 @@ pub fn unreadable_pages(pages: &[Vec<LayoutItem>]) -> Vec<bool> {
         })
         .collect();
     let (of, n) = (share.iter().flatten().count(), share.iter().flatten().filter(|s| **s >= 0.4).count());
-    share.into_iter().map(|s| n * 2 > of && s.is_some_and(|s| s >= 0.25)).collect()
+    // A page whose letters the PDF gives only as «unknown» (�): its font has no table of letters, and nothing can be read
+    // from it but the picture
+    let unknown = pages.iter().map(|p| {
+        let cs = p.iter().flat_map(|i| i.s.chars()).filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation());
+        let (all, bad) = cs.fold((0usize, 0usize), |(a, b), c| (a + 1, b + usize::from(c == '\u{fffd}' || c.is_control())));
+        all >= 30 && bad * 2 > all
+    });
+    share.into_iter().zip(unknown).map(|(s, u)| u || (n * 2 > of && s.is_some_and(|s| s >= 0.25))).collect()
 }
 
 #[cfg(test)]
@@ -363,6 +370,13 @@ mod tests {
 
     fn items(s: &str) -> Vec<LayoutItem> {
         s.split('|').enumerate().map(|(k, w)| LayoutItem { s: w.to_string(), x0: 10.0 * k as f64, top: 10.0, x1: 10.0 * k as f64 + 9.0, bot: 20.0, size: 10.0, rtl: false }).collect()
+    }
+
+    #[test]
+    fn a_page_of_unknown_letters_goes_to_the_ocr() {
+        let bad = items(&["\u{fffd}\u{fffd}\u{fffd}\u{fffd}"; 20].join("|"));
+        let good = items(&["کتاب"; 20].join("|"));
+        assert_eq!(unreadable_pages(&[bad, good]), [true, false]);
     }
 
     #[test]

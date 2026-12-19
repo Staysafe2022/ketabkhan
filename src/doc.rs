@@ -1170,6 +1170,9 @@ pub fn textutil_paragraphs(data: &[u8], ext: &str) -> Result<Vec<String>, String
 
 pub fn open_document_layout(name: &str, mut pages: Vec<(Vec<LayoutItem>, f64, f64, bool)>, engines: Arc<Engines>) -> Arc<Document> {
     let mut items: Vec<Vec<LayoutItem>> = pages.iter_mut().map(|p| std::mem::take(&mut p.0)).collect();
+    for page in items.iter_mut() {
+        crate::text::drop_overprints(page);
+    }
     crate::oldfont::mend(&mut items);
     let unreadable = crate::oldfont::unreadable_pages(&items);
     crate::text::fill_lost_glyphs(&mut items);
