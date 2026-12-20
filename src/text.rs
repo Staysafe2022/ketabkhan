@@ -18,19 +18,51 @@ fn lone_yeh_to_its_word(text: &str) -> String {
 /// A heading made bold by printing it twice, a point apart: «چند حرف» came out «چندچند حرف‌حرف». The second copy of a
 /// piece that lies almost on the first, with the same text and size, is dropped
 pub fn drop_overprints(items: &mut Vec<LayoutItem>) {
-    let mut seen: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
+    let mark = |c: &char| ('\u{064b}'..='\u{0652}').contains(c);
+    let mut seen: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
     let mut keep = vec![true; items.len()];
+    let mut fuller: Vec<(usize, String)> = Vec::new();
     for (k, i) in items.iter().enumerate() {
         if i.s.trim().is_empty() {
             continue;
         }
         let near = |o: &LayoutItem| (o.size - i.size).abs() < 0.05 * i.size.max(1.0)
             && (o.x0 - i.x0).abs() < 0.2 * i.size && (o.top - i.top).abs() < 0.2 * i.size && (o.x1 - i.x1).abs() < 0.2 * i.size;
-        let list = seen.entry(i.s.as_str()).or_default();
-        if list.iter().any(|&j| near(&items[j])) {
+        // (the two copies of «عَلَم» may be cut apart with the vowel marks in different pieces)
+        let bare: String = i.s.chars().filter(|c| !mark(c)).collect();
+        let list = seen.entry(if bare.trim().is_empty() { i.s.clone() } else { bare }).or_default();
+        if let Some(&j) = list.iter().find(|&&j| near(&items[j])) {
             keep[k] = false;
+            if i.s.chars().filter(mark).count() > items[j].s.chars().filter(mark).count() {
+                fuller.push((j, i.s.clone()));
+            }
         } else {
             list.push(k);
+        }
+    }
+    for (j, t) in fuller {
+        items[j].s = t;
+    }
+    // Latin text printed twice comes as pieces that each begin with the letter the piece before ended with, on the very
+    // same spot: «ya», «as», «sh» for «yash»
+    let mut latin: Vec<usize> = (0..items.len()).filter(|&k| keep[k] && !items[k].s.is_empty() && items[k].s.chars().all(|c| c.is_ascii_graphic())).collect();
+    latin.sort_by(|&a, &b| items[a].x0.total_cmp(&items[b].x0).then(items[a].x1.total_cmp(&items[b].x1)));
+    let mut ends: Vec<(f64, f64, f64, char)> = Vec::new(); // per line: top, size, right end, last letter
+    for k in latin {
+        let i = &mut items[k];
+        let letter = (i.x1 - i.x0) / i.s.len() as f64;
+        let last = i.s.chars().last().unwrap();
+        let Some(e) = ends.iter_mut().find(|e| (e.0 - i.top).abs() < 0.1 * i.size && (e.1 - i.size).abs() < 0.05 * i.size) else {
+            ends.push((i.top, i.size, i.x1, last));
+            continue;
+        };
+        if letter > 0.0 && i.s.starts_with(e.3) && e.2 - i.x0 > 0.5 * letter && e.2 - i.x0 < 1.6 * letter {
+            i.s.remove(0);
+            i.x0 = e.2.min(i.x1);
+            keep[k] = !i.s.is_empty();
+        }
+        if i.x1 > e.2 {
+            (e.2, e.3) = (i.x1, last);
         }
     }
     let mut k = 0;
@@ -188,6 +220,10 @@ pub fn repair(line: &str, reversed_text: bool, persian_yeh: bool) -> String {
         if &c[2] == "است" && cost(stem) < 12.0 && cost(stem) + 1.5 < cost(&c[1]) && cost(&format!("{stem}ن")) > 13.5 {
             return format!("{stem}\u{200c}هاست");
         }
+        // «اژدهایم» is «اژدها» with «یم», not a word «اژده»
+        if cost(&format!("{}ا", &c[1])) + 2.0 < cost(&c[1]) {
+            return c[0].to_string();
+        }
         format!("{}\u{200c}{}", &c[1], &c[2])
     });
     t = sub_re(rx(WORD_SUFFIX), &t, 0, |c| format!("\u{200c}{}", &c[1]));
@@ -195,7 +231,17 @@ pub fn repair(line: &str, reversed_text: bool, persian_yeh: bool) -> String {
         JOINED.iter().find(|(k, _)| *k == &c[1]).map(|(_, v)| v.to_string()).unwrap_or_else(|| c[0].to_string())
     });
     t = sub_re(rx(PREFIXED_VERB), &t, 0, |c| format!("{}\u{200c}", &c[1]));
-    t = sub_re(rx(HA_SUFFIX), &t, 0, |c| format!("\u{200c}{}", g(c, 1).or(g(c, 2)).or(g(c, 3)).unwrap_or("")));
+    let before = t.clone();
+    t = sub_re(rx(HA_SUFFIX), &t, 0, |c| {
+        // «همه جا تر و تمیز است», «خانه را تر و تمیز کرد», «ای وای های های»: words of their own, not endings
+        let m = c.get(0).unwrap();
+        let word = before[..m.start()].rsplit(|ch: char| !ch.is_alphabetic()).next().unwrap_or("");
+        let wet = g(c, 1) == Some("تر") && (word == "جا" || [" و تمیز", " و تازه", " و خشک"].iter().any(|x| before[m.end()..].starts_with(x)));
+        if wet || g(c, 1).is_some() && matches!(word, "و" | "را" | "که" | "وای") {
+            return m.as_str().to_string();
+        }
+        format!("\u{200c}{}", g(c, 1).or(g(c, 2)).or(g(c, 3)).unwrap_or(""))
+    });
     t = crate::normfa::join_compounds(&t);
     t = sub(r"(?<![ء-غف-يپچژکگی\u200c])نوار\u200c?پیچ", "نوارپیچ", &t);
     // Some PDFs encode the Persian word "تأثیر" as two text spans with
@@ -499,8 +545,23 @@ impl Judge<'_> {
         Some(parts)
     }
 
+    /// A word of the full word list, as it stands or with an ending, though too rare to have a cost of its own
+    /// («نامسلمانان», «خوشگذران|شان», «انگار|شان», «شوهر|هامون»): not several words typed without their spaces
+    fn rare_whole_word(&self, k: &str) -> bool {
+        const ENDINGS: &[&str] = &["شان", "مان", "تان", "ها", "های", "هایی", "هایش", "هایم", "هایت", "هایشان", "هایمان", "هایتان", "هامون", "هاتون", "هاشون", "شون", "مون", "تون"];
+        let words = crate::vocab::farsi_words();
+        // (the list holds some glued pairs too: a whole word needs a second sign that it is one)
+        let listed = |w: &str| w.chars().count() >= 4 && words.contains(w);
+        let stem_of = |w: &str| ENDINGS.iter().filter_map(|e| w.strip_suffix(e)).any(|l| listed(l) && self.costs.get(l).is_some_and(|c| c.cost < 99.0));
+        let negated = k.strip_prefix("نا").is_some_and(|r| r.chars().count() >= 4 && self.in_vocab(r) && words.contains(k));
+        negated || stem_of(k)
+    }
+
     fn split_dp(&self, w: &str) -> Option<String> {
         let k = lookup_key(w);
+        if self.rare_whole_word(&k) {
+            return None;
+        }
         let chars: Vec<char> = w.chars().collect();
         let kc: Vec<char> = k.chars().collect();
         if chars.len() != kc.len() || chars.len() < 9 {
@@ -536,7 +597,8 @@ impl Judge<'_> {
     /// (e.g. `روا` + `نشناسیلزبین` -> `روان‌شناسی لزبین`, `تر` + `نسوکوییر` -> `ترنس و کوییر`).
     fn bridge_split_glued(&self, a: &str, b: &str) -> Option<(String, String)> {
         let (ka, kb) = (lookup_key(a), lookup_key(b));
-        if Self::kept_apart(&ka, &kb) || self.in_vocab(&kb) || self.sp_word(&kb) {
+        // (a word the book writes again and again is whole: «تو انارخاتون» is not «توان ارخاتون»)
+        if Self::kept_apart(&ka, &kb) || self.in_vocab(&kb) || self.sp_word(&kb) || self.doc.get(&kb) >= 4 || self.rare_whole_word(&kb) {
             return None;
         }
         let b_chars: Vec<char> = b.chars().collect();
@@ -624,7 +686,7 @@ impl Judge<'_> {
             return None;
         }
         let k = lookup_key(w);
-        if self.in_vocab(&k) || self.sp_word(&k) {
+        if self.in_vocab(&k) || self.sp_word(&k) || self.rare_whole_word(&k) {
             return None;
         }
         // a known word with an ending (plural, possessive…) is a word, not two
@@ -694,6 +756,10 @@ impl Judge<'_> {
         cuts.reverse();
         cuts.push(n);
         let pieces: Vec<String> = cuts.windows(2).map(|p| chars[p[0]..p[1]].iter().collect::<String>()).collect();
+        // «باباکلاه» is no «با با کلاه»
+        if pieces.windows(2).any(|p| p[0] == p[1]) {
+            return None;
+        }
         // a little word (را، که، از…) is what is usually left without its space; without one, only two common words
         // are taken apart: names and compounds («بهادرزهی», «استعمارزدگان») are rarer pieces
         let keys: Vec<String> = pieces.iter().map(|p| lookup_key(p)).collect();
@@ -2294,9 +2360,27 @@ pub fn fill_lost_glyphs(pages: &mut [Vec<LayoutItem>]) {
     }
 }
 
+/// Two faults of justified Word PDFs, mended before the letters are read. A short word stretched with many filler
+/// glyphs («ﻪѧѧѧѧѧﺕ» for «ته») has so few Persian letters that the PDF reader took it for left-to-right text and left it
+/// backwards; and the one-glyph «ﷲ», which already holds its alef, with that alef written before it once more.
+fn mend_drawn_word(s: &str) -> String {
+    let mut t = s.to_string();
+    if t.contains('ѧ') {
+        let (all, fa) = (t.chars().count(), count(RTL_RE, &t));
+        if all > 4 && fa > 1 && (fa as f64) < 0.3 * all as f64 && t.chars().all(|c| c == 'ѧ' || rtl(&c.to_string())) {
+            t = t.split('ѧ').filter(|p| !p.is_empty()).rev().collect();
+        }
+    }
+    if t.contains('\u{fdf2}') {
+        // («انشا|الله», «ماشا|الله» and «یا|الله» have an alef of their own)
+        t = sub(r"(?<![شﺷﺸﺵﺶیﻳﻴ\x{fbfc}-\x{fbff}])[ا\x{fe8d}\x{fe8e}]\x{fdf2}", "\u{fdf2}", &t);
+    }
+    t
+}
+
 pub fn layout_lines(items: &[LayoutItem], page_h: f64) -> Vec<LLine> {
     let plain_isolated = plain_is_isolated(items);
-    let items: Vec<LayoutItem> = items.iter().map(|i| LayoutItem { s: half_spaces_from_shapes(&join_spaced_letters(&sub(r"\+{3,}", "", &i.s.replace('\u{fffd}', ""))), plain_isolated), ..i.clone() }).collect();
+    let items: Vec<LayoutItem> = items.iter().map(|i| LayoutItem { s: half_spaces_from_shapes(&join_spaced_letters(&sub(r"\+{3,}", "", &mend_drawn_word(&i.s.replace('\u{fffd}', "")))), plain_isolated), ..i.clone() }).collect();
     let items = leading_marks_moved(&items);
     let items = screen_order_quotes(&items);
     let mut items: Vec<&LayoutItem> = items.iter().filter(|i| !strip(&i.s).is_empty() && i.bot > i.top).collect();
@@ -3111,6 +3195,35 @@ mod pdf_layout_tests {
     }
 
     #[test]
+    fn words_stretched_by_filler_glyphs_are_not_read_backwards() {
+        assert_eq!(nfkc(&mend_drawn_word("ﻪѧѧѧѧѧﺕ")), "ته");
+        assert_eq!(nfkc(&mend_drawn_word("ﯽѧѧѧѧѧﻡ")), "می");
+        // enough letters: the reader had them in order already
+        assert_eq!(mend_drawn_word("ﺧѧﺮوار"), "ﺧѧﺮوار");
+        assert_eq!(nfkc(&mend_drawn_word("ﻋﺒﺪاﷲ")), "عبدالله");
+        assert_eq!(nfkc(&mend_drawn_word("واﷲ")), "والله");
+        assert_eq!(nfkc(&mend_drawn_word("ﷲ")), "الله");
+        assert_eq!(nfkc(&mend_drawn_word("انشاﷲ")), "انشاالله");
+        assert_eq!(nfkc(&mend_drawn_word("ماشااﷲ")), "ماشاالله");
+        assert_eq!(nfkc(&mend_drawn_word("یاﷲ")), "یاالله");
+        assert_eq!(nfkc(&mend_drawn_word("ﯾﺎﷲ")), "یاالله");
+    }
+
+    #[test]
+    fn text_printed_twice_for_boldness_is_read_once() {
+        let piece = |s: &str, x0: f64, x1: f64, top: f64| LayoutItem { s: s.into(), x0, x1, top, bot: top + 11.0, size: 11.0, rtl: !s.is_ascii() };
+        let left = |mut v: Vec<LayoutItem>| { drop_overprints(&mut v); v.into_iter().map(|i| i.s).collect::<Vec<_>>() };
+        // «عَلَم», cut apart differently in the two copies
+        assert_eq!(left(vec![piece("َﻋ", 328.6, 334.6, 471.3), piece("ﻠ", 326.0, 328.6, 471.3), piece("ﻢ", 324.3, 328.2, 471.3),
+            piece("َﻋ", 328.1, 334.1, 470.8), piece("َﻠ", 325.5, 328.1, 470.8), piece("ﻢ", 323.8, 327.8, 470.8)]), ["َﻋ", "َﻠ", "ﻢ"]);
+        // an e-mail address
+        assert_eq!(left(vec![piece("y", 139.0, 145.0, 484.0), piece("ya", 139.0, 150.0, 483.5), piece("as", 144.0, 154.0, 483.5),
+            piece("sh", 150.0, 160.0, 483.5), piece("h", 154.5, 160.0, 483.5)]).concat(), "yash");
+        // a letter really written twice stays
+        assert_eq!(left(vec![piece("yaho", 100.0, 120.0, 50.0), piece("oo", 120.0, 130.0, 50.0)]).concat(), "yahooo");
+    }
+
+    #[test]
     fn pieces_of_one_word_stay_joined_on_a_spaced_page() {
         // Usual Persian PDF: words have real gaps; a word cut at a letter that does not join stays one word
         let items = vec![
@@ -3209,6 +3322,23 @@ mod pdf_layout_tests {
             let out = join_split_words(whole, &doc);
             assert!(!out.contains(' '), "{whole} was cut: {out}");
         }
+    }
+
+    #[test]
+    fn words_of_the_behrangi_books_are_not_cut_or_glued() {
+        let doc = DocWords::default();
+        let read = |t: &str| repair_default(&join_split_words(&repair_default(t), &doc));
+        let wrong: Vec<String> = [
+            ("با زنان تنه لش و خوشگذرانشان تمام روز", "خوشگذرانشان"),
+            ("بیچاره شوهرهامون حالا تنهائی حوصله", "شوهرهامون"),
+            ("دشمن شماره یک نامسلمانان بوده است", "نامسلمانان"),
+            ("بی خبر از ادبیات هم انگارشان را قوت", "هم انگارشان"),
+            ("اما اولدوز هایهای گریه می‌کرد", "اولدوز های"),
+            ("چون که اژدهایم جلو آب را گرفته است", "اژدهایم"),
+            ("لباس سیاه پوشیده بود او را دید", "سیاه پوشیده بود"),
+            ("همان روز لباس سیاه پوشیده اند", "سیاه پوشیده"),
+        ].iter().map(|(t, want)| (read(t), want)).filter(|(out, want)| !out.contains(**want)).map(|(out, want)| format!("{want}: {out}")).collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]
@@ -3317,6 +3447,10 @@ mod tests {
         for same in ["بسم‌اللّٰه‌گویان", "خانه‌ی ما", "گفت‌و گو", "گفت‌وگو", "می‌روم", "کتاب‌ها", "بچه‌ام", "و‌تر", "ماهیِ بزرگ", "الف) ب", "سال ۱۳۱۳"] {
             assert_eq!(mend_cut_letters(same), same);
         }
+        for same in ["همه جا تر و تمیز است", "خانه را تر و تمیز کرد", "ای وای های!", "دید جا تر است"] {
+            assert_eq!(repair(same, false, true), same);
+        }
+        assert_eq!(repair("بزرگ تر و کتاب ها", false, true), "بزرگ\u{200c}تر و کتاب\u{200c}ها");
         // (the page reader calls repair itself)
         assert_eq!(repair("بازرگان\u{200c}ی بودند(.ص ۱۰) و آبهѧا", false, true), repair("بازرگانی بودند. (ص ۱۰) و آبها", false, true));
         let words = crate::vocab::farsi_words();

@@ -350,10 +350,10 @@ impl Speech {
     }
 
     pub fn synthesize_in_order(&self, text: &str, voice_id: &str, speed: f64, quick: bool, order: Option<u64>, cancel: &(dyn Fn() -> bool + Sync)) -> Result<(Vec<f32>, usize), String> {
-        self.synthesize_with_lexicon(text, voice_id, speed, quick, order, None, cancel)
+        self.synthesize_with_lexicon(text, voice_id, speed, quick, order, None, ("", ""), cancel)
     }
 
-    pub fn synthesize_with_lexicon(&self, text: &str, voice_id: &str, speed: f64, quick: bool, order: Option<u64>, extra_lex: Option<(String, String)>, cancel: &(dyn Fn() -> bool + Sync)) -> Result<(Vec<f32>, usize), String> {
+    pub fn synthesize_with_lexicon(&self, text: &str, voice_id: &str, speed: f64, quick: bool, order: Option<u64>, extra_lex: Option<(String, String)>, (before, after): (&str, &str), cancel: &(dyn Fn() -> bool + Sync)) -> Result<(Vec<f32>, usize), String> {
         if cancel() {
             return Err("cancelled".to_string());
         }
@@ -395,14 +395,18 @@ impl Speech {
         let workers = if cfg!(shell) { tts::export_slots() } else if recent { 3 } else { 5 };
         let workers = std::env::var("KHANA_WORKERS").ok().and_then(|v| v.parse::<usize>().ok()).filter(|n| (1..=8).contains(n)).unwrap_or(workers);
         let mut a = if poetry {
-            let mut sentences = eng.plan_text_kinds(&text);
+            let mut sentences = eng.plan_text_near(&text, before, after);
             if sentences.is_empty() && !crate::planner::letter_words(&text).is_empty() {
                 return Err("این دستگاه هنوز صدای خواندن فارسی ندارد.".to_string());
             }
             for (gap, _, _) in sentences.iter_mut().skip(1) { *gap = 0.7; }
             eng.synthesize_planned_in_order(&sentences, &id, &wav, speed, workers, quick, false, order, cancel)?
         } else {
-            eng.synthesize_text_with_speed(&text, &id, &wav, speed, workers, quick, false, order, cancel)?
+            let sentences = eng.plan_text_near(&text, before, after);
+            if sentences.is_empty() && !crate::planner::letter_words(&text).is_empty() {
+                return Err(tts::MISSING_SPEECH.to_string());
+            }
+            eng.synthesize_planned_in_order(&sentences, &id, &wav, speed, workers, quick, false, order, cancel)?
         };
         if cancel() {
             return Err("cancelled".to_string());
@@ -761,7 +765,7 @@ fn vowel_refs(word: &str) -> Result<Arc<VowelRefs>, String> {
     for voice in VOWEL_VOICES {
         let mut row = Vec::new();
         for sp in &spellings {
-            let (a, rate) = speech().synthesize_with_lexicon(word, voice, 1.0, true, None, Some((word.to_string(), sp.clone())), &dropped)?;
+            let (a, rate) = speech().synthesize_with_lexicon(word, voice, 1.0, true, None, Some((word.to_string(), sp.clone())), ("", ""), &dropped)?;
             row.push(if rate == 24000 { audio::resample_poly(&a, 2, 3) } else { a });
         }
         takes.push(row);
@@ -1047,6 +1051,7 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
                         }
                     }
                     let group_count = groups.len().max(1);
+                    let page_groups: Vec<String> = groups.iter().map(|(_, t)| t.clone()).collect();
                     // A page whose first paragraph goes on from the last page (that page did not end a
                     // sentence) keeps that paragraph's turn, so the voice never changes mid-sentence.
                     let continues = !prev_ended && current_turn.is_some();
@@ -1063,7 +1068,9 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
                         let mut sentences = if strip(&cleaned).is_empty() {
                             Vec::new()
                         } else {
-                            eng_ref.plan_text_kinds(&cleaned)
+                            let at = index.min(page_groups.len());
+                            let before = page_groups[..at].join("\n");
+                            eng_ref.plan_text_near(&cleaned, crate::tense::tail(&before), page_groups.get(at + 1).map_or("", |s| s.as_str()))
                         };
                         for (gap, _, _) in &mut sentences { *gap *= pause_scale; }
                         if r_ref.poetry {
@@ -2273,13 +2280,15 @@ impl App {
                     .unwrap_or_else(|| s["voice"].as_str().unwrap_or("").to_string());
                 let speed = req.get("speed").and_then(|v| v.as_f64()).unwrap_or(1.0);
                 let asked_gen = req.get("gen").and_then(|v| v.as_u64()).unwrap_or(0);
+                // (the book's text around the piece, for the tense of «می‌برد»)
+                let near = |k: &str| -> String { req.get(k).and_then(|v| v.as_str()).unwrap_or("").chars().take(8000).collect() };
                 let quick = req.get("quick").and_then(|v| v.as_bool()).unwrap_or(false);
                 let order = req.get("order").and_then(|v| v.as_u64());
                 let extra_lex = req.get("spelling").and_then(|v| v.as_str()).map(strip).filter(|s| !s.is_empty()).map(|sp| (text.clone(), sp.to_string()));
                 let dropped = move || asked_gen > 0 && asked_gen < TTS_GEN.load(Ordering::Relaxed);
                 speech().mark_play();
                 adapt_to_device_speed();
-                let (a, rate) = match speech().synthesize_with_lexicon(&text, &voice, speed, quick, order, extra_lex, &dropped) {
+                let (a, rate) = match speech().synthesize_with_lexicon(&text, &voice, speed, quick, order, extra_lex, (&near("before"), &near("after")), &dropped) {
                     Ok(r) => r,
                     Err(_) if dropped() => return Err(bad("cancelled")),
                     Err(e) => return Err(ApiError::Internal(e)),

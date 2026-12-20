@@ -1672,6 +1672,11 @@ impl Engine {
     }
 
     pub fn plan_text_kinds(&self, text: &str) -> Vec<(f64, Vec<(String, f64)>, prosody::Kind)> {
+        self.plan_text_near(text, "", "")
+    }
+
+    /// `before`, `after`: the book's text around this one, which tells the tense of verbs written alike (see tense.rs)
+    pub fn plan_text_near(&self, text: &str, before: &str, after: &str) -> Vec<(f64, Vec<(String, f64)>, prosody::Kind)> {
         let mut raw_sents: Vec<(usize, String)> = Vec::new();
         for (pi, para) in split(r"\n\s*\n", text).into_iter().enumerate() {
             for sent in planner::split_sentences(&para) {
@@ -1711,12 +1716,20 @@ impl Engine {
         let mut last: Option<prosody::Kind> = None;
         let mut cur_para: Option<usize> = None;
         let mut gap = PARAGRAPH_GAP;
+        let mut told = before.to_string();
+        let sents: Vec<(usize, String)> = raw_sents.clone();
         for (i, (pi, sent)) in raw_sents.into_iter().enumerate() {
+            if i > 0 {
+                told.push(if sents[i - 1].0 == pi { ' ' } else { '\n' });
+                told.push_str(&sents[i - 1].1);
+            }
             if cur_para != Some(pi) {
                 gap = last.map_or(PARAGRAPH_GAP, |k| prosody::gap_after(k, PARAGRAPH_GAP));
                 cur_para = Some(pi);
             }
-            let Some(plan) = planned[i].lock().unwrap().take() else { continue };
+            let Some(mut plan) = planned[i].lock().unwrap().take() else { continue };
+            let next: Vec<&str> = sents[i + 1..].iter().take(4).map(|s| s.1.as_str()).collect();
+            crate::tense::settle(&sent, crate::tense::tail(&told), &format!("{}\n{after}", next.join(" ")), &mut plan);
             if !plan.is_empty() {
                 let kind = prosody::kind_of(&sent);
                 sentences.push((gap, plan, kind));
@@ -2209,6 +2222,15 @@ pub fn speech_clean(text: &str) -> String {
     // («این‌که» and «آن‌که» are read right glued, and splitting them moves the next word's ezafe)
     let t = sub(r"(?<![\x{0621}-\x{06D3}\x{200c}])((?!این\x{200c}|آن\x{200c})[\x{0621}-\x{06D3}]+)\x{200c}که(?![\x{0621}-\x{06D3}\x{200c}])", r"\1 که", &t);
     let t = sub(r"چهل\x{200c}تکه", "چهل تکه", &t);
+    // «هاهاهاها»: as one run the voice goes on laughing after the word's end; three separate laughs end where they should
+    let t = sub(r"(?<![\w\x{200c}])ها(?:[\s\x{200c}،]*ها){2,}ه?(?![\w\x{200c}])", "هاه هاه هاه", &t);
+    // «ماهی گیر», «ماهی یی», «سگها», «بع بع»
+    let t = sub(r"(?<![\w\x{200c}])ماهی[ \x{200c}]گیر", "ماهیگیر", &t);
+    let t = sub(r"(?<![\w\x{200c}])ماهی یی(?![\w\x{200c}])", "ماهی\u{200c}ای", &t);
+    // (as two words the voice swallows the first)
+    let t = sub(r"(?<![\w\x{200c}])پس پسکی(?![\w\x{200c}])", "پس\u{200c}پسکی", &t);
+    let t = sub(r"(?<![\w\x{200c}])سگها", "سگ\u{200c}ها", &t);
+    let t = sub(r"(?<![\w\x{200c}])([بم])ع \1ع(?![\w\x{200c}])", "\\1ع\u{200c}\\1ع", &t);
     // «هیچ‌یک از»: glued, the G2P says یک twice ("hiCyek yek"); «میان بُر» is one word, میان‌بر
     let t = sub(r"(?<![\x{0621}-\x{06D3}])هیچ\x{200c}یک(?![\x{0621}-\x{06D3}\x{200c}])", "هیچ یک", &t);
     // «تاحدی», «تاحدودی», «تاحد ممکن»: «تا حد» glued (no Persian word begins with تاحد); as one word the G2P reads it تعهدی
@@ -2261,6 +2283,9 @@ mod decoder_window_check {
 
     #[test]
     fn speech_clean_joins_and_splits_words() {
+        assert_eq!(speech_clean("هاهاهاهاها."), "هاه هاه هاه.");
+        assert_eq!(speech_clean("آن‌ها ها را دیدند"), "آن‌ها ها را دیدند");
+        assert_eq!(speech_clean("همینکه ماهی گیر تور انداخت"), "همینکه ماهیگیر تور انداخت");
         assert_eq!(speech_clean("و.بالاخره"), "و.بالاخره");
         assert_eq!(speech_clean("درست زمانی\u{200c}که او آمد و این\u{200c}که رفت."), "درست زمانی که او آمد و این\u{200c}که رفت.");
         assert_eq!(speech_clean("یک چهل\u{200c}تکه و بیش\u{200c}ازحد و زیادازحد."), "یک چهل تکه و بیش از حد و زیاد از حد.");

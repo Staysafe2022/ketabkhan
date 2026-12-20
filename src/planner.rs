@@ -466,13 +466,83 @@ impl Chunker<'_> {
                 chunks = pack(0);
             }
         }
-        chunks.into_iter().map(|c| c.replace('1', "")).collect()
+        // «…این | دفعه که تور مرد ماهیگیر را | در می‌برید»: a piece that short is said badly, and the cuts are in the wrong places
+        let poor = |c: &[String]| c.len() >= 2 && c.iter().any(|p| self.n(p) < MIN_CHUNK_TOKENS || p.rsplit(' ').next().is_some_and(determiner));
+        if poor(&chunks) {
+            if let Some(better) = self.best_cuts(&words).filter(|b| b.len() <= chunks.len() && !poor(b)) {
+                chunks = better;
+            }
+        }
+        chunks.into_iter().map(|c| spoken(&c)).collect()
     }
+
+    /// The whole phrase cut where the sense allows, into pieces of about the same length
+    fn best_cuts(&self, words: &[String]) -> Option<Vec<String>> {
+        let n = words.len();
+        let last = |i: usize| words[i].rsplit(' ').next().unwrap_or("");
+        let first = |i: usize| words[i].split(' ').next().unwrap_or("");
+        // the cost of a cut before word i
+        let cut = |i: usize| -> f64 {
+            let (p, w) = (last(i - 1), first(i));
+            if p.ends_with('1') || determiner(p) || p == "va" || p == "?o" || w == "?o" || w == "rA" { return 40.0; }
+            if p != "rA" && function_word(p) || light_verb(w) { return 20.0; }
+            // «بر | پشت», «جست | زد», «نه | یی»
+            if matches!(p, "bar" | "tu" | "bi" | "piSe") || matches!(w, "yi" | "?i" | "zad" | "zadam" | "zadand" | "zade" | "mizanad" | "mizanand" | "konam" | "konim" | "konid") { return 20.0; }
+            if w == "ke" || conjunction(w) { return 0.0; }
+            // «… را | در می‌برید»: the verb stays with what it is done to, when there is room
+            if p == "rA" { return 5.0; }
+            if TTS_PREPS.contains(&w) { 2.0 } else { 4.0 }
+        };
+        let mut best: Vec<Option<(f64, usize)>> = vec![None; n + 1];
+        best[0] = Some((0.0, 0));
+        for end in 1..=n {
+            for start in (0..end).rev() {
+                let size = self.n(&words[start..end].join(" "));
+                if size > CHUNK_TOKENS + CHUNK_HEADROOM { break; }
+                let Some((before, _)) = best[start] else { continue };
+                let short = if size < MIN_CHUNK_TOKENS { 30.0 } else { 0.15 * (CHUNK_TOKENS as f64 - size as f64).max(0.0).powi(2) };
+                let cost = before + 6.0 + short + if start > 0 { cut(start) } else { 0.0 };
+                if best[end].is_none_or(|(c, _)| cost < c) { best[end] = Some((cost, start)); }
+            }
+        }
+        let mut out = Vec::new();
+        let mut end = n;
+        while end > 0 {
+            let (_, start) = best[end]?;
+            if start > 0 && cut(start) >= 20.0 { return None; }
+            out.push(words[start..end].join(" "));
+            end = start;
+        }
+        out.reverse();
+        Some(out)
+    }
+}
+
+/// The phonemes as the voice is given them
+fn spoken(chunk: &str) -> String {
+    // «تورِ مرد ماهیگیر»: the voice says the e of "ture" so short that «تور مرد» is heard, or stops after it
+    // (only here: «طورِ دیگری» with it sounds like «تور» or «پور», and "duree" like «دوره»)
+    let words: Vec<&str> = chunk.split(' ').collect();
+    let net = |i: usize| words[i] == "ture1" && words.get(i + 1).is_some_and(|w| w.starts_with("mard") || w.starts_with("mAhi"));
+    (0..words.len()).map(|i| if net(i) { "turee".to_string() } else { words[i].replace('1', "") }).collect::<Vec<_>>().join(" ")
+}
+
+fn determiner(w: &str) -> bool {
+    matches!(w, "?in" | "?An" | "har" | "hiC" | "hamin" | "hamAn" | "Cand" | "yek")
 }
 
 #[cfg(test)]
 mod tests {
     use super::number_rhythm;
+
+    #[test]
+    fn long_phrases_are_cut_where_the_sense_allows() {
+        let path = crate::vocab::models_dir().join("parsigo/model/tokenizer_ph.model");
+        let Ok(tok) = crate::spm::SentencePiece::load(&path) else { return };
+        let cut = super::Chunker { tok: &tok }.chunk_phonemes("delam mixAhad ?in daf?e ke ture1 marde1 mAhigir rA dar mibarid");
+        assert_eq!(cut, ["delam mixAhad ?in daf?e", "ke turee marde mAhigir rA dar mibarid"]);
+        assert_eq!(super::Chunker { tok: &tok }.chunk_phonemes("ture1 digari goft"), ["ture digari goft"]);
+    }
 
     #[test]
     fn number_rhythm_preserves_non_number_words_ending_in_e() {

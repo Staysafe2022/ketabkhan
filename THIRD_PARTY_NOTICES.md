@@ -103,9 +103,13 @@ The speech model's makers forbid copying anyone's voice without their explicit, 
 Samad Behrangi (1939–1968). The typed texts come from Persian Wikisource (https://fa.wikisource.org), whose editors' work is under
 CC BY-SA; obvious typing mistakes were corrected and the pages set anew for this app.
 That is samad-01 to samad-21 and samad-23. samad-30 is a scan from Wikimedia Commons. samad-22, 24 and 25 to 29 are the PDFs of the
-former site samadbehrangi.com (25 to 29 from its copy in the Internet Archive), unchanged.
-samad-31 and 32 are free editions of Nashr-e Kargari-ye Sosialisti, and samad-33 is its edition from samadbehrangi.com, unchanged.
+former site samadbehrangi.com (25 to 29 from its copy in the Internet Archive).
+samad-31 and 32 are free editions of Nashr-e Kargari-ye Sosialisti, and samad-33 is its edition from samadbehrangi.com.
+In samad-22, 24 to 29 and 31 to 33 only misprinted words were corrected, against the first printings, and the text layer behind the
+pages mended; the pages are otherwise as they were.
 samad-34 is a scan of the first printing (Shams, Tabriz).
+samad-35 and 36 (with Behruz Dehqani) were recognised from scans of the Nil printings of 1348 and samad-37 from the Amir Kabir printing of
+1357; the texts were corrected against the scans and the pages set anew for this app.
 
 ## Noto Naskh Arabic (web/NotoNaskhArabic-Regular.ttf, web/NotoNaskhArabic-Bold.ttf)
 

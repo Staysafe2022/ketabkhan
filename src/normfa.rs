@@ -111,7 +111,8 @@ pub fn numbers_to_words(text: &str) -> String {
 pub fn join_compounds(text: &str) -> String {
     let mut t = text.to_string();
     for (a, b) in COMPOUND_PAIRS {
-        t = sub(&format!(r"(?<![\p{{L}}\x{{200c}}])({a}) ({b})(?![\p{{L}}])"), "\\1\u{200c}\\2", &t);
+        // («لباس سیاه پوشیده بود»: there «پوشیده بود» is the verb)
+        t = sub(&format!(r"(?<![\p{{L}}\x{{200c}}])({a}) (?!پوشیده[ \x{{200c}}](?:بود|است|اند|ام|ای|ایم|اید|باشد|باشند|شد))({b})(?![\p{{L}}])"), "\\1\u{200c}\\2", &t);
     }
     t
 }

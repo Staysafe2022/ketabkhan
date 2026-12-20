@@ -256,7 +256,7 @@ async function restartNow(gen, reason = "") {
         const run = reader.run;
         try {
           const warm = piecesFor(S.page, S.paras, next.p, next.start).slice(0, 2).reverse().map(q => {
-            const w = speechBuffer(q.text, run, true);
+            const w = speechBuffer(q.text, run, true, q.near);
             if (w.owner) w.owner.keep = true;
             return w.catch(() => {});
           });
@@ -1685,12 +1685,18 @@ function startChime() {
   }
 }
 
-// Samad Behrangi's books, which come with the app (web/books; sources in THIRD_PARTY_NOTICES.md): title, pages
+// Samad Behrangi's books, which come with the app (web/books; sources in THIRD_PARTY_NOTICES.md), in the order he wrote
+// them: year, then title, file, pages and date (from the books' own end notes and the list of his works in samad-34; a tale
+// out of «افسانه‌های آذربایجان» has that volume's year; a collection stands at its last piece)
 const SHELF = [
-  ["", [["ماهی سیاه کوچولو", "samad-01.pdf", 24]]],
-  ["قصه‌های بهرنگ", [["اولدوز و کلاغ‌ها", "samad-02.pdf", 64], ["اولدوز و عروسک سخنگو", "samad-03.pdf", 53], ["کچل کفترباز", "samad-04.pdf", 22], ["پسرک لبوفروش", "samad-05.pdf", 9], ["کوراوغلو و کچل‌حمزه", "samad-06.pdf", 57], ["سرگذشت دومرول دیوانه‌سر", "samad-07.pdf", 18], ["پیرزن و جوجه طلایی‌اش", "samad-08.pdf", 6], ["دو گربه روی دیوار", "samad-09.pdf", 5], ["سرگذشت دانه‌ی برف", "samad-10.pdf", 4], ["ادبیات کودکان", "samad-11.pdf", 5], ["یک هلو و هزار هلو", "samad-22.pdf", 25], ["۲۴ ساعت در خواب و بیداری", "samad-23.pdf", 48]]],
-  ["تلخون و قصه‌های دیگر", [["تلخون", "samad-12.pdf", 25], ["بی‌نام", "samad-13.pdf", 12], ["عادت", "samad-14.pdf", 7], ["پوست نارنج", "samad-15.pdf", 10], ["قصه‌ی آه", "samad-16.pdf", 10], ["آدی و بودی", "samad-17.pdf", 9], ["به‌دنبال فلک", "samad-18.pdf", 5], ["بز ریش‌سفید", "samad-19.pdf", 6], ["گرگ و گوسفند", "samad-20.pdf", 2], ["موش گرسنه", "samad-21.pdf", 4], ["افسانه‌ی محبت", "samad-24.pdf", 16]]],
-  ["مقاله‌ها", [["چند حرف درباره‌ی شناخت", "samad-25.pdf", 39], ["هنر و ادبیات", "samad-26.pdf", 85], ["نیشخندها و ریشخندها", "samad-27.pdf", 35], ["سه مقاله درباره‌ی دستور زبان", "samad-28.pdf", 20], ["سخنی درباره‌ی درس تاریخ", "samad-29.pdf", 17], ["شش مقاله درباره‌ی شناخت و تاریخ", "samad-30.pdf", 110], ["کندوکاو در مسائل تربیتی ایران", "samad-33.pdf", 120], ["آذربایجان در جنبش مشروطه", "samad-32.pdf", 28], ["دیداری از روستاها", "samad-31.pdf", 32], ["مجموعه مقاله‌ها (اسکن)", "samad-34.pdf", 306]]],
+  ["۱۳۳۸", [["عادت", "samad-14.pdf", 7, "زمستان ۱۳۳۸"]]],
+  ["۱۳۴۰", [["تلخون", "samad-12.pdf", 25, "اردیبهشت ۱۳۴۰"]]],
+  ["۱۳۴۲", [["بی‌نام", "samad-13.pdf", 12, "اردیبهشت ۱۳۴۲"]]],
+  ["۱۳۴۴", [["افسانه‌های آذربایجان، جلد اول", "samad-35.pdf", 201, "اردیبهشت ۱۳۴۴"], ["قصه‌ی آه", "samad-16.pdf", 10, "۱۳۴۴"], ["آدی و بودی", "samad-17.pdf", 9, "۱۳۴۴"], ["گرگ و گوسفند", "samad-20.pdf", 2, "۱۳۴۴"], ["موش گرسنه", "samad-21.pdf", 4, "۱۳۴۴"], ["دیداری از روستاها", "samad-31.pdf", 32, "خرداد و تیر ۱۳۴۴"], ["کندوکاو در مسائل تربیتی ایران", "samad-33.pdf", 120, "تابستان ۱۳۴۴"], ["اولدوز و کلاغ‌ها", "samad-02.pdf", 64, "پاییز ۱۳۴۴"], ["سه مقاله درباره‌ی دستور زبان", "samad-28.pdf", 20, "۱۳۴۱ تا ۱۳۴۴"]]],
+  ["۱۳۴۵", [["سخنی درباره‌ی درس تاریخ", "samad-29.pdf", 17, "اردیبهشت ۱۳۴۵"], ["کچل کفترباز", "samad-04.pdf", 22, "۱۳۴۵"]]],
+  ["۱۳۴۶", [["اولدوز و عروسک سخنگو", "samad-03.pdf", 53, "پاییز ۱۳۴۶"], ["پسرک لبوفروش", "samad-05.pdf", 9, "آذر ۱۳۴۶"], ["افسانه‌ی محبت", "samad-24.pdf", 16, "زمستان ۱۳۴۶"], ["ماهی سیاه کوچولو", "samad-01.pdf", 24, "زمستان ۱۳۴۶"]]],
+  ["۱۳۴۷", [["افسانه‌های آذربایجان، جلد دوم", "samad-36.pdf", 217, "اردیبهشت ۱۳۴۷"], ["به‌دنبال فلک", "samad-18.pdf", 5, "۱۳۴۷"], ["بز ریش‌سفید", "samad-19.pdf", 6, "۱۳۴۷"], ["ادبیات کودکان", "samad-11.pdf", 5, "اردیبهشت ۱۳۴۷"], ["پوست نارنج", "samad-15.pdf", 10, "مرداد ۱۳۴۷"], ["یک هلو و هزار هلو", "samad-22.pdf", 25, "تابستان ۱۳۴۷"], ["۲۴ ساعت در خواب و بیداری", "samad-23.pdf", 48, "تابستان ۱۳۴۷"], ["کوراوغلو و کچل‌حمزه", "samad-06.pdf", 57, "تابستان ۱۳۴۷"], ["نیشخندها و ریشخندها", "samad-27.pdf", 35, "۱۳۴۳ تا ۱۳۴۷"], ["چند حرف درباره‌ی شناخت", "samad-25.pdf", 39, "۱۳۴۴ تا ۱۳۴۷"], ["هنر و ادبیات", "samad-26.pdf", 85, "۱۳۴۴ تا ۱۳۴۷"], ["نامه‌های صمد بهرنگی", "samad-37.pdf", 144, "نامه‌ها تا ۱۳۴۷"], ["آذربایجان در جنبش مشروطه", "samad-32.pdf", 28, "چاپ آذر ۱۳۴۷"]]],
+  ["تاریخ نوشتن معلوم نیست", [["سرگذشت دومرول دیوانه‌سر", "samad-07.pdf", 18, "چاپ ۱۳۴۸"], ["پیرزن و جوجه طلایی‌اش", "samad-08.pdf", 6, "چاپ ۱۳۴۸"], ["دو گربه روی دیوار", "samad-09.pdf", 5, "چاپ ۱۳۴۸"], ["سرگذشت دانه‌ی برف", "samad-10.pdf", 4, "چاپ ۱۳۴۸"], ["مجموعه مقاله‌ها (اسکن)", "samad-34.pdf", 306, "چاپ تیر ۱۳۴۸"], ["شش مقاله درباره‌ی شناخت و تاریخ", "samad-30.pdf", 110, "گزیده، بی‌تاریخ"]]],
 ];
 // The niche in the picture: a close-up of the books, with their titles; each opens with one click
 // (loaded only when opened, and let go again when closed)
@@ -1715,15 +1721,15 @@ const SHELF = [
       await openFile(pdf);
     };
     for (const [group, books] of SHELF) {
-      if (group) { const h = document.createElement("h3"); h.textContent = group; $("shelfBooks").append(h); }
-      const ul = document.createElement("ul");
+      const h = document.createElement("h3"), ul = document.createElement("ul");
+      h.textContent = group; $("shelfBooks").append(h);
       ul.className = "shelf-books";
-      for (const [title, file, pages] of books) {
+      for (const [title, file, pages, date] of books) {
         const li = document.createElement("li"), b = document.createElement("button"), n = document.createElement("span");
         b.type = "button"; b.className = "shelf-book"; b.textContent = title;
-        n.className = "shelf-pages"; n.textContent = `${fa(pages)} صفحه`;
+        n.className = "shelf-pages"; n.textContent = `${date} · ${fa(pages)} صفحه`;
         b.append(n);
-        b.setAttribute("aria-label", `باز کردن «${title}»، ${fa(pages)} صفحه`);
+        b.setAttribute("aria-label", `باز کردن «${title}»، ${date}، ${fa(pages)} صفحه`);
         b.onclick = () => { ensureAudio(); openBook(title, file); };
         li.append(b); ul.append(li);
       }
@@ -3208,12 +3214,13 @@ function pumpSpeech() {
     });
   }
 }
-function speechBuffer(text, run, urgent) {
+// (near: the piece's «before» and «after», which tell the voice whether «می‌برد» is now or then)
+function speechBuffer(text, run, urgent, near = {}) {
   if (!speechGenPrefix) speechGenPrefix = speechPrefix();
-  const key = speechPrefix() + text;
+  const key = speechPrefix() + text + "|" + (near.before || "").slice(-200);
   if (!bufCache.has(key)) {
     // (gen: the phone drops this sentence when the voice or speed changes while it is being made)
-    const body = JSON.stringify({ text, voice: S.settings.voice, speed: S.settings.speed, gen: speechGen });
+    const body = JSON.stringify({ text, voice: S.settings.voice, speed: S.settings.speed, gen: speechGen, before: near.before || "", after: near.after || "" });
     // a piece queued for reading that was stopped or jumped away from is skipped, so the new
     // position does not wait behind sentences nobody will hear
     const owner = { run };
@@ -3276,6 +3283,11 @@ function cutAtSlashes(part) {
   if (s < part.length) out.push(part.slice(s));
   return out.length ? out : [part];
 }
+// The story around a piece: the three paragraphs before it and the one after
+function nearText(paras, i, start, end) {
+  return { before: [...paras.slice(Math.max(0, i - 3), i), paras[i].slice(0, start)].join("\n").slice(-7000),
+    after: [paras[i].slice(end), ...paras.slice(i + 1, i + 2)].join("\n").slice(0, 1500) };
+}
 function piecesFor(page, paras, fromPara, fromOff = 0) {
   const out = [];
   let afterTitle = false;
@@ -3294,7 +3306,7 @@ function piecesFor(page, paras, fromPara, fromOff = 0) {
           const asked = /[؟?!][»”"'’)\]]*$/.test(before);
           const trailed = /(?:\.\.\.|…)[»”"'’)\]]*$/.test(before);
           const pause = title ? 0.58 : afterTitle ? 0.48 : first ? 0.52 : k > 0 ? 0.14 : trailed ? 0.42 : asked ? 0.38 : 0.26;
-          out.push({ page, p: i, start: at, end: at + part.length, text: part.trim(), pause: Math.max(0.05, pause * (({ none: 0, short: 0.45, long: 1.45, xlong: 2.6 })[S.settings.sentencePause] ?? 1)) });
+          out.push({ page, p: i, start: at, end: at + part.length, text: part.trim(), near: nearText(paras, i, at, at + part.length), pause: Math.max(0.05, pause * (({ none: 0, short: 0.45, long: 1.45, xlong: 2.6 })[S.settings.sentencePause] ?? 1)) });
           afterTitle = title;
         }
         first = false; off = at + part.length;
@@ -3526,16 +3538,16 @@ async function readFrom(i, fromOff = 0, opts = {}) {
       if (reader.next === 0) setReadingWait(opts.reason || "در حال ساختن صدای جمله‌ی اول…");
       else if (reader.lastEnd <= actx.currentTime + 0.08) setReadingWait("در حال آماده‌سازی جمله‌ی بعدی برای ادامه‌ی روان… (پردازش آفلاین روی دستگاه)");
       const lowBuffer = reader.next < 3 || (reader.lastEnd - actx.currentTime) < 10;
-      const bufP = speechBuffer(piece.text, run, lowBuffer);
+      const bufP = speechBuffer(piece.text, run, lowBuffer, piece.near);
       const lookahead = S.settings.smoothBuffer === "extra" ? 8 : 6;
-      for (let k = 1; k <= lookahead; k++) if (reader.queue[reader.next + k]) speechBuffer(reader.queue[reader.next + k].text, run, reader.next + k < 4).catch(() => {});
+      for (let k = 1; k <= lookahead; k++) if (reader.queue[reader.next + k]) speechBuffer(reader.queue[reader.next + k].text, run, reader.next + k < 4, reader.queue[reader.next + k].near).catch(() => {});
       // On older laptops/PCs with "smoothBuffer: extra", pre-buffer the first 3 clauses before starting audio
       if (reader.next === 0 && S.settings.smoothBuffer === "extra" && !(S.doc && S.doc.isTyped)) {
         const target = Math.min(3, reader.queue.length);
         let ready = 0;
         const warms = [];
         for (let k = 0; k < target; k++) {
-          warms.push(speechBuffer(reader.queue[k].text, run, true).then(() => {
+          warms.push(speechBuffer(reader.queue[k].text, run, true, reader.queue[k].near).then(() => {
             ready++;
             if (reader.run === run && ready < target) setReadingWait(`در حال آماده‌سازی برای خواندنِ بی‌وقفه… (${fa(ready)} از ${fa(target)} جمله)`, Math.round((ready / target) * 100));
           }).catch(() => {}));

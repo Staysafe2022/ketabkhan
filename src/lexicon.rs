@@ -1071,7 +1071,6 @@ const RUST_LEXICON: &[(&str, &str)] = &[
     ("مادرید", "mAdrid"),
     ("بزبان", "bezabAn"),
     ("بزبان‌های", "bezabAnhAye"),
-    ("بهم", "beham"),
     ("سیری را", "seyri rA"),
     ("تز", "tez"),
     ("تزها", "tezhA"),
@@ -1441,6 +1440,10 @@ const RUST_LEXICON: &[(&str, &str)] = &[
     ("پچ پچ", "peC peC"),
     ("پچ\u{200c}پچ", "peC peC"),
     ("قاه قاه", "qAh qAh"),
+    ("هاه هاه هاه", "hAh hAh hAh"),
+    ("پس\u{200c}پسکی", "paspasaki"),
+    ("بع\u{200c}بع", "ba?ba?"),
+    ("مع\u{200c}مع", "ma?ma?"),
     ("قاه\u{200c}قاه", "qAh qAh"),
     ("سر و روش", "sar ?o ruS"),
     ("روش را بوسید", "ruS rA busid"),
@@ -1969,6 +1972,13 @@ impl LexiconG2P {
                 for c in re.captures_iter(text.as_str()).flatten() {
                     let m = c.get(0).unwrap();
                     let ph = lex.0.iter().find(|x| x.0 == &c[1]).map(|x| x.1.clone()).unwrap_or_default();
+                    // «ترس برش داشت», «خرد کردن»: another word than the list's, and `readings` knows it by its neighbours
+                    if &c[1] == "برش" && ph == "boreS" && search(r"((ترس|فکر|خیال|شک|زود|دور و|سر و) برش$)", &text[..m.end()])
+                        || &c[1] == "برش" && ph == "boreS" && search(r"^برش (گرد|برگرد|برمی|داشت|دار|می.?دار|می.?داشت|نگرد)", &text[m.start()..])
+                        || &c[1] == "خرد" && ph == "xerad" && search(r"^خرد ((می.?|ن|نمی.?)?(کن|کرد|شد|شو)|و (خمیر|خاکشیر|خاکستر|خراب))", &text[m.start()..])
+                    {
+                        continue;
+                    }
                     found.push((m.start(), m.end(), ph));
                 }
             }

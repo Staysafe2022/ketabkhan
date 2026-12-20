@@ -4575,15 +4575,16 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
 .shelf-text h2 { margin: 0 0 6px; font-size: calc(22px * var(--ui-scale, 1)); }
 .shelf-text p { margin: 0 0 8px; font-size: calc(17px * var(--ui-scale, 1)); }
 .shelf-text { min-width: 0; flex: 1; }
-.shelf-text h3 { margin: 12px 0 6px; font-size: calc(15px * var(--ui-scale, 1)); color: var(--muted, inherit); }
-.shelf-books { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(210px * var(--ui-scale, 1))), 1fr)); gap: 6px; }
+.shelf-text h3 { margin: 16px 0 6px; font-size: calc(18px * var(--ui-scale, 1)); }
+.shelf-books { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; } /* one column: the order is the order of writing */
 .shelf-books .shelf-book {
   display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
   width: 100%; min-height: 44px; margin: 0; padding: 8px 14px; border-radius: 12px;
   font-size: calc(16px * var(--ui-scale, 1)); font-weight: 700; line-height: 1.6; text-align: start; cursor: pointer;
 }
-.shelf-books .shelf-pages { flex: none; font-size: calc(13px * var(--ui-scale, 1)); font-weight: 500; color: var(--muted, inherit); }
-.shelf-text #shelfClose { position: sticky; bottom: 0; margin-top: 14px; }
+.shelf-books .shelf-pages { flex: 0 1 auto; text-align: end; font-size: calc(13px * var(--ui-scale, 1)); font-weight: 500; color: var(--muted, inherit); }
+/* (across the whole list, so that it never lies on a book's name) */
+.shelf-text #shelfClose { position: sticky; bottom: -16px; display: block; width: 100%; min-height: 48px; margin: 14px 0 0; text-align: center; background: var(--panel, #1d1a17); box-shadow: 0 0 0 6px var(--panel, #1d1a17); }
 @media (max-width: 640px), (max-aspect-ratio: 4/5) {
   .shelf-card { flex-direction: column; align-items: stretch; }
   .shelf-img { display: none; }
