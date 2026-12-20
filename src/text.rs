@@ -95,6 +95,9 @@ fn quote_suffix(t: &str) -> String {
 
 pub fn repair(line: &str, reversed_text: bool, persian_yeh: bool) -> String {
     let mut t = translate_map(&nfkc(line), HEH);
+    if !reversed_text && rtl(&t) {
+        t = mend_cut_letters(&t);
+    }
     t = sub(FOOTNOTE_REF, " ", &t);
     t = sub(r"(?:https?://|www\.)\S+|[\w.+-]+@[\w-]+\.[\w.]+|[\ue000-\uf8ff]", " ", &t);
     let fw = fa_word_chars();
@@ -858,6 +861,50 @@ pub fn join_split_words_traced(text: &str, doc: &DocWords, seen: &mut dyn FnMut(
 
 pub fn repair_default(line: &str) -> String {
     repair(line, false, true)
+}
+
+/// Typing errors found in free editions; the left side is no word, or one the word list has only as a very rare slip (a test checks this)
+const TYPING_ERRORS: &[(&str, &str)] = &[
+    ("معلون", "معلوم"), ("مرآز", "مرکز"), ("خوشیخت", "خوشبخت"), ("نشینده", "نشنیده"), ("نشیندن", "نشنیدن"), ("یدیگر", "یکدیگر"),
+    ("موضوف", "موصوف"), ("موسقیی", "موسیقی"), ("آیآ", "آیا"), ("ایمل", "ایمیل"), ("انترنتی", "اینترنتی"), ("کسرشأن", "کسر شأن"),
+];
+
+/// Letters a PDF's drawing left apart from their word: «بازرگان|ی», «پُ|رکن», «م|رگز»; a stretching line
+/// stored as «ѧ»; and a full stop drawn on the wrong side of a bracket («بودند(.ص ۱۰)»)
+pub fn mend_cut_letters(line: &str) -> String {
+    let mut t = line.to_string();
+    if t.contains('ѧ') {
+        t = sub(r"(?<=[\x{0600}-\x{06ff}])ѧ+|ѧ+(?=[\x{0600}-\x{06ff}])", "", &t);
+    }
+    if t.contains('\u{200c}') {
+        // (a tanwin ends its word: «کاملاً|متقابل» are two)
+        t = sub(r"(?<=[\x{064e}-\x{0652}])\x{200c}(?=[ء-ی])", "", &t);
+        t = sub(r"(?<=[ء-ی]\x{064b})\x{200c}(?=[ء-ی]{2})|(?<=ا\x{064b})\x{200c}(?=[ء-ی]{2})", " ", &t);
+        // (خانه‌ی keeps its half-space, and so does گفت‌و)
+        t = sub(r"(?<=[ء-ی])(?<!ه)\x{200c}(?=[ابپتجدرزسشفقکگلمنهی](?![\w\x{200c}\x{064b}-\x{0652}]))", "", &t);
+        t = sub(r"(?<![\w\x{200c}\x{064b}-\x{0652}\x{0670}])([بپتجدرسشعفقکگلمنه])\x{200c}(?=[ء-ی])", "\\1", &t);
+        t = sub(r"(?<![\w\x{200c}])(ن?خواه)\x{200c}(?=(?:ید|یم|ند|د|م|ی)(?![\w\x{200c}]))", "\\1", &t);
+    }
+    if search(r"\w\([.!؟]\w", &t) {
+        t = sub(r"(?<=\w)\(([.!؟])(?=\w[^()]*\))", "\\1 (", &t);
+        t = sub(r"(?<=\w)\(([.!؟])(?=\w)", ")\\1 ", &t);
+    }
+    // a date printed twice over itself
+    t = sub(r"(?<!\d)(۱[۳۴]\d\d)\1(?!\d)", "\\1", &t);
+    t = sub(r"(?<![\w\x{200c}])خرف(?= هم (?:نمی|می))", "حرف", &t);
+    t = sub(r"(?<![\w\x{200c}])معم(?= اگر زبان)", "معلم", &t);
+    // «خون بهای», «دو شاهی»: not به and شاه
+    t = sub(r"(?<=خون )به\x{200c}ای(?![\w\x{200c}])", "بهای", &t);
+    t = sub(r"(?<=یک |دو |سه |پنج |ده |صد |چند )شاه\x{200c}ی(?![\w\x{200c}])", "شاهی", &t);
+    t = sub(r"علاقهمند(?=ان|ی|ا?م|$|\W)", "علاقه‌مند", &t);
+    t = sub(r"(?<=نفت )درده(?= پیدا)", "در ده", &t);
+    t = sub(r"مثلآً?(?![\w\x{200c}])", "مثلاً", &t);
+    for (from, to) in TYPING_ERRORS {
+        if t.contains(from) {
+            t = sub(&format!(r"(?<![\w\x{{200c}}]){from}(?![\w\x{{200c}}\x{{064b}}-\x{{0652}}])"), to, &t);
+        }
+    }
+    t
 }
 
 
@@ -3256,6 +3303,28 @@ mod pdf_layout_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cut_letters_go_back_to_their_word() {
+        for (bad, good) in [
+            ("بازرگان‌ی و تنهای‌ی", "بازرگانی و تنهایی"), ("دهن پُ‌رکن", "دهن پُرکن"), ("م‌رگز ن‌شان سرخرم‌ن", "مرگز نشان سرخرمن"),
+            ("آبهѧا و شمسѧی)", "آبها و شمسی)"), ("کاملاً‌متقابل", "کاملاً متقابل"), ("خواه‌ید خواند", "خواهید خواند"),
+            ("بار آمده بودند(.ص ۱۰)", "بار آمده بودند. (ص ۱۰)"), ("(درس خوانده شود(.آیین نامه", "(درس خوانده شود). آیین نامه"),
+            ("تاریخ: ۱۳۸۴۱۳۸۴", "تاریخ: ۱۳۸۴"), ("معلون نیست", "معلوم نیست"), ("خون به‌ای یک", "خون بهای یک"), ("دو شاه‌ی", "دو شاهی"), ("و خرف هم نمی‌زد", "و حرف هم نمی‌زد"),
+        ] {
+            assert_eq!(mend_cut_letters(bad), good);
+        }
+        for same in ["بسم‌اللّٰه‌گویان", "خانه‌ی ما", "گفت‌و گو", "گفت‌وگو", "می‌روم", "کتاب‌ها", "بچه‌ام", "و‌تر", "ماهیِ بزرگ", "الف) ب", "سال ۱۳۱۳"] {
+            assert_eq!(mend_cut_letters(same), same);
+        }
+        // (the page reader calls repair itself)
+        assert_eq!(repair("بازرگان\u{200c}ی بودند(.ص ۱۰) و آبهѧا", false, true), repair("بازرگانی بودند. (ص ۱۰) و آبها", false, true));
+        let words = crate::vocab::farsi_words();
+        for (from, _) in TYPING_ERRORS {
+            let rare = crate::vocab::word_costs().get(*from).is_some_and(|w| w.cost >= 15.0);
+            assert!(!words.contains(*from) || rare, "«{from}» is a word");
+        }
+    }
 
     #[test]
     fn a_lone_yeh_goes_to_the_word_before() {

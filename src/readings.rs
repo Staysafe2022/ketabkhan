@@ -56,6 +56,17 @@ const STEMS: &[(&str, &str)] = &[
     // names
     ("نیوتن", "niyoton"), ("کپرنیک", "kopernik"), ("کپلر", "kepler"), ("بطلمیوس", "batlamiyus"), ("ارسطو", "?arastu"), ("قورقود", "qorqud"), ("ژول", ";ul"),
     ("بابلی", "bAbeli"), ("پرتستان", "porotestAn"),
+    // from his essays
+    ("قره", "qare"), ("مسیل", "masil"), ("پیه", "pih"), ("خیط", "xit"), ("کاینات", "kAyenAt"), ("بلی", "bali"), ("بیتوته", "beytute"), ("بیسبال", "beysbAl"),
+    ("تلمبار", "talambAr"), ("خصوصی", "xosusi"), ("خیمه", "xeyme"), ("دنبک", "dombak"), ("دیپلمه", "diplome"), ("رختشویی", "raxtSuyi"), ("زمهریر", "zamharir"), ("زوار", "zavvAr"),
+    ("سرتق", "serteq"), ("شکم", "Sekam"), ("طرار", "tarrAr"), ("طمع", "tama?"), ("غمزه", "qamze"), ("فضلا", "fozalA"), ("فلکلور", "folklor"), ("قباله", "qabAle"),
+    ("قرقی", "qerqi"), ("مترقی", "moteraqqi"), ("متلک", "matalak"), ("مستخدم", "mostaxdem"), ("مسیو", "mosiyo"), ("مظفرالدین", "mozaffareddin"), ("چشم", "CeSm"), ("مدتی", "moddati"),
+    ("مرخصی", "moraxxasi"), ("توسری", "tusari"), ("جانفشانی", "jAnfeSAni"), ("جسارت", "jesArat"), ("سیدان", "seyyedAn"), ("براده", "borAde"), ("بلورین", "bolurin"), ("بگذرد", "begzarad"),
+    ("بگذریم", "begzarim"), ("تروتمیز", "tarotamiz"), ("تلیت", "tilit"), ("بخیل", "baxil"), ("دوزنده", "duzande"), ("سرسلسله", "sarselsele"), ("شیردلی", "Sirdeli"), ("صنایع", "sanAye?"),
+    ("عدوان", "?odvAn"), ("عیاشی", "?ayyASi"), ("لجن", "lajan"), ("متوسل", "motevassel"), ("پرفسور", "porofosor"), ("پرمدعا", "pormodda?A"), ("کفاش", "kaffAS"), ("کفاف", "kafAf"),
+    ("کلنل", "kolonel"), ("کمره", "kamare"), ("خضر", "xezr"), ("صناعی", "sanA?i"), ("متنوع", "motenavve?"), ("آدم‌کشی", "?AdamkoSi"), ("والله", "vallAh"), ("بینگارند", "biyengArand"),
+    ("ضدبشری", "zeddebaSari"), ("مدول", "modul"), ("علیا", "?olyA"), ("حسنی", "hasani"), ("جنگ‌های", "janghAye1"), ("جنگ‌ها", "janghA"), ("نهم", "nohom"), ("دهم", "dahom"),
+    ("فساد", "fesAd"), ("استخوان", "?ostoxAn"), ("گندم", "gandom"), ("اخت", "?oxt"), ("فتیله", "fetile"),
 ];
 
 /// The endings a listed word takes: spelling, sound after a consonant, after ه (e), after و (u)
@@ -89,7 +100,8 @@ fn same(cur: &str, want: &str) -> bool {
 
 /// The consonants, a doubled one once
 fn sounds(ph: &str) -> String {
-    let mut s = skeleton(ph);
+    // (S is ش and s is س: the case stays)
+    let mut s: String = ph.chars().filter(|c| !"aeoiuAy?1;-".contains(*c)).collect();
     let mut last = '\0';
     s.retain(|c| { let keep = c != last; last = c; keep });
     s
@@ -274,7 +286,7 @@ fn kesh(key: &str, bare: &str, b1: &str, b2: &str, n1: &str) -> Option<String> {
     }
     const PULLED: &[&str] = &["بیرون", "نفس", "نفسی", "راحتی", "زحمت", "دراز", "پر", "آب", "قد", "طول", "شمشیر", "نقشه", "نقشه‌ای", "سرک", "فریاد", "جیغ", "نعره", "زوزه", "خجالت", "تریاک",
         "سیگار", "دست", "خط", "درد", "لشکر", "قشون", "جدایی", "کنار", "انتظار", "عذاب", "رنج", "تیغ", "شکل", "عکس", "تصویر", "بالا", "پایین", "پیش", "آه", "آهی", "هوار", "داد", "سرمه", "منت",
-        "بار", "چپق", "قلیان", "خنجر", "عربده", "گرسنگی", "سختی", "بو", "اجبار", "ناز", "نقاشی", "صف", "جارو", "خمیازه", "سوت", "کار"];
+        "بار", "چپق", "قلیان", "خنجر", "عربده", "گرسنگی", "سختی", "بو", "اجبار", "ناز", "نقاشی", "صف", "جارو", "خمیازه", "سوت", "کار", "رسوایی", "مرا"];
     const KILLED: &[&str] = &["خودم", "خودت", "خودش", "همه‌تان", "همه‌شان", "همه‌مان"];
     if PULLED.contains(&b1) {
         return bare.contains("koS").then(|| bare.replace("koS", "keS"));
@@ -379,6 +391,7 @@ mod tests {
         assert_eq!(read("من رفته‌ام", "man rafteam"), "man rafteam");
         assert_eq!(read("من رفته‌ام", "man rofteam"), "man rafteam");
         assert_eq!(read("من نشسته‌ام", "man neSasteam"), "man neSasteam");
+        assert_eq!(read("خصوصی اش", "xsusiaSe1"), "xsusiaSe1");
         assert_eq!(read("نشسته اند و", "neSasteand va"), "neSasteand va");
     }
 }

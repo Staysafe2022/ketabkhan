@@ -104,6 +104,8 @@ Samad Behrangi (1939–1968). The typed texts come from Persian Wikisource (http
 CC BY-SA; obvious typing mistakes were corrected and the pages set anew for this app.
 That is samad-01 to samad-21 and samad-23. samad-30 is a scan from Wikimedia Commons. samad-22, 24 and 25 to 29 are the PDFs of the
 former site samadbehrangi.com (25 to 29 from its copy in the Internet Archive), unchanged.
+samad-31 and 32 are free editions of Nashr-e Kargari-ye Sosialisti, and samad-33 is its edition from samadbehrangi.com, unchanged.
+samad-34 is a scan of the first printing (Shams, Tabriz).
 
 ## Noto Naskh Arabic (web/NotoNaskhArabic-Regular.ttf, web/NotoNaskhArabic-Bold.ttf)
 

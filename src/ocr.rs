@@ -1197,6 +1197,47 @@ fn mend_word(w: &str) -> String {
     w.to_string()
 }
 
+/// A scan's lost dots and strokes: پ read as ب, گ as ک, چ as ج, ژ as ز («نکاه», «بنج»), and an end heh read as د
+/// («رشتدهای»). Only for a word nobody writes, where one everybody writes is that slip away. Measured on a scan of
+/// 54,000 words whose typed text is known
+fn mend_lost_dots(word: &str) -> Option<String> {
+    let costs = crate::vocab::word_costs();
+    // («بیر» is Azeri for one, «بلاس» and «گسترد» are words)
+    const REAL: &[&str] = &["بیر", "بلاس", "بورت", "گسترد", "نمرد", "بزد", "دده", "روبد", "جابد", "بزک", "کرت", "جز", "بز"];
+    let n = word.chars().count();
+    if costs.is_empty() || !(3..=12).contains(&n) || word.contains('\u{200c}') || REAL.contains(&word) || !word.chars().all(|c| ('ء'..='ی').contains(&c)) {
+        return None;
+    }
+    let cost = |w: &str| costs.get(w).map_or(25.0, |c| c.cost);
+    let own = cost(word);
+    if own < 14.0 {
+        return None;
+    }
+    for tail in ["های", "هایی", "ها", "ای"] {
+        if let Some(stem) = word.strip_suffix(tail).and_then(|s| s.strip_suffix('د')).filter(|s| s.chars().count() >= 2) {
+            let whole = format!("{stem}ه");
+            if cost(&whole) <= 11.5 && own >= 15.0 {
+                return Some(format!("{whole}\u{200c}{tail}"));
+            }
+        }
+    }
+    let chars: Vec<char> = word.chars().collect();
+    let at: Vec<(usize, char)> = chars.iter().enumerate().filter_map(|(i, c)| Some((i, match c { 'ب' => 'پ', 'ک' => 'گ', 'ج' => 'چ', 'ز' => 'ژ', _ => return None }))).take(6).collect();
+    let mut tries: Vec<String> = (1u32..1 << at.len()).filter(|m| m.count_ones() <= 2).map(|m| {
+        let mut x = chars.clone();
+        for (b, (i, c)) in at.iter().enumerate() {
+            if m & (1 << b) != 0 { x[*i] = *c; }
+        }
+        x.into_iter().collect()
+    }).collect();
+    // (not a verb's ending: «فتند» is what is left of «گرفتند», «پاید» of «می‌پاید»)
+    if own >= 15.0 && n >= 4 && word.ends_with('د') && !word.ends_with("ند") && !word.ends_with("ید") {
+        tries.push(format!("{}ه", word.strip_suffix('د')?));
+    }
+    let best = tries.into_iter().map(|x| (cost(&x), x)).min_by(|a, b| a.0.total_cmp(&b.0))?;
+    (best.0 <= 13.0 && best.0 <= own - 4.0).then_some(best.1)
+}
+
 fn mend_ocr_page(text: &str) -> String {
     let mut t = sub(r#"(?<=[ء-یَ-ْ!؟])['"’”°*]+(?=[\s،.؛:)»]|$)|(?<![^\s(«])['"’”°*]+\s*(?=[ء-ی])"#, "", text);
     t = sub(r"\]([^\[\]]{1,60})\[", "[\\1]", &t);
@@ -1222,6 +1263,13 @@ fn mend_ocr_page(text: &str) -> String {
     t = sub(r"(?<![\p{L}\x{200c}])(?<!و )اذ(?= (?!قال|قلنا|ال|هم )\p{L})", "از", &t);
     t = sub(r"(?<![\p{L}\x{200c}])بجه(?=(?:\x{200c}?(?:ها|های|هایی|ای|ی|اش))?(?![\p{L}\x{200c}]))", "بچه", &t);
     t = sub(r"(?<![\p{L}\x{200c}])جیز(?=(?:ی|هایی|های|ها)?(?![\p{L}\x{200c}]))", "چیز", &t);
+    // «ومی خورند», «ونمی دانند», «بی دربی»
+    t = sub(r"(?<![\p{L}\x{200c}])و(ن?می)[ \x{200c}](?=\p{L}{2,})", "و \\1\u{200c}", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])بی دربی(?![\p{L}\x{200c}])", "پی‌درپی", &t);
+    t = sub(r"(?<=به )کریه(?= (?:افتاد|می|انداخت|درآمد))|(?<![\p{L}\x{200c}])کریه(?= (?:می|نمی|کرد|کن|نکن|کنان))", "گریه", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])تروب(?=(?:های|ها|ی)?(?![\p{L}]))", "تروپ", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])إ(ز|ست)(?![\p{L}\x{200c}])", "ا\\1", &t);
+    t = sub_fn(r"[\w\x{200c}]+", &t, |m| mend_lost_dots(&m[0]).unwrap_or_else(|| m[0].to_string()));
     t = sub(r"(?<![\p{L}\x{200c}])(?:لنه|تنه|نته|فته|بنه) کلاغه(?![\p{L}\x{200c}])", "ننه کلاغه", &t);
     t = sub(r"(?<![\p{L}\x{200c}])صعد بهر[نکگ]{1,2}ی(?![\p{L}\x{200c}])", "صمد بهرنگی", &t);
     t = sub(r"(?<![\p{L}\x{200c}])مشد(?![\p{L}\x{200c}])", "می\u{200c}شد", &t);
@@ -1709,9 +1757,24 @@ mod tests {
     }
 
     #[test]
+    fn lost_dots_come_back() {
+        if crate::vocab::word_costs().is_empty() {
+            return;
+        }
+        for (bad, good) in [("نکاه", "نگاه"), ("بنج", "پنج"), ("جنگال", "چنگال"), ("برسیدم", "پرسیدم"), ("رشتدهای", "رشته\u{200c}های")] {
+            assert_eq!(mend_lost_dots(bad).as_deref(), Some(good), "{bad}");
+        }
+        for same in ["فتند", "پاید", "بیر", "کتاب", "جنگ", "برده", "باک", "بلاس", "زنگ", "کاو", "گسترد", "می\u{200c}برد"] {
+            assert_eq!(mend_lost_dots(same), None, "{same}");
+        }
+    }
+
+    #[test]
     fn letters_of_other_dots_are_mended() {
         assert_eq!(mend_ocr_page("یکی اذ این بجه‌ها جیزی نگفت"), "یکی از این بچه‌ها چیزی نگفت");
         assert_eq!(mend_ocr_page("و اذ قال ربک"), "و اذ قال ربک");
+        assert_eq!(mend_ocr_page("نان ومی خورند"), "نان و می\u{200c}خورند");
+        assert_eq!(mend_ocr_page("به کریه افتاد"), "به گریه افتاد");
         assert_eq!(mend_ocr_page("او دی کند و دی ماه آمد"), "او می\u{200c}کند و دی ماه آمد");
     }
 
