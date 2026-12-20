@@ -10,6 +10,11 @@ pub use crate::consts::{HEH, YEH_KAF};
 
 pub const CHARS_PER_TEXT_PAGE: usize = 2200;
 
+/// «قصه ی من»: a ی standing alone after a word in ه is that word's ezafe; a later step made «یمن» (Yemen) of it and the next word
+fn lone_yeh_to_its_word(text: &str) -> String {
+    sub(r"(?<![\u0600-\u06FF\uFB50-\uFEFC\u200c])([\u0621-\u06CC\uFB50-\uFEFC\u200c]{2,}[هﻩﻪ])\s[یيﯼﻱ](?=\s[\u0621-\u06CC\uFB50-\uFEFC])", "\\1\u{200c}ی", text)
+}
+
 /// A heading made bold by printing it twice, a point apart: «چند حرف» came out «چندچند حرف‌حرف». The second copy of a
 /// piece that lies almost on the first, with the same text and size, is dropped
 pub fn drop_overprints(items: &mut Vec<LayoutItem>) {
@@ -2521,7 +2526,7 @@ pub fn layout_lines(items: &[LayoutItem], page_h: f64) -> Vec<LLine> {
             text = two_words_at_cuts(&text);
         }
         text = text.replace('\u{e001}', cut_rep);
-        let text = mend_heh_cuts(&split_ws(&text).join(" "));
+        let text = lone_yeh_to_its_word(&mend_heh_cuts(&split_ws(&text).join(" ")));
         let text = if right_to_left { translate_chars(&text, "٠١٢٣٤٥٦٧٨٩", "۰۱۲۳۴۵۶۷۸۹") } else { text };
         let (top, bot) = (g.iter().map(|x| x.top).fold(f64::MAX, f64::min), g.iter().map(|x| x.bot).fold(f64::MIN, f64::max));
         if fullmatch(r"[\d۰-۹٠-٩\-–—\s]{1,8}", &text) && (bot < page_h * 0.08 || top > page_h * 0.9) {
@@ -3251,6 +3256,13 @@ mod pdf_layout_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lone_yeh_goes_to_the_word_before() {
+        assert_eq!(lone_yeh_to_its_word("گفت قصه ي من و دوست تازه ی من"), "گفت قصه\u{200c}ی من و دوست تازه\u{200c}ی من");
+        assert_eq!(lone_yeh_to_its_word("به یمن رفت"), "به یمن رفت");
+        assert_eq!(lone_yeh_to_its_word("\u{fed7}\u{febc}\u{feea} \u{64a} \u{fee3}\u{fee6}"), "\u{fed7}\u{febc}\u{feea}\u{200c}ی \u{fee3}\u{fee6}");
+    }
 
     #[test]
     fn a_heading_printed_twice_is_read_once() {

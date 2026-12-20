@@ -102,6 +102,8 @@ The speech model's makers forbid copying anyone's voice without their explicit, 
 
 Samad Behrangi (1939–1968). The typed texts come from Persian Wikisource (https://fa.wikisource.org), whose editors' work is under
 CC BY-SA; obvious typing mistakes were corrected and the pages set anew for this app.
+That is samad-01 to samad-21 and samad-23. samad-30 is a scan from Wikimedia Commons. samad-22, 24 and 25 to 29 are the PDFs of the
+former site samadbehrangi.com (25 to 29 from its copy in the Internet Archive), unchanged.
 
 ## Noto Naskh Arabic (web/NotoNaskhArabic-Regular.ttf, web/NotoNaskhArabic-Bold.ttf)
 

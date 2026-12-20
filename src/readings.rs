@@ -1,0 +1,384 @@
+//! Persian words the speech model reads wrong, found by reading all of Samad Behrangi's books aloud against the dictionary.
+//! `STEMS` have one right reading and are mended with any ending («گنجشک‌ها»); `in_context` picks between two real readings
+//! by the words around («پهلوی پدرش» pahluye, «رژیم پهلوی» pahlavi).
+//! Words from the lists and the user's own corrections never come here: they are put in before this step.
+
+use crate::lexicon::{align_words, core, is_dictionary_word, skeleton};
+
+/// Words with one reading. In the phoneme code of the model: S ش, C چ, ; ژ, A آ, ? ع/ء.
+const STEMS: &[(&str, &str)] = &[
+    // verbs
+    ("رفت", "raft"), ("رفتم", "raftam"), ("رفته", "rafte"), ("رفتی", "rafti"), ("رفتیم", "raftim"), ("رفتید", "raftid"), ("رفتند", "raftand"), ("نشست", "neSast"), ("نشسته", "neSaste"), ("می‌رفت", "miraft"), ("می‌رفتم", "miraftam"), ("می‌رفتیم", "miraftim"), ("می‌رفتند", "miraftand"),
+    ("نمیرد", "namirad"), ("ببرم", "bebaram"), ("نچینی", "naCini"), ("بخند", "bexand"), ("بخشکم", "bexoSkam"),
+    ("می‌جویدند", "mijavidand"), ("می‌رویاند", "miruyAnad"), ("بجود", "bejavad"), ("نیافته", "nayAfte"), ("پلکید", "pelekid"), ("می‌پلکیدند", "mipelekidand"),
+    ("توپید", "tupid"), ("تپید", "tapid"), ("سرید", "sorid"), ("نمودن", "nemudan"), ("می‌کشمش", "mikoSamaS"),
+    // everyday words
+    ("بز", "boz"), ("تف", "tof"), ("لب", "lab"), ("کرت", "kart"), ("کور", "kur"), ("قدم", "qadam"), ("دره", "darre"), ("تکه", "tekke"), ("کله", "kalle"),
+    ("کپه", "koppe"), ("حقه", "hoqqe"), ("بته", "botte"), ("گنده", "gonde"), ("هلو", "holu"), ("شفتالو", "SaftAlu"), ("گنجشک", "gonjeSk"), ("کلوخ", "kolux"),
+    ("زگیل", "zegil"), ("سرگین", "sergin"), ("سندان", "sendAn"), ("سپور", "supur"), ("سرنا", "sornA"), ("کلش", "kolaS"), ("یابو", "yAbu"), ("قوچ", "quC"),
+    ("قوز", "quz"), ("منقار", "menqAr"), ("منجوق", "monjuq"), ("دمرو", "damaru"), ("دودل", "dodel"), ("متکا", "motakkA"), ("پستانک", "pestAnak"),
+    ("پستان", "pestAn"), ("پشک", "peSk"), ("پتک", "potk"), ("پکر", "pakar"), ("پاورچین", "pAvarCin"), ("چمباتمه", "CombAtme"), ("چلاق", "ColAq"),
+    ("چلفتی", "Colofti"), ("چغاله", "CaqAle"), ("هچل", "haCal"), ("کرچک", "karCak"), ("گرز", "gorz"), ("جنگل", "jangal"), ("خرمن", "xarman"),
+    ("چارک", "CArak"), ("تغار", "taqAr"), ("دنج", "denj"), ("سمج", "semej"), ("زردک", "zardak"), ("سنبه", "sonbe"), ("چرک", "Cerk"), ("نقب", "naqb"),
+    ("سوخاری", "soxAri"), ("گازوییل", "gAzoyil"), ("دله‌دزد", "daledozd"), ("توله‌سگ", "tulesag"), ("ردپا", "raddepA"), ("دخمه", "daxme"),
+    ("بیات", "bayAt"), ("گرنه", "garna"), ("وگرنه", "vagarna"), ("هرهر", "herher"), ("هق‌هق", "heqheq"), ("له‌له", "lahlah"), ("قهقهه", "qahqahe"),
+    ("قشقرق", "qeSqereq"), ("ولوله", "velvele"), ("عربده", "?arbade"), ("خش‌وخش", "xeSoxeS"), ("پی‌درپی", "peydarpey"), ("تته‌پته", "tetepete"),
+    ("هیجده", "hijdah"), ("نیمشب", "nimeSab"), ("همره", "hamrah"), ("هلم", "holam"), ("نیرو", "niru"), ("پیرزن", "pirezan"), ("گلوله‌باران", "golulebArAn"),
+    ("دخترعمو", "doxtaramu"), ("مشدی", "maSdi"), ("بیگم", "beygom"), ("وردی", "verdi"), ("گله‌دار", "galledAr"), ("قدغن", "qadeqan"),
+    ("سهند", "sahand"), ("عزراییل", "?ezrA?il"), ("عزرائیل", "?ezrA?il"), ("مرجع", "marja?"), ("بهمان", "bahmAn"), ("دگنک", "daganak"), ("خیال", "xiyAl"),
+    ("خاک", "xAk"), ("رگ", "rag"), ("سگ", "sag"), ("اجلت", "?ajalat"), ("کتک", "kotak"), ("گورتان", "guretAn"), ("گولت", "gulat"), ("کشکت", "kaSkat"),
+    ("گاوش", "gAvaS"), ("نیششان", "niSeSAn"), ("سرت", "sarat"), ("چشمانش", "CeSmAnaS"), ("تشک", "toSak"), ("چادر", "CAdor"),
+    ("ندای", "nedAye"), ("زنت", "zanat"), ("دوستت", "dustat"), ("اسبت", "?asbat"), ("مچش", "moCaS"),
+    // adjectives and nouns of the essays
+    ("قطع", "qat?"), ("نفع", "naf?"), ("رفع", "raf?"), ("منع", "man?"), ("طبع", "tab?"), ("جمع", "jam?"), ("وقایع", "vaqAye?"), ("وضع", "vaz?"),
+    ("ضم", "zamm"), ("طب", "tebb"), ("طبابت", "tebAbat"), ("سنن", "sonan"), ("تطور", "tatavvor"), ("فصد", "fasd"), ("مسهل", "moshel"), ("قبور", "qobur"),
+    ("قدما", "qodamA"), ("ملتفت", "moltafet"), ("موعظه", "mo?eze"), ("هبوط", "hobut"), ("پرورده", "parvarde"), ("جلاد", "jallAd"), ("خوانین", "xavAnin"),
+    ("بطلان", "botlAn"), ("بذل", "bazl"), ("تبرئه", "tabra?e"), ("تفنن", "tafannon"), ("تفننی", "tafannoni"), ("تفنگچی", "tofangCi"), ("جنت", "jannat"),
+    ("جنرال", "jenerAl"), ("جبارانه", "jabbArAne"), ("حشم", "haSam"), ("خدعه", "xod?e"), ("خراج", "xarAj"), ("خیانتکار", "xiyAnatkAr"), ("دلال", "dallAl"),
+    ("دکاندار", "dokkAndAr"), ("رعایا", "ro?AyA"), ("رباخوار", "rebAxAr"), ("روشویی", "ruSuyi"), ("زجردیده", "zajrdide"), ("ستبر", "setabr"),
+    ("سجایا", "sajAyA"), ("سرتیپ", "sartip"), ("شیردل", "Sirdel"), ("صحاف", "sahhAf"), ("عریضه", "?arize"), ("عصیان", "?osyAn"), ("عصیانگر", "?osyAngar"),
+    ("عفریت", "?efrit"), ("عمال", "?ommAl"), ("عیاش", "?ayyAS"), ("غمی", "qami"), ("فتوت", "fotovvat"), ("فراست", "ferAsat"), ("فرورونده", "foruravande"),
+    ("قحبه", "qahbe"), ("قرق", "qoroq"), ("قرمساق", "qoromsAq"), ("قمر", "qamar"), ("لعل", "la?l"), ("مبصر", "mobser"), ("متناقض", "motanAqez"),
+    ("مجال", "majAl"), ("مراعات", "morA?At"), ("مروت", "morovvat"), ("مسخ", "masx"), ("مشاطه", "maSSAte"), ("مفلس", "mofles"), ("ملوکانه", "molukAne"),
+    ("موجه", "movajjah"), ("موخره", "mo?axxare"), ("میسیونر", "misiyoner"), ("ناجوانمرد", "nAjavAnmard"), ("ناسالم", "nAsAlem"), ("ناکس", "nAkes"),
+    ("نامکشوف", "nAmakSuf"), ("نحوست", "nohusat"), ("نفاق", "nefAq"), ("نوبر", "nobar"), ("نوگل", "nogol"), ("نوخاسته", "noxAste"), ("نونوار", "nonavAr"),
+    ("هرویین", "hero?in"), ("هودج", "hodaj"), ("پابرهنگی", "pAberehnegi"), ("برهنگی", "berehnegi"), ("پرارج", "por?arj"), ("پرافتخار", "por?eftexAr"),
+    ("پردل", "pordel"), ("پردامنه", "pordAmane"), ("پرقیمت", "porqeymat"), ("پرچانه", "porCAne"), ("پرچانگی", "porCAnegi"), ("پرتوان", "portavAn"),
+    ("پیاده‌روی", "piyAderavi"), ("پیشه‌ور", "piSevar"), ("چشم‌پوشی", "CeSmpuSi"), ("نیمه‌تاریک", "nimetArik"), ("گیل‌گمش", "gilgameS"),
+    ("منجم", "monajjem"), ("ملحد", "molhed"), ("مطبخ", "matbax"), ("متوقف", "motavaqqef"), ("مستعمره", "mosta?mere"), ("صدراعظم", "sadra?zam"),
+    ("مخصوصی", "maxsusi"), ("اطلاعات", "?ettelA?At"), ("اندرون", "?andarun"), ("بلندقد", "bolandqad"), ("تزلزل", "tazalzol"), ("تفاوت", "tafAvot"),
+    ("تغزل", "taqazzol"), ("تصحیح", "tashih"), ("ترشرویی", "torSruyi"), ("حواس", "havAs"), ("اصحاب", "?ashAb"), ("مشهور", "maShur"), ("درویش", "darviS"),
+    ("جبل", "jabal"), ("جربزه", "jorboze"), ("کوردل", "kurdel"), ("کودن", "kowdan"), ("فیلسوفان", "filsufAn"), ("وزرا", "vozarA"), ("هردمبیل", "hardambil"),
+    ("سراینده", "sarAyande"), ("رطب", "rotab"), ("ثقل", "seql"), ("پاشوره", "pASure"), ("زوزه", "zuze"), ("کرم‌ها", "kermhA"), ("کرم‌های", "kermhAye1"), ("اشارت", "?eSArat"),
+    ("سرزنش", "sarzaneS"), ("انگلیس", "?engelis"), ("جهت", "jahat"), ("شکوائیه", "SekvA?iye"), ("حداقل", "haddeaqal"), ("کج‌ومعوج", "kajomo?avvaj"),
+    ("رسول", "rasul"), ("ماوقع", "mAvaqa?"), ("پان‌ترکیسم", "pAntorkism"), ("رمیده", "ramide"), ("انگیزد", "?angizad"), ("مسئول", "mas?ul"), ("تپش", "tapeS"),
+    ("صدادار", "sedAdAr"), ("گوشتالو", "guStAlu"), ("یمین", "yamin"), ("فیلسوف", "filsuf"), ("نطق", "notq"),
+    // names
+    ("نیوتن", "niyoton"), ("کپرنیک", "kopernik"), ("کپلر", "kepler"), ("بطلمیوس", "batlamiyus"), ("ارسطو", "?arastu"), ("قورقود", "qorqud"), ("ژول", ";ul"),
+    ("بابلی", "bAbeli"), ("پرتستان", "porotestAn"),
+];
+
+/// The endings a listed word takes: spelling, sound after a consonant, after ه (e), after و (u)
+const ENDINGS: &[(&str, &str, &str, &str)] = &[
+    ("هایشان", "hAyeSAn", "hAyeSAn", "hAyeSAn"), ("هایتان", "hAyetAn", "hAyetAn", "hAyetAn"), ("هایمان", "hAyemAn", "hAyemAn", "hAyemAn"),
+    ("هایش", "hAyaS", "hAyaS", "hAyaS"), ("هایم", "hAyam", "hAyam", "hAyam"), ("هایت", "hAyat", "hAyat", "hAyat"), ("هایی", "hAyi", "hAyi", "hAyi"),
+    ("های", "hAye1", "hAye1", "hAye1"), ("هاش", "hAS", "hAS", "hAS"), ("هام", "hAm", "hAm", "hAm"), ("هات", "hAt", "hAt", "hAt"), ("ها", "hA", "hA", "hA"),
+    ("شان", "eSAn", "SAn", "SAn"), ("تان", "etAn", "tAn", "tAn"), ("مان", "emAn", "mAn", "mAn"), ("اش", "aS", "aS", "aS"), ("ام", "am", "am", "am"),
+    ("ات", "at", "at", "at"), ("ای", "i", "i", "i"), ("یش", "iyaS", "yaS", "yaS"), ("یم", "iyam", "yam", "yam"), ("یت", "iyat", "yat", "yat"), ("یی", "iyi", "yi", "yi"),
+    ("ان", "An", "", ""), ("ش", "aS", "", ""), ("م", "am", "", ""), ("ت", "at", "", ""), ("ی", "i", "ye1", "ye1"),
+];
+
+fn vowel_end(p: &str) -> bool {
+    p.ends_with(['A', 'u', 'i', 'o', 'e'])
+}
+
+/// `base` with the ezafe the old reading `cur` had
+fn keep_ezafe(cur: &str, base: &str) -> String {
+    if !cur.ends_with('1') || base.ends_with('1') {
+        return base.to_string();
+    }
+    format!("{base}{}", if vowel_end(base) { "ye1" } else { "e1" })
+}
+
+/// Whether `cur` already says `want`, bar the ezafe and the glottal stops
+fn same(cur: &str, want: &str) -> bool {
+    let plain = |s: &str| s.chars().filter(|c| *c != '1' && *c != '?').collect::<String>();
+    let (c, w) = (plain(cur), plain(want));
+    c == w || c == format!("{w}e") || c == format!("{w}ye")
+}
+
+/// The consonants, a doubled one once
+fn sounds(ph: &str) -> String {
+    let mut s = skeleton(ph);
+    let mut last = '\0';
+    s.retain(|c| { let keep = c != last; last = c; keep });
+    s
+}
+
+fn listed(key: &str, cur: &str) -> Option<String> {
+    type Map = std::collections::HashMap<String, &'static str>;
+    static MAP: std::sync::OnceLock<Map> = std::sync::OnceLock::new();
+    let map = MAP.get_or_init(|| STEMS.iter().map(|(w, p)| (w.replace('\u{200c}', ""), *p)).collect());
+    let whole = key;
+    let key = key.replace('\u{200c}', "");
+    if let Some(p) = map.get(&key) {
+        // «نشسته اند» read as one word: neSasteand holds both
+        let holds_more = { let (c, w) = (sounds(cur), sounds(p)); c.len() > w.len() && c.starts_with(&w) };
+        return (!same(cur, p) && !holds_more).then(|| keep_ezafe(cur, p));
+    }
+    // «دلالت» is not «دلال» with an ending
+    if is_dictionary_word(whole) {
+        return None;
+    }
+    for (end, after_consonant, after_e, after_u) in ENDINGS {
+        let Some(stem) = key.strip_suffix(end) else { continue };
+        // «رفته‌ام» is رفته and ام, not رفت and هام
+        if end.starts_with('ه') && whole.contains("ه\u{200c}ا") {
+            continue;
+        }
+        let Some(p) = map.get(stem) else { continue };
+        let short = stem.chars().count() < 4;
+        if short && !end.starts_with('ه') && !matches!(stem, "لب" | "بز" | "سگ" | "هلو") {
+            return None;
+        }
+        let tail = if p.ends_with('e') && stem.ends_with('ه') { after_e } else if p.ends_with('u') { after_u } else { after_consonant };
+        if tail.is_empty() || (p.ends_with(['A', 'i']) && !end.starts_with('ه')) {
+            return None;
+        }
+        // the word is right up to the ending: the model's own ending stays
+        let plain = |s: &str| s.chars().filter(|c| *c != '1' && *c != '?').collect::<String>();
+        if plain(cur).starts_with(&plain(p)) {
+            return None;
+        }
+        return Some(keep_ezafe(cur, &format!("{p}{tail}")));
+    }
+    None
+}
+
+const NUMBERS: &[&str] = &["یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده", "دوازده", "پانزده", "بیست", "سی", "چهل", "پنجاه", "شصت",
+    "هفتاد", "هشتاد", "نود", "صد", "دویست", "پانصد", "هزار", "میلیون", "میلیارد", "چند"];
+const UNITS: &[&str] = &["تا", "نفر", "نفری", "سال", "ساله", "سالم", "سالش", "سالگی", "روز", "روزه", "روزی", "روزمان", "روزش", "دقیقه", "دقیقه‌ای", "ثانیه", "ساعت",
+    "ماه", "ماهه", "هفته", "متر", "متری", "کیلومتر", "کیلومتری", "کیلو", "گرم", "سیر", "تومان", "تومن", "تومانی", "ریال", "ریالی", "شاهی", "قران", "بار", "برابر",
+    "درصد", "قدم", "جلد", "صفحه", "شماره", "منبع", "نوع", "کتاب", "برگ", "فرسخ", "فرسنگ", "نامه", "دفعه", "اصل", "فرمان", "درجه"];
+/// Words that show «پهلوی» is the shahs' name or the old language
+const PAHLAVI_BEFORE: &[&str] = &["شاه", "رضاشاه", "رضا", "محمدرضا", "محمدرضاشاه", "اشرف", "فرح", "شمس", "رژیم", "حکومت", "دولت", "دوره", "دوره‌ی", "دورهٔ", "دوران", "عصر", "عهد",
+    "زمان", "سلسله", "سلسله‌ی", "سلسلهٔ", "خاندان", "خانواده", "خانواده‌ی", "سلطنت", "دربار", "زبان", "خط", "متون", "متن", "ادبیات", "فارسی", "خیابان", "دانشگاه", "بنیاد", "بندر",
+    "کلاه", "دیکتاتوری", "استبداد", "ارتش", "ایران", "سقوط", "سرنگونی", "کودتای", "سیاست", "سیاست‌های", "سرکوب", "خاندانِ",
+    "نظام", "رژیمِ", "قدرت", "تاریخ", "آثار", "کتیبه‌ی", "کتیبه", "واژه", "واژه‌ی", "مخالفان", "طرفداران", "هواداران"];
+const PAHLAVI_AFTER: &[&str] = &["اول", "دوم", "ها", "اشکانی", "ساسانی", "و", "را", "که", "است", "بود", "شد", "در", "از", "با", "به", "تا", "نیز", "سقوط", "باستان"];
+
+/// The word's reading among these neighbours, when the one the model chose is wrong
+fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
+    let at = |k: isize| -> String {
+        let k = i as isize + k;
+        if k < 0 || k as usize >= words.len() { String::new() } else { core(&words[k as usize]).trim_end_matches('\u{0650}').to_string() }
+    };
+    let stop = |k: usize| words.get(k).is_some_and(|w| w.ends_with(['.', '،', '؛', ':', '!', '؟', '?', ',', '…', ')', '»']));
+    let key = at(0);
+    // a neighbour across a comma or a full stop says nothing
+    let (b1, b2) = if i > 0 && stop(i - 1) { (String::new(), String::new()) } else if i > 1 && stop(i - 2) { (at(-1), String::new()) } else { (at(-1), at(-2)) };
+    let (n1, n2) = if stop(i) { (String::new(), String::new()) } else if stop(i + 1) { (at(1), String::new()) } else { (at(1), at(2)) };
+    let (b1, b2, n1, n2) = (b1.as_str(), b2.as_str(), n1.as_str(), n2.as_str());
+    let bare = cur.trim_end_matches('1');
+    let is = |w: &str, list: &[&str]| list.contains(&w);
+    let set = |p: &str| (cur != p).then(|| p.to_string());
+    let keep = |p: &str| (!same(cur, p)).then(|| keep_ezafe(cur, p));
+    let starts = |w: &str, list: &[&str]| list.iter().any(|x| w.starts_with(x));
+    match key.as_str() {
+        // «پهلوی پدرش نشست» beside, «رژیم پهلوی» the dynasty
+        "پهلوی" => {
+            if n1.is_empty() || is(b1, PAHLAVI_BEFORE) || is(n1, PAHLAVI_AFTER) {
+                return None;
+            }
+            let politics = words.iter().any(|w| is(&core(w), &["رضاشاه", "محمدرضا", "رژیم", "سلطنت", "سلسله", "خاندان", "اشرف", "دیکتاتوری", "انقلاب", "شاهنشاهی"]));
+            let beside = starts(b1, &["نشست", "نشین", "بنشین", "می‌نشین", "ایستاد", "ایستاده", "خوابید", "آمد", "رفت", "برو", "بیا"]) || is(b1, &["را", "هم", "به", "روی", "بالا"]);
+            if politics && !beside { None } else { set("pahluye1") }
+        }
+        "ده" => {
+            let number = is(n1, NUMBERS) || is(n1, UNITS) || (is(b1, &["تا", "یا", "و"]) && is(b2, NUMBERS));
+            let village = is(b1, &["به", "از", "توی", "تو", "در", "همان", "این", "آن", "مردم", "اهل", "اهالی", "ارباب", "دختران", "زنان", "بچه‌های", "طرف", "نزدیک", "بیرون", "وسط",
+                "کدخدای", "ملای", "سفید", "آب", "آبِ", "دور", "تمام"]);
+            if number { keep("dah") } else if village { keep("deh") } else { None }
+        }
+        "تو" => {
+            let place = starts(n1, &["خانه", "آشپزخانه", "صندوق‌خانه", "کارخانه", "اتاق", "اطاق", "حیاط", "کوچه", "خیابان", "لانه", "جیب", "بشقاب", "استکان", "کاسه", "دنیا", "جنگل", "باغ", "قفس",
+                "کیسه", "سبد", "مدرسه", "کلاس", "رختخواب", "سوراخ", "حوض", "استخر", "تنور", "برف", "جلد", "بغل", "دهن", "دهان", "دست", "گوش", "صورت", "چشم", "دل", "تاقچه", "طویله", "صحرا", "شهر", "هوا"])
+                && !is(n1, &["دست‌وپا", "شهری", "دلیر", "دنیایی"]) && !is(b1, &["به", "از", "با", "برای", "مال", "مثل", "و"]);
+            let third = is(n1, &["دوید", "رفت", "آمد", "برد", "بیاید", "نیاید", "نیامد", "می‌آید", "می‌آمد", "می‌رود", "می‌رفت", "پرید", "رفتند", "آمدند", "رفتم"]);
+            if place || third { set("tu") }
+            else if is(n1, &["را", "قصه", "جانور"]) && !is(b1, &["این", "آن"]) { set("to") }
+            else { None }
+        }
+        "مرد" if bare == "mord" => (i == 0 && !n1.is_empty() && !is(n1, &["و", "تا", "که", "اما", "ولی"]) || n1 == "سیاسی").then(|| if n1 == "سیاسی" { "marde1".into() } else { "mard".to_string() }),
+        "گل" if bare.starts_with("gel") => {
+            let mud = |w: &str| is(w, &["آب", "لای", "لجن", "خاک", "رس", "پا", "کاهگل", "کفش", "پای"]);
+            if mud(b1) || mud(b2) || mud(n1) || mud(n2) || (b1 == "توی" && n1 != "و") { None } else { set(&keep_ezafe(cur, "gol")) }
+        }
+        "دم" if bare == "dome" && starts(n1, &["در", "لانه", "سوراخ", "خانه", "پنجره", "دکان", "مغازه", "مدرسه", "غروب", "صبح", "ظهر", "دست", "آفتاب", "باغ", "قهوه"]) => set("dame1"),
+        "بعد" if bare.starts_with("bo?d") => {
+            let size = is(b1, NUMBERS) || starts(n1, &["زمان", "مکان", "سیاسی", "اجتماعی", "اقتصادی", "تاریخی", "فرهنگی", "مسافت", "جهانی"]);
+            (!size).then(|| "ba?d".to_string())
+        }
+        "سر" if bare == "ser" && !is(n1, &["نگهدار", "مگو", "درون"]) && !is(b2, &["راز", "رمز"]) => Some("sar".into()),
+        "نه" if bare == "nah" => Some("na".into()),
+        "نه" if bare == "noh" && b1 == "و" && !is(b2, NUMBERS) && !is(n1, UNITS) && !is(n1, NUMBERS) => Some("na".into()),
+        "رو" if bare == "ro" => {
+            let face = is(n1, &["به", "کرد", "کردم", "کردند", "در", "ترش", "برگرداند", "برنمی‌گرداند", "برمی‌گرداند", "برمی‌گرداندند", "برگردانید", "می‌گرفت", "گرفت", "می‌کنند", "می‌خواهد"])
+                || is(b1, &["پیاده", "پیش", "کاروان"]);
+            if !face { None } else if is(b1, &["پیاده", "کاروان"]) { None } else { Some("ru".into()) }
+        }
+        "کن" if bare == "kan" => Some("kon".into()),
+        "برو" if bare == "berav" || (bare == "bero" && n1 != "یئریش") => Some("boro".into()),
+        "دو" if bare == "du" => Some("do".into()),
+        "علم" if bare.starts_with("?alam") && !is(n1, &["یزید", "شنگه", "کرد", "کردن", "شد", "کند", "و"]) => set(&keep_ezafe(cur, "?elm")),
+        "کی" if bare == "key" && is(n1, &["را", "باور", "حوصله", "حوصله‌ی", "گفته", "گفت"]) => Some("ki".into()),
+        "کردی" if bare == "kordi" && !is(b1, &["زبان", "لباس", "شعر", "مردم", "رقص", "پنیر", "فارسی", "ترکی", "و"]) => Some("kardi".into()),
+        "سیر" if bare.starts_with("seyr") => (starts(b1, &["شکم"]) || starts(b2, &["شکم"]) || starts(n2, &["شکم"]) || b1 == "را" && starts(n1, &["کن", "کرد", "می‌کن"])).then(|| "sir".to_string()),
+        "جنگ" if bare.starts_with("jong") && !is(n1, &["ادبی", "شعر", "هنر"]) => Some(keep_ezafe(cur, "jang")),
+        "سرم" if bare.starts_with("serom") && !is(n1, &["وصل", "تزریق"]) && !is(b1, &["یک", "زیر", "تزریق"]) => Some("saram".into()),
+        "ول" if is(bare, &["vol", "val"]) => Some("vel".into()),
+        "برده" if bare.starts_with("barde") && (is(b1, &["بویی", "بو", "نام", "پی", "کار"]) || is(n1, &["بود", "بودند", "بودم", "ام", "اند", "ای", "شد", "شده", "گذاشته", "باشد"])) => Some("borde".into()),
+        "دوره" if bare == "dure" => Some(keep_ezafe(cur, "dore")),
+        "جست" if bare == "jost" && (b1 == "جا" || b2 == "جا") => Some("jast".into()),
+        "تن" if bare == "ton" && b1 == "این" => Some("tan".into()),
+        "جو" => {
+            if is(b1, &["لب", "توی", "کنار", "سر", "آب"]) || n1 == "آب" { set("ju") } else if is(n1, &["زمین", "حاکم", "سیاسی"]) { set("javve1") } else { None }
+        }
+        "پهن" => {
+            if is(b1, &["کود", "بوی", "سرگین"]) || (b1 == "و" && is(b2, &["کود"])) { set("pehen") }
+            else if bare.starts_with("pehen") && b1 == "روشنایی" { set("pahn") } else { None }
+        }
+        "کره" => {
+            let next_to = |w: &str| is(w, &["نان", "عسل", "گوشت", "مربا", "پنیر", "خامه", "شیر"]);
+            if starts(n1, &["اسب", "خر", "الاغ", "مادیان"]) { keep("korre") }
+            else if is(n1, &["زمین", "ماه", "خورشید", "مریخ", "خاکی"]) { set("koreye1") }
+            else if next_to(b1) || next_to(n1) || (n1 == "و" && next_to(n2)) || (b1 == "و" && next_to(b2)) { keep("kare") }
+            else if b1 == "دو" { keep("korre") } else { None }
+        }
+        "قدم" if is(n1, &["زنان", "زدن", "زد", "می‌زد", "می‌زدم", "می‌زدند", "زدم", "بزن", "بزند"]) => set("qadam"),
+        "کله" if n1.starts_with("پاچه") => set("kalle"),
+        "بره" if b1 == "آقا" || is(n1, &["و", "را", "گفت", "ترسان"]) => keep("barre"),
+        "برش" if is(b1, &["زود", "ترس", "فکر", "خیال"]) || is(n1, &["داشت", "داشتم", "داشتند", "دارد", "دارم", "دار", "داره", "می‌داشت", "می‌دارد", "گرداند", "گردان", "نگردانم", "برگرداند"])
+            || (b1 == "و" && is(b2, &["دور", "سر"])) => set("baraS"),
+        "نفس" if bare == "nafse" && !is(b1, &["عزت", "اعتماد", "به", "هوای", "کف", "تهذیب"]) => Some("nafase1".into()),
+        "نبرد" if is(b1, &["بو", "خوابش", "بین", "خوابم", "سود"]) => set("nabord"),
+        "نبرد" if b1 == "خوابت" => set("nabarad"),
+        "گرد" if bare.starts_with("gard") && is(n1, &["آورده", "آورد", "آمده", "آمد", "آمدند", "هم", "آوردن", "آمدن"]) => Some("gerd".into()),
+        "گرد" if bare.starts_with("gerd") && (n1 == "و" && is(n2, &["غبار", "خاک"]) || n1 == "گرفته‌ی") => Some("gard".into()),
+        "ترک" if starts(n1, &["اسب"]) && n1 != "اسباب" => set("tarke1"),
+        "ترک" if is(n1, &["برداشته", "برداشت", "برداشتن", "خورد", "خورده", "خورده‌بودند", "شده", "می‌خورد", "می‌خورند"]) => set("tarak"),
+        "ترک" if is(n1, &["کرد", "نکرده", "کرده", "کردن", "کند", "کنم", "نکند", "می‌کنم", "می‌کند"]) => set("tark"),
+        "خیر" if bare == "xayyer" && (n1.is_empty() && !starts(b1, &["مردی", "مرد", "آدم", "افراد"]) || b1 == "یا") => Some("xeyr".into()),
+        "رحم" if bare.starts_with("rahem") && !is(b1, &["دهانه", "دهانه‌ی", "سرطان", "دیواره", "در"]) => Some(keep_ezafe(cur, "rahm")),
+        "عمر" if bare.starts_with("?omar") && (is(n1, &["جاودانی", "دراز", "خود", "من", "طولانی"]) || is(b1, &["داشتن", "یک", "تمام"])) => Some(keep_ezafe(cur, "?omr")),
+        "خرد" if bare.starts_with("xerad") && starts(n1, &["می‌کن", "کن", "کرد", "شد", "می‌شو"]) => Some("xord".into()),
+        "بخور" if bare == "buxur" && b1 != "کندر" => Some("boxor".into()),
+        "سحر" if is(b1, &["به", "و"]) && n1 == "و" && is(n2, &["طلسم", "جادو", "افسون"]) || key == "سحر" && b1 == "و" && is(b2, &["طلسم", "جادو"]) => set("sehr"),
+        "گرمی" if bare.starts_with("geram") => Some(keep_ezafe(cur, "garmi")),
+        "قران" if is(b1, NUMBERS) => keep("qerAn"),
+        "گله" if bare == "gele" && is(b1, &["پهلوی", "به", "سگ", "یک"]) && n1 != "و" => Some("galle".into()),
+        "دومی" if !n1.is_empty() || !b1.is_empty() => keep("dovvomi"),
+        "روش" if (b1 == "و" && is(b2, &["دست", "سر"])) || starts(n1, &["ریخت", "نریخت", "بریز", "پیچید", "نشست", "انداخت", "کشید", "گذاشت"]) => set("ruS"),
+        "ابروی" => set("?abruye1"),
+        "مشت" if bare.starts_with("maSt") => Some(keep_ezafe(cur, "moSt")),
+        _ => kesh(&key, bare, b1, b2, n1).map(|p| keep_ezafe(cur, &p)).or_else(|| u_ezafe(&key, bare)),
+    }
+}
+
+/// «بکشد»: keSidan (to pull, draw, smoke) or koStan (to kill). What is pulled, smoked or suffered stands right before it.
+fn kesh(key: &str, bare: &str, b1: &str, b2: &str, n1: &str) -> Option<String> {
+    let flat = key.replace('\u{200c}', "");
+    let rest = ["نمی", "می", "ب", "ن", ""].iter().find_map(|p| flat.strip_prefix(p).and_then(|r| r.strip_prefix("کش")))?;
+    if !matches!(rest, "م" | "ی" | "د" | "یم" | "ید" | "ند") {
+        return None;
+    }
+    const PULLED: &[&str] = &["بیرون", "نفس", "نفسی", "راحتی", "زحمت", "دراز", "پر", "آب", "قد", "طول", "شمشیر", "نقشه", "نقشه‌ای", "سرک", "فریاد", "جیغ", "نعره", "زوزه", "خجالت", "تریاک",
+        "سیگار", "دست", "خط", "درد", "لشکر", "قشون", "جدایی", "کنار", "انتظار", "عذاب", "رنج", "تیغ", "شکل", "عکس", "تصویر", "بالا", "پایین", "پیش", "آه", "آهی", "هوار", "داد", "سرمه", "منت",
+        "بار", "چپق", "قلیان", "خنجر", "عربده", "گرسنگی", "سختی", "بو", "اجبار", "ناز", "نقاشی", "صف", "جارو", "خمیازه", "سوت", "کار"];
+    const KILLED: &[&str] = &["خودم", "خودت", "خودش", "همه‌تان", "همه‌شان", "همه‌مان"];
+    if PULLED.contains(&b1) {
+        return bare.contains("koS").then(|| bare.replace("koS", "keS"));
+    }
+    if b1 == "را" && KILLED.contains(&b2) && !matches!(n1, "کنار" | "بالا" | "روی" | "به" | "جلو" | "عقب" | "توی" | "بیرون" | "رو") {
+        return bare.contains("keS").then(|| bare.replace("keS", "koS"));
+    }
+    None
+}
+
+/// «ریشوی», «آهوی»: a word in -u with its ezafe, which the model takes for an adjective in -vi
+fn u_ezafe(key: &str, bare: &str) -> Option<String> {
+    let stem = key.strip_suffix('ی').filter(|s| s.ends_with('و') && s.chars().count() >= 4)?;
+    let p = crate::lexicon::lookup_phonemes(stem).filter(|p| p.ends_with('u'))?;
+    if is_dictionary_word(key) || !(bare.ends_with("vi") || bare.ends_with("viye")) {
+        return None;
+    }
+    Some(format!("{p}ye1"))
+}
+
+/// Whether `ph` can be a reading of `word` at all: in a sentence where the model dropped a word, the pairs may be shifted
+fn related(word: &str, ph: &str, least: f64) -> bool {
+    let want = skeleton(&crate::phon::pronounce_word(word));
+    want.is_empty() || crate::difflib::ratio_str(&want, &skeleton(ph), true) >= least
+}
+
+/// Mends the reading of `text` (`words`: its Persian words) in the model's phonemes
+pub fn mend(words: &[String], ph: String) -> String {
+    // «به ده(.یادتان»: no space after the mark, and still two words
+    let words: Vec<String> = words.iter().flat_map(|w| {
+        let mut parts: Vec<String> = vec![String::new()];
+        let mut mark = false;
+        for c in w.chars() {
+            let m = matches!(c, '.' | '،' | '؛' | ':' | '!' | '؟' | '(' | ')');
+            if mark && !m && c.is_alphabetic() && parts.last().is_some_and(|p| p.chars().any(char::is_alphabetic)) {
+                parts.push(String::new());
+            }
+            mark = m;
+            parts.last_mut().unwrap().push(c);
+        }
+        parts
+    }).collect();
+    let words = &words[..];
+    let mut pw: Vec<String> = ph.split_whitespace().map(|s| s.to_string()).collect();
+    let mut changed = false;
+    let least = if pw.len() == words.len() { 0.6 } else { 0.8 };
+    for (i, j) in align_words(words, &pw) {
+        let key = core(&words[i]).trim_end_matches('\u{0650}').to_string();
+        // the writer's own vowel marks decide
+        if words[i].chars().any(|c| ('\u{064b}'..='\u{0652}').contains(&c) && c != '\u{0650}') || !related(&key, &pw[j], least) {
+            continue;
+        }
+        if let Some(p) = in_context(words, i, &pw[j]).or_else(|| listed(&key, &pw[j])) {
+            changed |= p != pw[j];
+            pw[j] = p;
+        }
+    }
+    if changed { pw.join(" ") } else { ph }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(text: &str, ph: &str) -> String {
+        mend(&text.split(' ').map(|s| s.to_string()).collect::<Vec<_>>(), ph.to_string())
+    }
+
+    #[test]
+    fn beside_is_not_the_shahs_name() {
+        assert_eq!(read("نشست پهلوی پدرش", "neSast pahlaviye1 pedaraS"), "neSast pahluye1 pedaraS");
+        assert_eq!(read("دختر پهلوی من", "doxtar pahlavi man"), "doxtar pahluye1 man");
+        assert_eq!(read("رژیم پهلوی دوم", "re;ime1 pahlaviye1 dovvom"), "re;ime1 pahlaviye1 dovvom");
+        assert_eq!(read("محمدرضا پهلوی گریخت", "mohammadrezA pahlavi gorixt"), "mohammadrezA pahlavi gorixt");
+        assert_eq!(read("سقوط پهلوی نزدیک بود", "soqute1 pahlavi nazdik bud"), "soqute1 pahlavi nazdik bud");
+        assert_eq!(read("زبان پهلوی را", "zabAne1 pahlavi rA"), "zabAne1 pahlavi rA");
+    }
+
+    #[test]
+    fn two_readings_follow_the_neighbours() {
+        assert_eq!(read("زحمت بکشد", "zahmat bekoSad"), "zahmat bekeSad");
+        assert_eq!(read("او را بکشد", "?u rA bekoSad"), "?u rA bekoSad");
+        assert_eq!(read("به ده هزار", "be deh hezAr"), "be dah hezAr");
+        assert_eq!(read("به ده رفتم", "be dah raftam"), "be deh raftam");
+        assert_eq!(read("یک قران", "yek qorAn"), "yek qerAn");
+        assert_eq!(read("به ده رفتم", "be deh roftam"), "be deh raftam");
+        assert_eq!(read("می‌روند به ده(.یادتان باشد", "miravand be dah yAdetAn bASad"), "miravand be deh yAdetAn bASad");
+        assert_eq!(read("قدم زنان آمدم", "qadame1 zanAn ?Amadam"), "qadam zanAn ?Amadam");
+        assert_eq!(read("قران را", "qorAn rA"), "qorAn rA");
+        assert_eq!(read("پا در گل", "pA dar gel"), "pA dar gel");
+        assert_eq!(read("یک گل سرخ", "yek gele1 sorx"), "yek gole1 sorx");
+    }
+
+    #[test]
+    fn listed_words_keep_their_endings() {
+        assert_eq!(read("گنجشک‌ها رفتند", "ganjeSkhA raftand"), "gonjeSkhA raftand");
+        assert_eq!(read("هلوی رسیده", "heloye1 reside"), "holuye1 reside");
+        assert_eq!(read("قطع درخت", "qate?e1 deraxt"), "qat?e1 deraxt");
+        assert_eq!(read("دلالت دارد", "delAlat dArad"), "delAlat dArad");
+        assert_eq!(read("تُف", "tof"), "tof");
+        assert_eq!(read("من رفته‌ام", "man rafteam"), "man rafteam");
+        assert_eq!(read("من رفته‌ام", "man rofteam"), "man rafteam");
+        assert_eq!(read("من نشسته‌ام", "man neSasteam"), "man neSasteam");
+        assert_eq!(read("نشسته اند و", "neSasteand va"), "neSasteand va");
+    }
+}

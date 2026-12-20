@@ -1685,11 +1685,12 @@ function startChime() {
   }
 }
 
-// Samad Behrangi's books, which come with the app (web/books; typed text from Persian Wikisource): title, pages
+// Samad Behrangi's books, which come with the app (web/books; sources in THIRD_PARTY_NOTICES.md): title, pages
 const SHELF = [
   ["", [["ماهی سیاه کوچولو", "samad-01.pdf", 24]]],
-  ["قصه‌های بهرنگ", [["اولدوز و کلاغ‌ها", "samad-02.pdf", 64], ["اولدوز و عروسک سخنگو", "samad-03.pdf", 53], ["کچل کفترباز", "samad-04.pdf", 22], ["پسرک لبوفروش", "samad-05.pdf", 9], ["کوراوغلو و کچل‌حمزه", "samad-06.pdf", 57], ["سرگذشت دومرول دیوانه‌سر", "samad-07.pdf", 18], ["پیرزن و جوجه طلایی‌اش", "samad-08.pdf", 6], ["دو گربه روی دیوار", "samad-09.pdf", 5], ["سرگذشت دانه‌ی برف", "samad-10.pdf", 4], ["ادبیات کودکان", "samad-11.pdf", 5]]],
-  ["تلخون و قصه‌های دیگر", [["تلخون", "samad-12.pdf", 25], ["بی‌نام", "samad-13.pdf", 12], ["عادت", "samad-14.pdf", 7], ["پوست نارنج", "samad-15.pdf", 10], ["قصه‌ی آه", "samad-16.pdf", 10], ["آدی و بودی", "samad-17.pdf", 9], ["به‌دنبال فلک", "samad-18.pdf", 5], ["بز ریش‌سفید", "samad-19.pdf", 6], ["گرگ و گوسفند", "samad-20.pdf", 2], ["موش گرسنه", "samad-21.pdf", 4]]],
+  ["قصه‌های بهرنگ", [["اولدوز و کلاغ‌ها", "samad-02.pdf", 64], ["اولدوز و عروسک سخنگو", "samad-03.pdf", 53], ["کچل کفترباز", "samad-04.pdf", 22], ["پسرک لبوفروش", "samad-05.pdf", 9], ["کوراوغلو و کچل‌حمزه", "samad-06.pdf", 57], ["سرگذشت دومرول دیوانه‌سر", "samad-07.pdf", 18], ["پیرزن و جوجه طلایی‌اش", "samad-08.pdf", 6], ["دو گربه روی دیوار", "samad-09.pdf", 5], ["سرگذشت دانه‌ی برف", "samad-10.pdf", 4], ["ادبیات کودکان", "samad-11.pdf", 5], ["یک هلو و هزار هلو", "samad-22.pdf", 25], ["۲۴ ساعت در خواب و بیداری", "samad-23.pdf", 48]]],
+  ["تلخون و قصه‌های دیگر", [["تلخون", "samad-12.pdf", 25], ["بی‌نام", "samad-13.pdf", 12], ["عادت", "samad-14.pdf", 7], ["پوست نارنج", "samad-15.pdf", 10], ["قصه‌ی آه", "samad-16.pdf", 10], ["آدی و بودی", "samad-17.pdf", 9], ["به‌دنبال فلک", "samad-18.pdf", 5], ["بز ریش‌سفید", "samad-19.pdf", 6], ["گرگ و گوسفند", "samad-20.pdf", 2], ["موش گرسنه", "samad-21.pdf", 4], ["افسانه‌ی محبت", "samad-24.pdf", 16]]],
+  ["مقاله‌ها", [["چند حرف درباره‌ی شناخت", "samad-25.pdf", 39], ["هنر و ادبیات", "samad-26.pdf", 85], ["نیشخندها و ریشخندها", "samad-27.pdf", 35], ["سه مقاله درباره‌ی دستور زبان", "samad-28.pdf", 20], ["سخنی درباره‌ی درس تاریخ", "samad-29.pdf", 17], ["شش مقاله درباره‌ی شناخت و تاریخ", "samad-30.pdf", 110]]],
 ];
 // The niche in the picture: a close-up of the books, with their titles; each opens with one click
 // (loaded only when opened, and let go again when closed)

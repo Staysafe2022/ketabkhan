@@ -20,6 +20,7 @@ pub mod onnx;
 pub mod audio;
 pub mod prosody;
 pub mod lexicon;
+pub mod readings;
 pub mod lock;
 pub mod asr;
 pub mod stt;

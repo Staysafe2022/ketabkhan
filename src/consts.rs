@@ -63,6 +63,7 @@ pub const OCR_GLUED: &[(&str, &str)] = &[
     ("جمجوری", "چه جوری"), ("جغلی", "چغلی"), ("تمدل", "ته دل"),
     ("ازجب", "از چپ"),
     ("غیراز", "غیر از"),
+    ("اذاین", "از این"),
     // whole words the scan reads wrong, checked against the book's text
     ("رأ", "را"),
     ("الطاعت", "اطاعت"),

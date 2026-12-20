@@ -35,7 +35,7 @@ pub fn collapse_loops(ph: &str) -> String {
     words.join(" ")
 }
 
-fn skeleton(ph: &str) -> String {
+pub fn skeleton(ph: &str) -> String {
     sub(r"[aeoiuAy?1;\-]", "", &ph.to_lowercase())
 }
 
@@ -1283,8 +1283,6 @@ const RUST_LEXICON: &[(&str, &str)] = &[
     ("دهی بود", "dehi bud"),
     ("مردم ده", "mardome deh"),
     ("توی ده", "tuye deh"),
-    ("از ده", "?az deh"),
-    ("به ده", "be deh"),
     ("آب تنی", "?Abtani"),
     ("آب\u{200c}تنی", "?Abtani"),
     ("نورم", "nuram"),
@@ -1481,7 +1479,6 @@ const RUST_LEXICON: &[(&str, &str)] = &[
     ("تل خارها", "talle xArhA"),
     ("تل خار", "talle xAr"),
     ("گلوله خورد و مرد", "golule xord ?o mord"),
-    ("پهلوی ننه\u{200c}ام", "pahluye naneam"),
     ("دیوانگیش گل کرده", "divAnegiS gol karde"),
     ("جو و علوفه\u{200c}اش", "jo ?o ?olufeaS"),
     ("از این ملک", "?az ?in molk"),
@@ -2354,6 +2351,7 @@ impl LexiconG2P {
             ph = pw.join(" ");
         }
         let ph = digraphs(text, &ph);
+        let ph = if mode.is_empty() { crate::readings::mend(&words, ph) } else { ph };
         {
             let mut m = self.marked_memo.lock().unwrap();
             if m.len() > 24000 {
