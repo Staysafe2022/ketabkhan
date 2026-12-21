@@ -200,7 +200,7 @@ fn all_voices() -> Vec<(String, String, String, String)> {
 
 fn default_settings() -> Map<String, Value> {
     let first = voices().first().map(|v| v.id).unwrap_or("");
-    let v = json!({"voice": first, "speed": 1.0, "fontSize": 21, "lineHeight": 2.2, "reversed": false, "persianYeh": true, "autoNext": true, "focusMode": false, "lowVisionColor": "yellow",
+    let v = json!({"voice": first, "speed": 1.0, "fontSize": 21, "lineHeight": 2.2, "reversed": false, "persianYeh": true, "autoNext": true, "backStep": 15, "speakUi": false, "focusMode": false, "lowVisionColor": "yellow",
                    "bitrate": 64, "lexicon": {}, "autoPlay": true, "highlight": "yellow", "frameColor": "text", "translate": true, "trQuality": "fast", "naturalTone": true, "showWaitReason": true, "smoothBuffer": "normal", "readAhead": "now", "theme": "auto", "font": "vazir", "allowScreenshots": false, "pageWidth": 46, "pageMargin": 100, "clickSound": false, "sentenceLines": true, "commaPause": "short", "sentencePause": "normal", "cursor": "large", "accent": "khana", "accentFixed": true, "iconStyle": "ios", "corners": "round", "startSound": true, "uiScale": 1, "lowVision": false, "lowVisionPrev": {}, "text3d": false});
     let mut m = v.as_object().unwrap().clone();
     // (reading-view spacing and line focus: numbers, so the saved value must be a number too)

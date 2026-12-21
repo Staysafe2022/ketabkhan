@@ -4622,3 +4622,23 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
   padding: 0; border-radius: 50%;
 }
 .welcome .shelf-open svg { flex: none; width: 24px; height: 24px; }
+
+/* the guide, heard: «گوش دادن به همه‌ی راهنما» in its title bar and «گوش دادن» under each card's title */
+#helpPanel .panel-head .guide-listen-all { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; border-radius: var(--r-pill); padding: 5px 14px; font-weight: 700; font-size: calc(14px * var(--ui-scale)); }
+#helpPanel .guide-listen { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 3px 12px; margin-block: 2px 8px; border-radius: var(--r-pill); font-size: calc(13px * var(--ui-scale)); }
+#helpPanel .gl-ic { inline-size: 18px; block-size: 18px; flex: none; color: var(--lapis); }
+html[data-lowvision="1"] #helpPanel .guide-listen, html[data-lowvision="1"] #helpPanel .guide-listen-all { min-height: 52px; border: 2px solid var(--line); }
+
+/* «نمی‌بینید؟ کلید F2…» on the start page */
+.speak-ui-hint kbd { font: inherit; font-weight: 700; padding: 0 5px; border: 1px solid var(--line); border-radius: 6px; }
+
+/* A phone on its side (short and wide): the reading bar had three rows and left one line of text to see. Its parts
+   share rows, smaller, and while reading the first/last page buttons and the «در حال خواندن» label step aside. */
+@media (max-height: 560px) and (orientation: landscape) {
+  body.has-doc .dock { width: min(100%, calc(100% - 16px)); max-width: none; gap: 4px 8px; padding: 5px 8px; }
+  body.has-doc .dock .reading-context { flex: 0 1 auto; gap: 6px; padding-inline: 0; }
+  body.has-doc .dock button, body.has-doc .dock select, body.has-doc .dock input { min-height: 38px; }
+  body.has-doc .dock .sent-nav button { inline-size: 38px; block-size: 38px; }
+  body.has-doc .dock #play { min-height: 38px; padding: 4px 16px; }
+  body.is-reading .dock #readingState, body.is-reading .dock #first, body.is-reading .dock #last { display: none; }
+}

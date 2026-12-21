@@ -178,6 +178,14 @@ function applySettings() {
   applyCursor(s.cursor || "large");
   document.querySelectorAll("input[name=cursor]").forEach(r => r.checked = r.value === (s.cursor || "large"));
   $("autoNext").checked = !!s.autoNext;
+  if ($("speakUi")) $("speakUi").checked = !!s.speakUi;
+  // the back button: its seconds on the button and in its name
+  {
+    const step = [5, 10, 15, 30].includes(Number(s.backStep)) ? Number(s.backStep) : 15;
+    if ($("backStepSel")) $("backStepSel").value = String(step);
+    if ($("stepBackNum")) $("stepBackNum").textContent = fa(step);
+    if ($("stepBack")) { const name = `برگشت ${fa(step)} ثانیه به عقب`; $("stepBack").setAttribute("aria-label", name); $("stepBack").title = `${name} (Shift + ↑)`; }
+  }
   $("naturalTone").checked = s.naturalTone !== false;
   if ($("skipNoise")) $("skipNoise").checked = s.skipNoise !== false;
   if ($("poetryMode")) $("poetryMode").checked = !!s.poetryMode;
@@ -370,6 +378,8 @@ $("fontSize").oninput = e => setSetting("fontSize", +e.target.value);
 $("lineHeight").oninput = e => setSetting("lineHeight", +e.target.value);
 document.querySelectorAll("input[name=cursor]").forEach(r => r.onchange = () => setSetting("cursor", r.value));
 $("autoNext").onchange = e => { setSetting("autoNext", e.target.checked); restartReading(); };
+if ($("speakUi")) $("speakUi").onchange = e => setSpeakUi(e.target.checked);
+if ($("backStepSel")) $("backStepSel").onchange = e => setSetting("backStep", Number(e.target.value) || 15);
 $("naturalTone").onchange = e => { setSetting("naturalTone", e.target.checked); syncVoiceUI(); ttsCache.clear(); bufCache.clear(); restartReading(); };
 if ($("skipNoise")) $("skipNoise").onchange = e => { setSetting("skipNoise", e.target.checked); ttsCache.clear(); bufCache.clear(); restartReading(); };
 if ($("poetryMode")) $("poetryMode").onchange = e => { setSetting("poetryMode", e.target.checked); ttsCache.clear(); bufCache.clear(); restartReading(); };
@@ -1176,7 +1186,7 @@ function openPanel(id) {
   $(id).querySelector("button,select,input")?.focus();
 }
 // said by a screen reader, shown nowhere
-function announce(msg) { const n = $("srLive"); n.textContent = ""; setTimeout(() => { n.textContent = msg; }, 50); }
+function announce(msg) { sayUi(String(msg), { after: true }); const n = $("srLive"); n.textContent = ""; setTimeout(() => { n.textContent = msg; }, 50); }
 document.querySelectorAll(".panel").forEach(p => {
   new MutationObserver(() => {
     syncModalState();
@@ -1646,6 +1656,65 @@ $("moreTools").addEventListener('keydown', e => {
   if (e.key === 'Escape' && $("moreTools").open) { e.preventDefault(); $("moreTools").open = false; $("moreTools").querySelector('summary').focus(); }
 });
 $("helpBtn").onclick = $("welcomeHelp").onclick = () => openPanel("helpPanel");
+// The guide, heard: for someone who cannot see it, or would rather listen. Its cards are opened as a text in the
+// reader, so the usual buttons work on it (pause, back 15 seconds, next sentence). One card, or the whole guide.
+const keyNames = { "fn": "اف ان", "F2": "اف دو", "Space": "کلید فاصله", "Esc": "کلید اسکیپ", "Shift": "شیفت", "Ctrl": "کنترل", "⌘": "کامند", "←": "فلش چپ", "→": "فلش راست", "↑": "فلش بالا", "↓": "فلش پایین", "F1": "اف یک", "O": "او", "F": "اف" };
+const keySaid = k => k.replace(/⌘(?=\S)/, "⌘+").split("+").map(x => keyNames[x.trim()] || x.trim()).join(" و ");
+function guideCardText(card) {
+  const c = card.cloneNode(true);
+  c.querySelectorAll(".guide-listen").forEach(b => b.remove());
+  c.querySelectorAll("kbd").forEach(k => {
+    k.textContent = keySaid(k.textContent);
+    const n = k.nextSibling;  // two keys side by side: «… و …»
+    if (n && n.nodeType === 3 && !n.textContent.trim() && n.nextSibling && n.nextSibling.nodeName === "KBD") n.textContent = " و ";
+  });
+  const said = s => s.replace(/\s+/g, " ").replace(/\s*\/\s*/g, " یا ").trim();
+  const out = [];
+  const h = c.querySelector("h3");
+  if (h) out.push(said(h.textContent).replace(/[^.!?؟:]$/, "$&."));
+  c.querySelectorAll("p, li, dl > div").forEach(n => {
+    if (n.matches("dl > div")) { const t = said(n.querySelector("dt")?.textContent || ""), d = said(n.querySelector("dd")?.textContent || ""); if (t || d) out.push(`${t}: ${d}.`); }
+    else if (!n.closest("li") || n.matches("li")) { const t = said(n.textContent); if (t) out.push(t); }
+  });
+  if (!h && !out.length && c.textContent.trim()) out.push(said(c.textContent));
+  return out;
+}
+async function listenToGuide(cards) {
+  const text = cards.flatMap(guideCardText).filter(Boolean).join("\n\n");
+  if (!text) return;
+  try {
+    stopReading();
+    const d = await (await api("/api/open?source=typed&finglish=0&name=" + encodeURIComponent("راهنمای کتاب‌خوان.txt"), { method: "POST", body: new TextEncoder().encode(text).buffer })).json();
+    if (d.error) return toast(d.error);
+    resetPdfFrame();
+    lastTypedKey = "";
+    S.doc = d; S.page = 1; S.view = "text"; S.letters = null;
+    pageCache.clear();
+    $("fileName").textContent = shownName(d.name);
+    $("from").value = fa(1); $("to").value = fa(d.pages);
+    $("welcome").hidden = true;
+    $("helpPanel").hidden = true;
+    loadLengths();
+    await loadPage(1);
+    // (readFrom settles only when the reading is over: the hint is given first)
+    announce("راهنما خوانده می‌شود. با کلید فاصله مکث کنید؛ با شیفت و فلش بالا به عقب برگردید.");
+    readFrom(0, 0, { reason: "در حال ساختن صدای راهنما…" });
+  } catch (e) { toast(e.message || "خواندن راهنما شروع نشد."); }
+}
+{
+  const cards = () => [...document.querySelectorAll("#helpPanel .guide-card, #helpPanel > .panel-body > p")];
+  $("guideListenAll").onclick = () => listenToGuide(cards());
+  document.querySelectorAll("#helpPanel .guide-card").forEach(card => {
+    const h = card.querySelector("h3");
+    if (!h) return;
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "guide-listen";
+    b.setAttribute("aria-label", `گوش دادن به «${h.textContent.trim()}»`);
+    b.innerHTML = '<svg class="gl-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>گوش دادن';
+    b.onclick = () => listenToGuide([card]);
+    h.after(b);
+  });
+}
 $("openFileBtn").onclick = $("welcomeOpen").onclick = () => $("fileInput").click();
 // a soft bell when the start page opens: three rising notes, made here (no sound file). Browsers may hold it back until the first tap.
 function startChime() {
@@ -3102,6 +3171,7 @@ addEventListener("keydown", e => {
   // A focused control keeps its own Space/arrow behavior; dialogs and editable text never start playback.
   if (!S.doc || command || e.altKey || e.target.closest("input,select,textarea,button,a,summary,[role=button]") || e.target.isContentEditable) return;
   // Shift + arrow: one sentence on (left, as the book runs right to left) or back (right); Shift + down: this sentence again
+  if (e.shiftKey && e.key === "ArrowUp" && reader.active) { e.preventDefault(); window.stepBack(); return; }
   if (e.shiftKey && ["ArrowLeft", "ArrowRight", "ArrowDown"].includes(e.key)) {
     e.preventDefault(); if (reader.active) window.skipSentence(e.key === "ArrowLeft" ? 1 : e.key === "ArrowRight" ? -1 : 0); return;
   }
@@ -3167,10 +3237,141 @@ function ensureAudio() {  // call inside a click/drop so the Mac lets sound star
   return actx;
 }
 // the reading's own volume (read-together makes it quieter); words said elsewhere keep theirs
-let readGain = null;
+let readGain = null, uiDuck = 1;
+
+/* The buttons said aloud, in the book's own Persian voice (the «گفتن دکمه‌ها» setting, F2): for someone who cannot
+   see the screen. macOS and iOS have no Persian voice for VoiceOver, so without this a blind reader hears nothing
+   useful. Each control reached with the keyboard is said with what it is and its state; a window opening is named;
+   messages are said. It has its own sound, so it is heard while a book is paused; the book is made quieter under it. */
+const uiSpeech = { gen: 0, src: null, ctx: null, cache: new Map(), timer: 0, dialog: null };
+function uiCtx() {
+  if (!uiSpeech.ctx) { const AC = window.AudioContext || window.webkitAudioContext; uiSpeech.ctx = new AC(); }
+  if (uiSpeech.ctx.state === "suspended") uiSpeech.ctx.resume();
+  return uiSpeech.ctx;
+}
+function stopUiSpeech() {
+  uiSpeech.gen++; clearTimeout(uiSpeech.timer);
+  if (uiSpeech.src) { try { uiSpeech.src.stop(); } catch (e) {} uiSpeech.src = null; }
+  if (uiDuck !== 1) { uiDuck = 1; if (readGain && actx) readOut(); }
+}
+function uiSound(text) {
+  const speed = Math.min(1.6, (Number(S.settings.speed) || 1) * 1.1);
+  const key = S.settings.voice + "|" + speed + "|" + text;
+  if (!uiSpeech.cache.has(key)) {
+    const p = api("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, voice: S.settings.voice, speed, quick: true }) }).then(r => r.arrayBuffer());
+    p.catch(() => uiSpeech.cache.delete(key));
+    uiSpeech.cache.set(key, p);
+    if (uiSpeech.cache.size > 200) uiSpeech.cache.delete(uiSpeech.cache.keys().next().value);
+  }
+  return uiSpeech.cache.get(key);
+}
+// (after: a message said once the name being said is done, not instead of it; force: said even with the setting off)
+async function sayUi(text, { now = false, after = false, force = false } = {}) {
+  if (!force && !(S.settings && S.settings.speakUi)) return;
+  text = String(text || "").replace(/[\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, 320);
+  if (!text) return;
+  if (after && uiSpeech.src) { const was = uiSpeech.src; await new Promise(r => { was.addEventListener("ended", r, { once: true }); setTimeout(r, 6000); }); }
+  stopUiSpeech();
+  const gen = uiSpeech.gen;
+  // a moment's wait: going quickly past several buttons says only the one stopped on
+  if (!now) { await new Promise(r => { uiSpeech.timer = setTimeout(r, 110); }); if (gen !== uiSpeech.gen) return; }
+  try {
+    const bytes = await uiSound(text);
+    if (gen !== uiSpeech.gen || bytes.byteLength <= 44) return;
+    const ctx = uiCtx(), buf = await ctx.decodeAudioData(bytes.slice(0));
+    if (gen !== uiSpeech.gen) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buf; src.connect(ctx.destination);
+    uiSpeech.src = src;
+    if (reader.active && !reader.paused && actx) { uiDuck = 0.3; readOut(); }
+    src.onended = () => { if (uiSpeech.src === src) { uiSpeech.src = null; uiDuck = 1; if (readGain && actx) readOut(); } };
+    src.start();
+  } catch (e) {}
+}
+const uiClean = s => String(s || "").replace(/\s*\((?:Shift|⌘|Ctrl|Esc|F\d)[^)]*\)\s*/g, " ").replace(/\s+/g, " ").trim();
+function uiName(el) {
+  let n = el.getAttribute("aria-label") || "";
+  if (!n && el.getAttribute("aria-labelledby")) n = el.getAttribute("aria-labelledby").split(/\s+/).map(id => ($(id) || {}).textContent || "").join(" ");
+  if (!n && el.labels && el.labels.length) { const c = el.labels[0].cloneNode(true); c.querySelectorAll(".hint, input, select").forEach(x => x.remove()); n = c.textContent; }
+  if (!n && el.matches("input, textarea")) n = el.placeholder || "";
+  if (!n) { const c = el.cloneNode(true); c.querySelectorAll("svg, .hint").forEach(x => x.remove()); n = c.textContent; }
+  if (!n) n = el.title || "";
+  return uiClean(n);
+}
+function uiDescribe(el) {
+  if (el.matches(".text p[data-i]")) return "بند " + fa(+el.dataset.i + 1) + ": " + el.textContent.trim().split(/\s+/).slice(0, 14).join(" ");
+  const name = uiName(el), bits = [name];
+  const type = (el.getAttribute("type") || "").toLowerCase();
+  if (el.matches("input[type=checkbox], [role=switch], [role=checkbox]")) bits.push((el.checked || el.getAttribute("aria-checked") === "true") ? "روشن" : "خاموش");
+  else if (el.matches("input[type=radio]")) bits.push(el.checked ? "انتخاب‌شده" : "انتخاب‌نشده");
+  else if (el.tagName === "SELECT") bits.push("فهرست", "اکنون: " + ((el.selectedOptions[0] || {}).textContent || ""));
+  else if (type === "range") bits.push("لغزنده", el.getAttribute("aria-valuetext") || fa(el.value));
+  else if (el.matches("textarea, input:not([type]), input[type=text], input[type=search], input[type=number]")) bits.push("کادر نوشتن", el.value ? "نوشته: " + el.value.slice(0, 40) : "خالی");
+  else if (el.tagName === "SUMMARY") bits.push("منو", el.parentElement && el.parentElement.open ? "باز" : "بسته");
+  else if (el.tagName === "A") bits.push("پیوند");
+  else if (el.tagName === "BUTTON" || el.getAttribute("role") === "button") { bits.push("دکمه"); if (el.getAttribute("aria-pressed") === "true") bits.push("انتخاب‌شده"); if (el.getAttribute("aria-expanded") === "true") bits.push("باز"); }
+  if (el.disabled || el.getAttribute("aria-disabled") === "true") bits.push("غیرفعال");
+  return bits.filter(Boolean).join("، ");
+}
+document.addEventListener("focusin", e => {
+  if (!S.settings || !S.settings.speakUi) return;
+  const el = e.target;
+  if (!el || el === document.body || !el.matches) return;
+  let said = uiDescribe(el);
+  const dlg = el.closest("[role=dialog]");
+  if (dlg !== uiSpeech.dialog) {
+    uiSpeech.dialog = dlg;
+    const t = dlg && dlg.getAttribute("aria-labelledby") && $(dlg.getAttribute("aria-labelledby"));
+    if (t) said = "پنجره‌ی " + uiClean(t.textContent) + ". " + said;
+  }
+  if (said) sayUi(said);
+  warmUiAround(el);
+});
+// the controls a Tab or Shift+Tab away are made ahead, one after another, so moving on is said at once
+// (a phrase heard for the first time takes about a second to make; one made before, none)
+let uiWarmT = 0;
+function warmUiAround(el) {
+  clearTimeout(uiWarmT);
+  uiWarmT = setTimeout(async () => {
+    const root = el.closest(".panel:not([hidden])") || document;
+    const all = [...root.querySelectorAll("button, select, input, textarea, summary, a[href], [tabindex]")]
+      .filter(x => !x.disabled && x.tabIndex >= 0 && x.offsetParent !== null);
+    const i = all.indexOf(el);
+    if (i < 0) return;
+    for (const x of [all[i + 1], all[i - 1], all[i + 2], all[i + 3]]) {
+      if (!x || !S.settings.speakUi || document.activeElement !== el) return;
+      const t = uiDescribe(x).replace(/\s+/g, " ").trim().slice(0, 320);
+      if (t) { try { await uiSound(t); } catch (e) {} }
+    }
+  }, 600);
+}
+document.addEventListener("change", e => {
+  if (!S.settings || !S.settings.speakUi || !e.target.matches) return;
+  const el = e.target;
+  if (el.matches("input[type=checkbox]")) sayUi(el.checked ? "روشن" : "خاموش", { now: true });
+  else if (el.tagName === "SELECT") sayUi((el.selectedOptions[0] || {}).textContent || "", { now: true });
+});
+document.addEventListener("input", e => {
+  if (S.settings && S.settings.speakUi && e.target.matches && e.target.matches("input[type=range]")) sayUi(e.target.getAttribute("aria-valuetext") || fa(e.target.value));
+});
+function setSpeakUi(on) {
+  setSetting("speakUi", !!on);
+  if ($("speakUi")) $("speakUi").checked = !!on;
+  ensureAudio();
+  if (on) sayUi("گفتن دکمه‌ها روشن شد. با کلید تب میان دکمه‌ها بروید و با کلید فاصله یا اینتر بزنید. کلید اف دو آن را خاموش می‌کند. کلید اف یک راهنما را باز می‌کند.", { now: true, force: true });
+  else { stopUiSpeech(); sayUi("گفتن دکمه‌ها خاموش شد.", { now: true, force: true }); }
+}
+// sound may start only from a key press or a click: the first one after the app opens wakes the spoken buttons' sound
+for (const type of ["keydown", "pointerdown"]) addEventListener(type, () => { if (S.settings && S.settings.speakUi) uiCtx(); }, true);
+// F2, anywhere, even with a window open: on or off
+addEventListener("keydown", e => {
+  if (e.key !== "F2" || e.metaKey || e.ctrlKey || e.altKey || document.body.classList.contains("locked")) return;
+  e.preventDefault(); e.stopPropagation();
+  setSpeakUi(!(S.settings && S.settings.speakUi));
+}, true);
 function readOut() {
   if (!readGain || readGain.context !== actx) { readGain = actx.createGain(); readGain.connect(actx.destination); }
-  readGain.gain.value = guideVolume() * sleepTimer.fade;
+  readGain.gain.value = guideVolume() * sleepTimer.fade * uiDuck;
   return readGain;
 }
 const bufCache = new Map();  // voice|speed|text -> Promise<AudioBuffer>
@@ -3317,6 +3518,9 @@ function piecesFor(page, paras, fromPara, fromOff = 0) {
 }
 
 const reader = { active: false, paused: false, run: 0, queue: [], next: 0, playing: [], lastEnd: 0, lastPage: 0, sources: [], pendingTarget: null };
+// what was heard, in the order of the text (see noteHeard)
+const heard = [];
+const textOrder = (a, b) => (a.page - b.page) || (a.p - b.p) || (a.start - b.start);
 let readingWaitText = "";
 let readingPauseReason = "";
 window.setPauseReason = function (reason) {
@@ -3431,6 +3635,7 @@ function setPlayButton() {
   }
   $("stop").disabled = !reader.active;
   $("sentPrev").disabled = $("sentAgain").disabled = $("sentNext").disabled = !reader.active;
+  if ($("stepBack")) $("stepBack").disabled = $("paraAgain").disabled = !reader.active;
   const waiting = !!readingWaitText && ((reader.active && !reader.paused) || !!reader.pendingTarget);
   document.body.classList.toggle("is-waiting", waiting);
   const state = waiting ? readingWaitText : (reader.paused ? (readingPauseReason || "خواندن مکث شده") : reader.active ? "در حال خواندن" : "آماده‌ی خواندن");
@@ -3567,6 +3772,7 @@ async function readFrom(i, fromOff = 0, opts = {}) {
       src.start(t0);
       Object.assign(piece, { t0, t1: t0 + buf.duration });
       reader.sources.push(src); reader.playing.push(piece);
+      noteHeard(piece);
       // a played sentence lets go of its sound (about 1 MB) and its words on screen: kept, they
       // added up over a long book until WebKit stopped the page (after about 50 pages)
       src.onended = () => {
@@ -3622,6 +3828,48 @@ window.skipSentence = async function (dir) {
   } catch (e) { toast(e.message); }
   finally { skipping = false; }
 };
+// What was heard, in the order of the text: each sentence with the stretch of the audio clock it played in. Going back
+// and hearing a part again replaces that part here, so «back» pressed twice goes twice as far back in the text.
+function noteHeard(piece) {
+  if (!S.doc || piece.p < 0) return;
+  for (let k = heard.length - 1; k >= 0; k--) if (heard[k].doc !== S.doc || textOrder(heard[k], piece) >= 0) heard.splice(k, 1);
+  heard.push({ doc: S.doc, page: piece.page, p: piece.p, start: piece.start, t0: piece.t0, t1: piece.t1 });
+  if (heard.length > 120) heard.splice(0, heard.length - 120);
+}
+// «back N seconds»: the sentence that was being heard N seconds of listening ago (pauses not counted), from its start
+window.stepBack = async function () {
+  if (!S.doc || !reader.active || skipping) return;
+  skipping = true;
+  try {
+    const now = actx ? actx.currentTime : 0, step = [5, 10, 15, 30].includes(Number(S.settings.backStep)) ? Number(S.settings.backStep) : 15;
+    const list = heard.filter(h => h.doc === S.doc && h.t0 <= now);
+    if (!list.length) return;
+    let k = list.length - 1, left = step - Math.max(0, Math.min(now, list[k].t1) - list[k].t0);
+    while (left > 0 && k > 0) { k--; left -= list[k].t1 - list[k].t0; }
+    const at = list[k];
+    const paras = reader.pageParas && reader.pageParas[at.page] || (at.page === S.page ? S.paras : await getParas(at.page));
+    if (reader.run === undefined || !reader.active) return;
+    if (at.page !== S.page) showPage(at.page, paras, true);
+    readFrom(at.p, at.start, { reason: `برگشت ${fa(step)} ثانیه به عقب…` });
+  } catch (e) { toast(e.message); }
+  finally { skipping = false; }
+};
+// the paragraph being read, again from its first word
+window.replayParagraph = async function () {
+  if (!S.doc || !reader.active || skipping) return;
+  const now = actx ? actx.currentTime : 0;
+  const piece = reader.playing.find(u => now >= u.t0 && now < u.t1) || heard.filter(h => h.doc === S.doc && h.t0 <= now).pop() || reader.queue[Math.max(0, reader.next - 1)];
+  if (!piece || piece.p < 0) return;
+  skipping = true;
+  try {
+    const paras = reader.pageParas && reader.pageParas[piece.page] || (piece.page === S.page ? S.paras : await getParas(piece.page));
+    if (piece.page !== S.page) showPage(piece.page, paras, true);
+    readFrom(piece.p, 0, { reason: "خواندن دوباره‌ی این بند…" });
+  } catch (e) { toast(e.message); }
+  finally { skipping = false; }
+};
+$("stepBack").onclick = () => window.stepBack();
+$("paraAgain").onclick = () => window.replayParagraph();
 $("sentPrev").onclick = () => window.skipSentence(-1);
 $("sentAgain").onclick = () => window.skipSentence(0);
 $("sentNext").onclick = () => window.skipSentence(1);
@@ -3699,6 +3947,13 @@ function clearReadingMarks() {
 }
 function stopReading(keepPending = false) {
   if (reader.active) rememberPlace();
+  // what was planned but not yet heard is not part of what was heard
+  if (actx) {
+    const now = actx.currentTime;
+    for (let k = heard.length - 1; k >= 0; k--) {
+      if (heard[k].t0 >= now) heard.splice(k, 1); else if (heard[k].t1 > now) heard[k].t1 = now;
+    }
+  }
   reader.run++; reader.active = false; reader.paused = false;
   reader.sources.forEach(s => { try { s.stop(); } catch (e) {} });
   reader.sources = []; reader.playing = [];
@@ -4579,6 +4834,7 @@ let toastT;
 // (1.29) a message stays long enough to be read slowly or through a magnifier: at least 6 seconds and longer for a longer message,
 // twice as long with «نمایش درشت و پررنگ»; a touch closes it sooner (it used to vanish after 3.5 seconds, however long it was)
 function toast(msg, onTap = null) {
+  sayUi(String(msg), { after: true });
   const t = $("toast");
   t.textContent = msg;
   t.classList.toggle("clickable", typeof onTap === "function");
