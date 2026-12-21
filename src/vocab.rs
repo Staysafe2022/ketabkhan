@@ -279,9 +279,10 @@ pub fn cmu() -> &'static HashMap<String, Vec<String>> {
 const ARPA: &[(&str, &str)] = &[
     ("AA", "A"), ("AE", "a"), ("AH", "a"), ("AO", "o"), ("AW", "Av"), ("AY", "Ay"), ("EH", "e"), ("ER", "er"),
     ("EY", "ey"), ("IH", "i"), ("IY", "i"), ("OW", "o"), ("OY", "oy"), ("UH", "u"), ("UW", "u"),
-    ("B", "b"), ("CH", "C"), ("D", "d"), ("DH", "z"), ("F", "f"), ("G", "g"), ("HH", "h"), ("JH", "j"),
+    // («th» as Persian writes it: «Thatcher» تاچر, «Smith» اسمیت, «mother» مادر)
+    ("B", "b"), ("CH", "C"), ("D", "d"), ("DH", "d"), ("F", "f"), ("G", "g"), ("HH", "h"), ("JH", "j"),
     ("K", "k"), ("L", "l"), ("M", "m"), ("N", "n"), ("NG", "ng"), ("P", "p"), ("R", "r"), ("S", "s"),
-    ("SH", "S"), ("T", "t"), ("TH", "s"), ("V", "v"), ("W", "v"), ("Y", "y"), ("Z", "z"), ("ZH", ";"),
+    ("SH", "S"), ("T", "t"), ("TH", "t"), ("V", "v"), ("W", "v"), ("Y", "y"), ("Z", "z"), ("ZH", ";"),
 ];
 
 pub fn english_ph() -> &'static Mutex<HashSet<String>> {
@@ -333,7 +334,99 @@ pub fn is_finglish() -> bool {
     FINGLISH_MODE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Names a Persian book writes as they are said in their own language (فوکو, سارتر, لوکاچ, نیچه), not as an English
+/// dictionary says them («Foucault», «Lukács»), and acronyms read as words (ناتو)
+const NAMES: &[(&str, &str)] = &[
+    ("adorno", "?Adorno"), ("althusser", "?Altuser"), ("bakunin", "bAkunin"), ("barthes", "bArt"), ("beauvoir", "bovvAr"),
+    ("bourdieu", "burdiyo"), ("brecht", "bereSt"), ("bukharin", "buxArin"), ("camus", "kAmu"), ("castro", "kAstro"),
+    ("chekhov", "Cexof"), ("deleuze", "doluz"), ("derrida", "deridA"), ("descartes", "dekArt"), ("dostoevsky", "dAstAyefski"),
+    ("dostoyevsky", "dAstAyefski"), ("engels", "?engels"), ("foucault", "fuko"), ("freud", "froyd"), ("goethe", "gote"),
+    ("gogol", "gogol"), ("gorky", "gorki"), ("gramsci", "grAmSi"), ("guevara", "gevArA"), ("habermas", "hAbermAs"),
+    ("hegel", "hegel"), ("heidegger", "hAydeger"), ("horkheimer", "horkhAymer"), ("husserl", "huserl"), ("jacques", ";Ak"),
+    ("jean", ";An"), ("jung", "yung"), ("kafka", "kAfkA"), ("kropotkin", "kropotkin"), ("lacan", "lAkAn"), ("lenin", "lenin"),
+    ("liebknecht", "libkneSt"), ("lorca", "lorkA"), ("lukacs", "lukAC"), ("luxemburg", "lokzAmburg"), ("mao", "mA?o"),
+    ("marcuse", "mArkuze"), ("marx", "mArks"), ("montesquieu", "monteskiyo"), ("nasa", "nAsA"), ("nato", "nAto"),
+    ("neruda", "nerudA"), ("nietzsche", "niCe"), ("opec", "?opek"), ("picasso", "pikAso"), ("plekhanov", "plexAnof"),
+    ("proudhon", "prudon"), ("pushkin", "puSkin"), ("rousseau", "ruso"), ("sartre", "sArtr"), ("savak", "sAvAk"),
+    ("schiller", "Siler"), ("stalin", "?estAlin"), ("theodor", "te?odor"), ("tolstoy", "tolstoy"), ("trotsky", "torotski"),
+    ("unicef", "yunisef"), ("voltaire", "volter"),
+];
+
+/// The English names of the letters, as a Persian reader says them («بی بی سی»)
+const LETTERS: [&str; 26] = ["?ey", "bi", "si", "di", "?i", "?ef", "ji", "?eC", "?Ay", "jey", "key", "?el", "?em", "?en", "?o", "pi", "kyu", "?Ar",
+    "?es", "ti", "yu", "vi", "dAbelyu", "?eks", "vAy", "zed"];
+
+fn plain_latin(word: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    word.nfd().filter(|c| c.is_ascii()).collect::<String>().to_lowercase().replace('’', "'")
+}
+
+/// An English word the dictionary does not have, said from its parts: a known word with an ending or a prefix
+/// («decolonization», «podcasts», «Thatcherism»), or two known words («smartphones»)
+pub fn english_by_parts(word: &str) -> Option<String> {
+    let w = plain_latin(word);
+    if w.len() < 5 || !w.chars().all(|c| c.is_ascii_lowercase()) {
+        return None;
+    }
+    let known = |s: &str| if s.len() >= 3 { english_phonemes(s) } else { None };
+    // the stem as written, with its «e» back («producing»), or without a doubled last letter («running»)
+    let stem = |s: &str| -> Option<String> {
+        known(s).or_else(|| known(&format!("{s}e"))).or_else(|| {
+            let b = s.as_bytes();
+            (b.len() >= 4 && b[b.len() - 1] == b[b.len() - 2]).then(|| known(&s[..s.len() - 1])).flatten()
+        }).or_else(|| s.strip_suffix('i').and_then(|r| known(&format!("{r}y"))))
+    };
+    let plural = |p: &str| -> &str {
+        if p.ends_with(['s', 'z', 'S', 'C', 'j', ';']) { "iz" } else if p.ends_with(['p', 't', 'k', 'f']) { "s" } else { "z" }
+    };
+    const ENDINGS: &[(&str, &str)] = &[
+        ("izations", "izeySenz"), ("isations", "izeySenz"), ("ization", "izeySen"), ("isation", "izeySen"), ("ments", "ments"),
+        ("ment", "ment"), ("ness", "nes"), ("isms", "izemz"), ("ism", "izem"), ("ists", "ists"), ("ist", "ist"), ("ized", "Ayzd"),
+        ("izes", "Ayziz"), ("ize", "Ayz"), ("ity", "eti"), ("less", "les"), ("ful", "fol"), ("ally", "ali"), ("ly", "li"), ("ing", "ing"),
+        ("ers", "erz"), ("er", "er"), ("ed", ""), ("es", ""), ("s", ""),
+    ];
+    for (end, sound) in ENDINGS {
+        let Some(s) = w.strip_suffix(end) else { continue };
+        if s.len() < 3 {
+            continue;
+        }
+        if let Some(p) = stem(s) {
+            let tail = match *end {
+                "s" | "es" => plural(&p).to_string(),
+                "ed" => (if p.ends_with(['t', 'd']) { "id" } else if p.ends_with(['p', 'k', 'f', 's', 'S', 'C']) { "t" } else { "d" }).to_string(),
+                _ => sound.to_string(),
+            };
+            return Some(format!("{p}{tail}"));
+        }
+    }
+    const PREFIXES: &[(&str, &str)] = &[
+        ("counter", "kAvnter"), ("inter", "?inter"), ("multi", "malti"), ("super", "super"), ("under", "?ander"), ("trans", "terans"),
+        ("anti", "?Anti"), ("over", "?over"), ("post", "post"), ("self", "self"), ("semi", "semi"), ("non", "nAn"), ("neo", "ni?o"),
+        ("dis", "dis"), ("pre", "pri"), ("sub", "sab"), ("de", "di"), ("re", "ri"), ("un", "?an"),
+    ];
+    for (pre, sound) in PREFIXES {
+        let Some(rest) = w.strip_prefix(pre) else { continue };
+        if rest.len() < 4 {
+            continue;
+        }
+        if let Some(p) = english_phonemes(rest).or_else(|| english_by_parts(rest)) {
+            return Some(format!("{sound}{}", p.trim_start_matches('?')));
+        }
+    }
+    // two words: the longest known first part
+    (4..=w.len() - 3).rev().find_map(|i| Some(format!("{}{}", english_phonemes(&w[..i])?, english_phonemes(&w[i..])?.trim_start_matches('?'))))
+}
+
 pub fn latin_phonemes(word: &str) -> Option<String> {
+    if let Some((_, ph)) = NAMES.iter().find(|(k, _)| *k == plain_latin(word)) {
+        return Some(ph.to_string());
+    }
+    // A short word in capitals inside Persian text is an abbreviation, said letter by letter («UN», «WHO»), unless it is
+    // one of the small words of an English title in capitals
+    let caps = word.chars().all(|c| c.is_ascii_uppercase());
+    if caps && (2..=3).contains(&word.len()) && !["THE", "AND", "OF", "TO", "IN", "ON", "AT", "BY", "FOR", "OR", "AN", "IS", "ARE", "WAS", "NOT", "BUT", "ITS", "WAR", "MAN", "NEW", "OLD", "BIG", "RED", "ONE", "TWO", "OUR", "MY", "WE", "HE", "SHE", "YOU", "ME", "BE", "DO", "SO", "NO", "UP", "IT", "AS", "IF", "ALL", "OUT", "HOW", "WHY", "DAY", "BOY", "SEA"].contains(&word) {
+        return Some(word.bytes().map(|b| LETTERS[(b - b'A') as usize]).collect::<Vec<_>>().join(""));
+    }
     if is_finglish() {
         let ph = crate::phon::finglish_word_to_phonemes(word);
         if !ph.is_empty() {
@@ -342,7 +435,7 @@ pub fn latin_phonemes(word: &str) -> Option<String> {
     }
     let abbreviation = word.chars().count() <= 6 && word.chars().all(|c| c.is_uppercase());
     if !source_is_dutch() || abbreviation {
-        return english_phonemes(word).or_else(|| if abbreviation { None } else { foreign_phonemes(word) });
+        return english_phonemes(word).or_else(|| if abbreviation { None } else { english_by_parts(word).or_else(|| foreign_phonemes(word)) });
     }
     let out = dutch_phonemes(word)?;
     english_ph().lock().unwrap().insert(out.clone());
@@ -537,6 +630,31 @@ pub fn pieces(x: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn english_inside_persian_text_is_said_the_persian_way() {
+        if cmu().is_empty() {
+            return; // (the dictionary is a model file; without it there is nothing to say)
+        }
+        let say = |w: &str| latin_phonemes(w).unwrap_or_default();
+        // «th» as Persian writes it
+        assert_eq!(say("mother"), "mader");
+        assert!(say("think").starts_with('t'), "{}", say("think"));
+        // names as Persian books know them
+        assert_eq!(say("Foucault"), "fuko");
+        assert_eq!(say("Lukács"), "lukAC");
+        assert_eq!(say("NATO"), "nAto");
+        // abbreviations letter by letter; capital titles stay words
+        assert_eq!(say("UN"), "yu?en");
+        assert_eq!(say("WHO"), "dAbelyu?eC?o");
+        assert_eq!(say("THE"), english_phonemes("the").unwrap());
+        // words the dictionary lacks, from their parts
+        assert_eq!(say("decolonization"), format!("di{}", english_phonemes("colonization").unwrap().trim_start_matches('?')));
+        assert!(say("smartphones").starts_with("smArt"), "{}", say("smartphones"));
+        assert!(say("podcasts").ends_with('s'), "{}", say("podcasts"));
+    }
+
     use super::*;
 
     #[test]

@@ -2192,6 +2192,12 @@ pub fn speech_poetry(text: &str) -> String {
 }
 
 pub fn speech_clean(text: &str) -> String {
+    // «the 20th century»: an English ordinal is said as the Persian one («بیستم»), not as a number and the letters «t h»
+    let text = &sub_fn(r"(?<![\w.])(\d{1,4})(?:st|nd|rd|th)(?![A-Za-z])", text, |c| {
+        let n: u64 = c[1].parse().unwrap_or(0);
+        let w = crate::normfa::number_to_words(n);
+        if n == 1 { "اول".into() } else if let Some(r) = w.strip_suffix("سه") { format!("{r}سوم") } else if w.ends_with('ی') { format!("{w}\u{200c}ام") } else { format!("{w}م") }
+    });
     // A table of contents arrives as one paragraph: «…به خانه برگشت/ 105 - مریم کاظمی/ باغ…/ 111».
     // End each entry at its page number so the voice stops there instead of running «bargaSt 105 Maryam» together.
     let t = sub(r"/\s*([0-9۰-۹]+)\s*(?:-\s*|$)", "، صفحه\u{200c}ی \\1. ", text);
