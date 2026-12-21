@@ -240,6 +240,27 @@ fn main() {
                 println!("{text}\n   ph: {}\n   miss: {miss}", plan.join(" | "));
             }
         }
+        // cost WORD...: how common each word is to the OCR mender (lower is more common; 99 unknown) and whether the word list has it
+        // after WORD: the likeliest words after WORD in the speech model's word pairs; pair A B: the cost of B after A
+        Some("after") => {
+            let m = khana::vocab::word_pairs().expect("word pairs");
+            for (w, c) in m.likeliest_after(&args[2], 15) {
+                println!("{c:.2} {w}");
+            }
+        }
+        Some("pair") => {
+            let m = khana::vocab::word_pairs().expect("word pairs");
+            for w in args[2..].windows(2) {
+                println!("{} {} {:?} (alone {:?})", w[0], w[1], m.after(&w[0], &w[1]), m.alone(&w[1]));
+            }
+        }
+        Some("cost") => {
+            let c = khana::vocab::word_costs();
+            eprintln!("{} words", c.len());
+            for w in &args[2..] {
+                println!("{w} cost={:?} listed={}", c.get(w.replace('\u{200c}', "").as_str()).map(|v| v.cost), khana::vocab::farsi_words().contains(&w.replace('\u{200c}', "")));
+            }
+        }
         Some("sp") => {
             for w in &args[2..] {
                 println!("{w} {:?} vocab={}", khana::vocab::nllb_sp().unwrap().encode(w), khana::vocab::in_vocab(w));
@@ -336,10 +357,15 @@ fn plans(input: &str, output: &str) {
 fn say(text: &str, out: &str, voice: &str, quick: bool) {
     let models = khana::vocab::models_dir();
     let eng = khana::tts::Engine::new(&models.join("parsigo/model")).unwrap();
-    eng.g2p.set_lexicon(&[]);
+    // KHANA_LEX=«word=phonemes|…»: pronunciation fixes, as the settings' list holds them
+    let lex: Vec<(String, String)> = std::env::var("KHANA_LEX").unwrap_or_default().split('|').filter_map(|e| e.split_once('=')).map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    eng.g2p.set_lexicon(&lex);
     let wav = if models.join("voices").join(voice).is_file() { models.join("voices").join(voice) } else if std::path::Path::new(voice).is_file() { std::path::PathBuf::from(voice) } else { models.join("parsigo/voices").join(voice) };
     let t0 = std::time::Instant::now();
-    let a = eng.synthesize_text(&khana::tts::speech_clean(text), voice, &wav, 5, quick, &|| false).unwrap();
+    // KHANA_SPEED=1.25: the reading speed of the settings (with the natural tone, as the app reads)
+    let speed: f64 = std::env::var("KHANA_SPEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0);
+    let vid = khana::app::VOICES.iter().find(|v| v.wav == voice).map_or(voice, |v| v.id);
+    let a = eng.synthesize_text_with_speed(&khana::tts::speech_clean(text), vid, &wav, speed, 5, quick, false, None, &|| false).unwrap();
     let secs = a.len() as f64 / 24000.0;
     eprintln!("{secs:.1} s of speech in {:.1} s ({:.2}x real time)", t0.elapsed().as_secs_f64(), secs / t0.elapsed().as_secs_f64());
     std::fs::write(out, khana::audio::wav_bytes(&a, 24000)).unwrap();

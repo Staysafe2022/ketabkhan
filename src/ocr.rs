@@ -6,6 +6,7 @@ use crate::phon::pronounce_word;
 use crate::pyre::*;
 use crate::text::rtl;
 use crate::vocab::{farsi_words, models_dir, nllb_sp};
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 #[derive(Clone, Debug)]
@@ -953,7 +954,24 @@ fn in_v(w: &str) -> bool {
 
 /// A correct word that the spoken word list lacks or hardly has («خواهد», «کفتر», «پشمها»): it looked like a misreading of a common
 /// one («خواهر», «چشمها»). Its plural counts too
+/// Names and words of Samad Behrangi's tales that the mender took for misread ones
+/// («اولدوز» is not «اول دوز», «آدی و بودی» are two sisters, «ننه» is not «تنه»)
+const OCR_KEEP: &[&str] = &[
+    "اولدوز", "دومرول", "صاحبعلی", "ماهیخوار", "احمدحسین", "ایواز", "آقاکلاغه", "ننه‌کلاغه", "آدی", "بودی", "ننه", "دده", "کرت", "کز", "کاه", "گاوش",
+    "کوراوغلو", "بازنویس", "بازنویسی", "یاشار", "قوچعلی", "کچل", "پولاد", "بهرنگی", "بهرنگ", "عزراییل", "زامان",
+];
+
+/// A word of the list above, alone or with an ending («اولدوز|ی», «ننه|ات», «یاشار|ها»)
+fn kept_word(w: &str) -> bool {
+    let w = w.trim_end_matches(['!', '؟', '.', '،']);
+    OCR_KEEP.contains(&w) || ["ی", "ها", "های", "\u{200c}ها", "\u{200c}های", "ش", "اش", "\u{200c}اش", "ات", "\u{200c}ات", "م", "را"].iter()
+        .any(|e| w.strip_suffix(e).is_some_and(|h| OCR_KEEP.contains(&h.trim_end_matches('\u{200c}'))))
+}
+
 fn unlisted_word(w: &str) -> bool {
+    if kept_word(w) {
+        return true;
+    }
     let known = |x: &str| crate::lexicon::is_dictionary_word(x);
     let plural = |s: &&str| w.strip_suffix(*s).map(|h| h.trim_end_matches('\u{200c}')).is_some_and(|h| {
         // (but «ویزه‌ها» is «ویژه‌ها», and «ویزهای» is «ویژه‌ای»)
@@ -1071,7 +1089,15 @@ const OCR_LOOKALIKES_LONG: &[(char, &[char])] = &[
 const OCR_TAILS: &[&str] = &["شناسی", "شناسانه", "شناسان", "شناس", "نگاری", "نگار", "نگاران", "نگارانی", "پرداز", "پردازی", "محور", "محوری", "محورانه", "سازی", "بندی", "گرایی", "پذیری", "طلبی", "نویس", "نویسان", "نویسی", "گذاری", "زدایی", "کشی", "شکنان", "انکار", "انکارهای", "مقالات"];
 const OCR_GLUED_TAILS: &[&str] = &["اش", "شان", "مان", "تر", "تری", "ام", "اند", "ایم", "شدن", "شده", "شدگی", "کردن", "دادن", "زدن", "نمودن", "کننده", "یافته", "آوردن", "داشتن", "ورزی"];
 const OCR_STEMS: &[&str] = &["رفت", "گرفت", "ساخت", "داشت", "کرد", "بود", "آمد", "داد", "دید", "گفت", "نوشت", "یافت", "برد", "خورد", "شناخت"];
-const OCR_NOT_BE: &[&str] = &["بهرام", "بهشتی", "بهشت", "بهروز", "بهمن", "بهزاد", "بهنام", "بهرنگ", "بهار", "بهاری", "بهره", "بهتر", "بهترین", "بهانه", "بهداشت", "بهبود", "بهایی", "بهای", "بهینه", "بهنود", "بهزیستی"];
+const OCR_NOT_BE: &[&str] = &["بهرام", "بهشتی", "بهشت", "بهروز", "بهمن", "بهزاد", "بهنام", "بهرنگ", "بهار", "بهاری", "بهره", "بهتر", "بهترین", "بهانه", "بهداشت", "بهبود", "بهایی", "بهای", "بهینه", "بهنود", "بهزیستی", "بهرنگی"];
+
+/// A word whose last «ه» is said, not silent: «خواه|ی», «شاه|ی», «کوه|ی», «توجه|ی» join their «ی» with no half space,
+/// as «خانه‌ی» and «کره‌ی» do not
+fn sounded_heh(head: &str) -> bool {
+    head.ends_with("اه")
+        || ["کوه", "گروه", "انبوه", "شکوه", "ستوه", "اندوه", "پژوه", "وجه", "توجه", "متوجه", "شبه", "مشابه", "فقیه", "تنبیه", "تشبیه", "فربه", "موجه", "تنبه"]
+            .iter().any(|x| head == *x || head.ends_with(x) && head.chars().count() > x.chars().count() + 1 && ["پژوه", "توجه", "گروه"].contains(x))
+}
 
 fn mend_word(w: &str) -> String {
     let c = crate::vocab::word_costs();
@@ -1120,7 +1146,7 @@ fn mend_word(w: &str) -> String {
             }
         }
     }
-    if let Some(head) = w.strip_suffix('ی') {
+    if let Some(head) = w.strip_suffix('ی').filter(|h| !sounded_heh(h)) {
         if head.ends_with('ه') && head.chars().count() >= 4 && whole >= 15.0 {
             return format!("{}\u{200c}ی", mend_word(head));
         }
@@ -1165,7 +1191,7 @@ fn mend_word(w: &str) -> String {
             }
         }
     }
-    if let Some(head) = w.strip_suffix('ی') {
+    if let Some(head) = w.strip_suffix('ی').filter(|h| !sounded_heh(h)) {
         if head.ends_with('ه') && common(head, 13.0) && whole >= 11.0 {
             return format!("{head}\u{200c}ی");
         }
@@ -1205,7 +1231,7 @@ fn mend_lost_dots(word: &str) -> Option<String> {
     // («بیر» is Azeri for one, «بلاس» and «گسترد» are words)
     const REAL: &[&str] = &["بیر", "بلاس", "بورت", "گسترد", "نمرد", "بزد", "دده", "روبد", "جابد", "بزک", "کرت", "جز", "بز"];
     let n = word.chars().count();
-    if costs.is_empty() || !(3..=12).contains(&n) || word.contains('\u{200c}') || REAL.contains(&word) || !word.chars().all(|c| ('ء'..='ی').contains(&c)) {
+    if costs.is_empty() || !(3..=12).contains(&n) || word.contains('\u{200c}') || REAL.contains(&word) || kept_word(word) || !word.chars().all(|c| ('ء'..='ی').contains(&c)) {
         return None;
     }
     let cost = |w: &str| costs.get(w).map_or(25.0, |c| c.cost);
@@ -1236,6 +1262,380 @@ fn mend_lost_dots(word: &str) -> Option<String> {
     }
     let best = tries.into_iter().map(|x| (cost(&x), x)).min_by(|a, b| a.0.total_cmp(&b.0))?;
     (best.0 <= 13.0 && best.0 <= own - 4.0).then_some(best.1)
+}
+
+/// A word the word lists do not have at all
+fn unknown_word(w: &str) -> bool {
+    let k = w.replace('\u{200c}', "");
+    !kept_word(w) && !crate::vocab::word_costs().contains_key(k.as_str()) && !in_v(&k) && !crate::lexicon::is_dictionary_word(w)
+}
+
+/// «براکندهو», «درسهانه»: a short word glued to the next or the one before, with what is left a word (or one with lost dots)
+fn glued_short_word(w: &str) -> Option<String> {
+    if crate::vocab::word_costs().is_empty() || w.chars().count() < 5 || !unknown_word(w) {
+        return None;
+    }
+    let good = |x: &str| if word_cost(x) <= 13.5 { Some(x.to_string()) } else { mend_lost_dots(x) };
+    // (not after «ش»: «دخترشو», «دورشو» are spoken Persian for «دخترش را», «دور شو»)
+    if let Some(r) = w.strip_suffix('و').filter(|r| r.chars().count() >= 3 && !r.ends_with('ش')).and_then(good) {
+        return Some(format!("{r} و"));
+    }
+    if let Some(r) = w.strip_suffix("نه").filter(|r| r.chars().count() >= 4 && r.ends_with("ها")).and_then(good) {
+        return Some(format!("{r} نه"));
+    }
+    // a «و» before a word: only a longer rest, since «وزال», «ویار» begin with it
+    let rest = w.strip_prefix('و').filter(|r| r.chars().count() >= 4)?;
+    // (a long rest may be a rarer word: «ودبیرستانها»)
+    if rest.chars().count() >= 8 && word_cost(rest) <= 15.5 {
+        return Some(format!("و {rest}"));
+    }
+    good(rest).map(|r| format!("و {r}"))
+}
+
+/// «حتنی»: a short word with a tooth too many (ن ی ت ب), and without it one of the commonest words
+/// (a longer one has more ways to be right: «زمتان» is «زمستان», not «زمان»)
+fn one_letter_too_many(w: &str) -> Option<String> {
+    let chars: Vec<char> = w.chars().collect();
+    if crate::vocab::word_costs().is_empty() || chars.len() != 4 || !unknown_word(w) {
+        return None;
+    }
+    (1..chars.len() - 1).filter(|&i| "نیتب".contains(chars[i])).map(|i| chars.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, c)| *c).collect::<String>())
+        .map(|x| (word_cost(&x), x)).filter(|(c, _)| *c <= 7.5).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, x)| x)
+}
+
+/// «فکره‌ای نو»: the half space of «فکرهای» put before the h, as if it were «خانه‌ای»; «فکره» is no word, «فکر» is
+fn plural_read_as_indefinite(w: &str) -> Option<String> {
+    let stem = w.strip_suffix("ه\u{200c}ای")?;
+    let with_h = format!("{stem}ه");
+    let rare = unknown_word(&with_h) || word_cost(&with_h) >= 16.0 && word_cost(&with_h) - word_cost(stem) >= 6.0;
+    (stem.chars().count() >= 2 && rare && word_cost(stem) <= 10.0).then(|| format!("{stem}های"))
+}
+
+/// Letters a scan mistakes for each other, and what changing one costs: the commoner the slip, the cheaper
+const OCR_CONTEXT_SWAPS: &[(char, &[char], f32)] = &[
+    ('ب', &['پ', 'ی', 'ن', 'ت'], 0.0),
+    ('پ', &['ب'], 0.0),
+    ('ی', &['ب', 'پ', 'ن', 'ت'], 1.0),
+    ('ن', &['ت', 'ب', 'ی'], 1.0),
+    ('ت', &['ن', 'ب'], 1.0),
+    ('ک', &['گ'], 0.0),
+    ('گ', &['ک'], 1.0),
+    ('ج', &['چ', 'ح', 'خ'], 0.0),
+    ('ح', &['ج', 'چ', 'خ'], 0.5),
+    ('خ', &['ح', 'ج'], 1.0),
+    ('چ', &['ج'], 1.0),
+    ('ر', &['ز', 'د'], 1.0),
+    ('ز', &['ر', 'ژ'], 1.0),
+    ('د', &['ر', 'ذ'], 1.0),
+    ('ذ', &['د', 'ز'], 1.0),
+    ('ف', &['ق'], 0.5),
+    ('ق', &['ف'], 1.0),
+    ('س', &['ش'], 1.0),
+    ('ش', &['س'], 1.0),
+    ('ع', &['غ'], 1.0),
+    ('غ', &['ع'], 1.0),
+];
+
+/// Whole words a scan makes of others, beyond one letter: «بد» and «کد» for «به» and «که», «نشت» for «نشست»
+const OCR_CONTEXT_WORDS: &[(&str, &[&str])] = &[
+    ("بد", &["به"]), ("کد", &["که"]), ("کم", &["که"]), ("ابن", &["این"]), ("بک", &["یک"]), ("نا", &["تا"]), ("ان", &["آن", "از", "این"]),
+    ("نشت", &["نشست"]), ("نشته", &["نشسته"]), ("نشتند", &["نشستند"]), ("نیت", &["نیست"]), ("مزد", &["میزد"]), ("کی", &["کسی"]),
+    ("مجلی", &["مجلس"]), ("نکا", &["نگاه"]), ("لکاه", &["نگاه"]), ("بادشا", &["پادشاه"]), ("حکونه", &["چگونه"]), ("کنشت", &["گذشت"]),
+    ("جد", &["چه"]), ("بساز", &["پس از"]), ("یا", &["پا", "با", "بیا"]), ("با", &["پا", "یا"]), ("بر", &["پر", "به", "پسر"]),
+    ("بس", &["پس"]), ("بی", &["پی"]), ("یس", &["پس"]), ("باد", &["یاد"]), ("بیش", &["پیش"]), ("کل", &["گل"]),
+];
+
+/// Misreadings found by setting four scanned books beside their typed text: each is common in the scans and as good
+/// as never right in the typed books (a word that is right elsewhere, as «جهل», «انکار», «کاوش», «باهاش», is not here)
+const OCR_SCANNED_WORDS: &[(&str, &str)] = &[
+    ("کجل", "کچل"),
+    ("نشت", "نشست"),
+    ("نشتند", "نشستند"),
+    ("مینشت", "می\u{200c}نشست"),
+    ("کاو", "گاو"),
+    ("بای", "پای"),
+    ("باشاها", "پاشاها"),
+    ("باشا", "پاشا"),
+    ("جی", "چی"),
+    ("فیرآت", "قیرآت"),
+    ("لکاه", "نگاه"),
+    ("نکا", "نگاه"),
+    ("نکو", "نگو"),
+    ("برهاش", "پرهاش"),
+    ("برهای", "پرهای"),
+    ("دربی", "در پی"),
+    ("حکونه", "چگونه"),
+    ("هامیا", "هامپا"),
+    ("بادشا", "پادشاه"),
+    ("بجدهای", "بچه\u{200c}های"),
+    ("بجد", "بچه"),
+    ("بجداش", "بچه\u{200c}اش"),
+    ("بجمهای", "بچه\u{200c}های"),
+    ("بجمعای", "بچه\u{200c}های"),
+    ("نمیدائم", "نمی\u{200c}دانم"),
+    ("کردوها", "گردوها"),
+    ("ار", "از"),
+    ("یس", "پس"),
+    ("یش", "پیش"),
+    ("بج", "پچ"),
+    ("کنشته", "گذشته"),
+    ("کنشت", "گذشت"),
+    ("گرت", "کرت"),
+    ("ابنها", "اینها"),
+    ("انها", "آنها"),
+    ("ویرون", "و بیرون"),
+    ("کرکها", "گرگ\u{200c}ها"),
+    ("مکس", "مگس"),
+    ("بعزن", "به زن"),
+    ("بعزنش", "به زنش"),
+    ("بک", "یک"),
+    ("دیسکر", "دیگر"),
+    ("بمهم", "به هم"),
+    ("عل", "عسل"),
+    ("باشو", "پاشو"),
+    ("خوشکل", "خوشگل"),
+    ("شنیدام", "شنیده\u{200c}ام"),
+    ("اسپها", "اسب\u{200c}ها"),
+    ("وجیاول", "و چپاول"),
+    ("استانبولجی", "استانبول\u{200c}چی"),
+    ("بهوسیله", "به وسیله"),
+    ("بوسیله", "به\u{200c}وسیله"),
+    ("بوسیده", "پوسیده"),
+    ("بدروی", "به روی"),
+    ("آندبایجان", "آذربایجان"),
+    ("اذربایجان", "آذربایجان"),
+    ("بکردند", "بگردند"),
+    ("بکردیم", "بگردیم"),
+    ("بوروس", "پوروس"),
+    ("سیور", "سپور"),
+    ("جیلان", "چیلان"),
+    ("کیب", "کیپ"),
+    ("بکهو", "یکهو"),
+    ("قسهی", "قصه\u{200c}ی"),
+    ("کندماش", "گنده\u{200c}اش"),
+    ("شکنه", "شکسته"),
+    ("بشمها", "پشم\u{200c}ها"),
+    ("چشش", "چشمش"),
+    ("یشتر", "بیشتر"),
+    ("صندوفخانه", "صندوقخانه"),
+    ("جال", "چال"),
+    ("بسیارر", "بسپارد"),
+    ("وکل", "و گل"),
+    ("صاحیعلی", "صاحبعلی"),
+    ("بوستهام", "پوسته\u{200c}ام"),
+    ("میرالی", "می\u{200c}دانی"),
+    ("بیک", "بیگ"),
+    ("آندی", "آذری"),
+    ("تعین", "تعیین"),
+    ("کرمی", "گرمی"),
+    ("آذر پای جان", "آذربایجان"),
+    ("آذر پایجان", "آذربایجان"),
+    ("آذر با بجانی", "آذربایجانی"),
+    ("آذر بایجان", "آذربایجان"),
+    ("احمد حین", "احمدحسین"),
+    ("کجل حمزه", "کچل حمزه"),
+    ("هی کرد", "می\u{200c}کرد"),
+    ("هی کردند", "می\u{200c}کردند"),
+    ("هی کردم", "می\u{200c}کردم"),
+    ("هی شد", "می\u{200c}شد"),
+    ("هی رفت", "می\u{200c}رفت"),
+    ("هی ماند", "می\u{200c}ماند"),
+    ("هی دانست", "می\u{200c}دانست"),
+    ("هی ترسم", "می\u{200c}ترسم"),
+    ("هی توان", "می\u{200c}توان"),
+    ("هی رسد", "می\u{200c}رسد"),
+    ("هی گفت", "می\u{200c}گفت"),
+    ("سر کنشت", "سرگذشت"),
+    ("با بین", "پایین"),
+    ("یا بین", "پایین"),
+    ("روز کار", "روزگار"),
+    ("روز کاری", "روزگاری"),
+    ("بای کاو", "پای گاو"),
+    ("بر زدن", "پرزدن"),
+    ("عزرا بیل", "عزراییل"),
+    ("نه کلاغه", "ننه کلاغه"),
+    ("راست میکوبی", "راست می\u{200c}گویی"),
+    ("راست می‌کوبی", "راست می\u{200c}گویی"),
+    ("فوج علی", "قوچ\u{200c}علی"),
+    ("و فنی", "وقتی"),
+];
+
+/// The words above, one or two at a time, by whole words only; punctuation may hang on either side
+fn mend_scanned_words(t: &str) -> String {
+    static MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    let map = MAP.get_or_init(|| OCR_SCANNED_WORDS.iter().copied().collect());
+    const MARKS: &[char] = &['«', '»', '(', ')', '،', '.', '؛', ':', '!', '؟', '"'];
+    let toks: Vec<&str> = t.split(' ').collect();
+    let mut out: Vec<String> = Vec::with_capacity(toks.len());
+    let mut i = 0;
+    while i < toks.len() {
+        let a = toks[i].trim_start_matches(MARKS);
+        let lead = &toks[i][..toks[i].len() - a.len()];
+        // three words, then two («آذر پای جان», «آموز کار»): only the last may carry punctuation
+        let mut done = false;
+        for n in [3usize, 2] {
+            let Some(last) = toks.get(i + n - 1) else { continue };
+            let inner = &toks[i + 1..i + n - 1];
+            if a.trim_end_matches(MARKS).len() != a.len() || inner.iter().any(|w| w.trim_matches(MARKS).len() != w.len()) {
+                continue;
+            }
+            let last_core = last.trim_end_matches(MARKS);
+            let key = std::iter::once(a).chain(inner.iter().copied()).chain(std::iter::once(last_core)).collect::<Vec<_>>().join(" ");
+            if let Some(to) = map.get(key.as_str()) {
+                out.push(format!("{lead}{to}{}", &last[last_core.len()..]));
+                i += n;
+                done = true;
+                break;
+            }
+        }
+        if done {
+            continue;
+        }
+        let core = a.trim_end_matches(MARKS);
+        match map.get(core) {
+            Some(to) => out.push(format!("{lead}{to}{}", &a[core.len()..])),
+            None => out.push(toks[i].to_string()),
+        }
+        i += 1;
+    }
+    let t = out.join(" ");
+    // «ابن» is «این», but not in «ابن سینا»; «بساز» is «پس از» before a time
+    let t = sub(r"(?<![\p{L}\x{200c}])ابن(?= (?!سینا|خلدون|بطوطه|مقفع|عربی|ملجم|زیاد|سعد|الوقت|بابویه|یمین|اثیر|رشد|هیثم)\p{L})", "این", &t);
+    let t = sub(r"(?<![\p{L}\x{200c}])بساز(?= (?:چند|آن|این|مدتی|یک|مرگ|سال|ماه))", "پس از", &t);
+    // «آموز کار» is «آموزگار», but not after «دانش»: «دانش‌آموز کار می‌کند»
+    sub(r"(?<![\p{L}\x{200c}])(?<!دانش[ \x{200c}])آموز کار(ی|ان)?(?![\p{L}\x{200c}])", "آموزگار\\1", &t)
+}
+
+/// Words of the tales that lose to a commoner lookalike in a model of news («اسب» to «است», «گربه» to «گریه»)
+const OCR_CONTEXT_KEEP: &[&str] = &[
+    "اسب", "اسبش", "بز", "بزها", "چیت", "آی", "کی", "گربه", "گنج", "مشت", "فرار", "باز", "جان", "آب", "آبش", "آبها", "آب‌ها", "دهن", "اس", "بام",
+    "پاشد", "پاشدند", "پاشیم", "برید", "برود", "ته", "نه", "بر", "به", "در", "که", "آن", "قاز", "قازها", "قازهای", "خزید", "گاری", "مورتوز", "بو",
+    "ناز", "یا", "نا", "سگه", "وای", "بعلی", "قیامیان", "بعض", "خل", "چه‌ان", "درکن", "تور", "دوید", "پاشید", "شگفت", "چایی", "چائی", "دوزی",
+    "بپر", "برکه", "داد", "چی", "پر", "یه", "بی",
+];
+
+/// The second reading of a scan: a real word in the wrong place («بیش برد», «ابن امر», «کجل یکی از», «بد قدردانی»),
+/// put right by the words on its two sides, as the speech model's word pairs know them. Each word may become one of its
+/// lookalikes when that fits its neighbours by more than the change costs
+fn mend_in_context(t: &str) -> String {
+    let Some(pairs) = crate::vocab::word_pairs() else { return t.to_string() };
+    let base: f32 = std::env::var("KHANA_CTX_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(4.0);
+    // (the model is of news and talk: «است» is so common there that it would push out «اسب»; a word's own commonness
+    // counts only in part)
+    let beta: f32 = std::env::var("KHANA_CTX_BETA").ok().and_then(|v| v.parse().ok()).unwrap_or(0.5);
+    let unknown_cost = 22.0f32;
+    let mut out = String::with_capacity(t.len());
+    for sentence in t.split_inclusive(['.', '!', '؟', '?', '؛', ':', '«', '»', '(', ')', '،', '\n']) {
+        let toks: Vec<&str> = sentence.split(' ').collect();
+        let core = |w: &str| -> String { w.trim_matches(|c: char| !(c.is_alphabetic() || c == '\u{200c}')).to_string() };
+        let mut fixed: Vec<String> = toks.iter().map(|w| core(w)).collect();
+        for i in 0..toks.len() {
+            let w = fixed[i].clone();
+            // (a word the model lacks, as «خواهد», is left: the steps before have already put right what is no word)
+            if w.chars().count() < 2 || kept_word(&w) || OCR_CONTEXT_KEEP.contains(&w.as_str()) || pairs.alone(&w).is_none() || !w.chars().all(|c| ('ء'..='ی').contains(&c) || c == 'آ' || c == '\u{200c}') {
+                continue;
+            }
+            let prev = (i > 0).then(|| fixed[i - 1].clone()).filter(|p| !p.is_empty());
+            let next = toks.get(i + 1).map(|n| core(n)).filter(|n| !n.is_empty());
+            let fit = |c: &str| -> f32 {
+                let here = match &prev { Some(p) => pairs.after(p, c), None => pairs.alone(c) };
+                let Some(here) = here else { return unknown_cost * 2.0 };
+                here + next.as_ref().and_then(|n| pairs.after(c, n)).unwrap_or(unknown_cost) - beta * pairs.alone(c).unwrap_or(0.0)
+            };
+            let own = fit(&w);
+            let mut best: Option<(f32, String)> = None;
+            let mut consider = |c: String, extra: f32| {
+                if c == w || pairs.alone(&c).is_none() {
+                    return;
+                }
+                let k = fit(&c) + base + extra;
+                if k < own && best.as_ref().is_none_or(|b| k < b.0) {
+                    best = Some((k, c));
+                }
+            };
+            let chars: Vec<char> = w.chars().collect();
+            for (j, ch) in chars.iter().enumerate() {
+                for (a, to, extra) in OCR_CONTEXT_SWAPS {
+                    if a == ch {
+                        for b in to.iter() {
+                            // (not «نکند» and «بکند»: a verb's «ن» and «ب» say opposite things, and its neighbours fit
+                            // both; nor «کشیدی» and «کشیدن» at the end)
+                            if (j == 0 && matches!((a, b), ('ن', 'ب') | ('ب', 'ن') | ('ن', 'ی') | ('ی', 'ن')) && chars.len() >= 3)
+                                || (j + 1 == chars.len() && matches!((a, b), ('ی', 'ن') | ('ن', 'ی')))
+                                // (nor a verb's person: «کرده‌اند» and «کرده‌اید», «می‌کنید» and «می‌کنند»)
+                                || (j + 2 == chars.len() && chars[j + 1] == 'د' && matches!((a, b), ('ی', 'ن') | ('ن', 'ی') | ('ت', 'ن') | ('ن', 'ت')))
+                            {
+                                continue;
+                            }
+                            let mut x = chars.clone();
+                            x[j] = *b;
+                            consider(x.into_iter().collect(), *extra);
+                        }
+                    }
+                }
+            }
+            if let Some((_, to)) = OCR_CONTEXT_WORDS.iter().find(|(a, _)| *a == w) {
+                for c in to.iter() {
+                    consider(c.to_string(), 0.5);
+                }
+            }
+            if let Some((_, c)) = best {
+                fixed[i] = c;
+            }
+        }
+        let mut words = Vec::with_capacity(toks.len());
+        for (k, tok) in toks.iter().enumerate() {
+            let c = core(tok);
+            words.push(if c.is_empty() || c == fixed[k] { tok.to_string() } else { tok.replacen(&c, &fixed[k], 1) });
+        }
+        out.push_str(&words.join(" "));
+    }
+    out
+}
+
+/// «ستار کان», «سر کرم», «جادو کری», «تحسین کنند کان»: a word broken in two, often with its «گ» read as «ک»,
+/// joined again when the whole is a common word and far likelier than the two halves
+fn join_split_words(t: &str) -> String {
+    if crate::vocab::word_costs().is_empty() {
+        return t.to_string();
+    }
+    const NOT_HALF: &[&str] = &["و", "به", "در", "از", "با", "را", "که", "تا", "این", "آن", "می", "نمی", "هر", "یک", "بی", "نه", "هم", "چه", "یا", "او", "من", "تو", "ما", "شما", "اگر", "پس", "بر"];
+    let words: Vec<&str> = t.split(' ').collect();
+    let mut out: Vec<String> = Vec::with_capacity(words.len());
+    let mut i = 0;
+    let letter = |c: char| ('ء'..='ی').contains(&c) || c == 'آ';
+    let plain = |w: &str| w.chars().count() >= 2 && w.chars().all(letter);
+    const MARKS: &[char] = &['«', '»', '(', ')', '،', '.', '؛', ':', '!', '؟', '"'];
+    while i < words.len() {
+        let a = words[i].trim_start_matches(MARKS);
+        let b = words.get(i + 1).map(|b| b.trim_end_matches(MARKS)).unwrap_or("");
+        if i + 1 < words.len() && plain(a) && plain(b) {
+            if let Some(j) = join_halves(a, b, NOT_HALF) {
+                let (lead, tail) = (&words[i][..words[i].len() - a.len()], &words[i + 1][b.len()..]);
+                out.push(format!("{lead}{j}{tail}"));
+                i += 2;
+                continue;
+            }
+        }
+        out.push(words[i].to_string());
+        i += 1;
+    }
+    out.join(" ")
+}
+
+fn join_halves(a: &str, b: &str, not_half: &[&str]) -> Option<String> {
+    {
+        if not_half.contains(&a) || not_half.contains(&b) || kept_word(a) || kept_word(b) {
+            return None;
+        }
+        let apart = word_cost(a) + word_cost(b);
+        let mut tries = vec![format!("{a}{b}")];
+        if let Some(r) = b.strip_prefix('ک') {
+            tries.push(format!("{a}گ{r}"));
+        }
+        let best = tries.into_iter().map(|x| (word_cost(&x), x)).min_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
+        (best.0 <= 12.5 && best.0 + 7.0 <= apart && word_cost(b).min(word_cost(a)) >= 9.0).then_some(best.1)
+    }
 }
 
 fn mend_ocr_page(text: &str) -> String {
@@ -1269,6 +1669,128 @@ fn mend_ocr_page(text: &str) -> String {
     t = sub(r"(?<=به )کریه(?= (?:افتاد|می|انداخت|درآمد))|(?<![\p{L}\x{200c}])کریه(?= (?:می|نمی|کرد|کن|نکن|کنان))", "گریه", &t);
     t = sub(r"(?<![\p{L}\x{200c}])تروب(?=(?:های|ها|ی)?(?![\p{L}]))", "تروپ", &t);
     t = sub(r"(?<![\p{L}\x{200c}])إ(ز|ست)(?![\p{L}\x{200c}])", "ا\\1", &t);
+    // the scanned «سیر حکمت در اروپا» and «کندوکاو»: words read wrong on every page
+    t = sub(r"(?:کیرنیک|کبر ?نیک|کپر ?نیک|کیر ?نیک)(?![\p{L}\x{200c}])", "کپرنیک", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])وازکپرنیک", "و از کپرنیک", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])کرؤ ?ماه(?![\p{L}\x{200c}])", "کره\u{200c}ی ماه", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])(ن?می)\x{200c}?(کرد|بود|شد|زد|داد|خورد|برد|آورد|دید|گفت|رفت|داشت|گذاشت|خواست|نوشت|گرفت|ساخت) ند(و?)(?=\p{L}|(?![\p{L}\x{200c}]))", "\\1\u{200c}\\2ند \\3", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])(\p{L}{2,}ها)را(?=\p{L}{2})", "\\1 را ", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])(\p{L}{2,}ها)را(?![\p{L}\x{200c}])", "\\1 را", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])کنند ?[کگ]ان(?![\p{L}\x{200c}])", "کنندگان", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])جادو ?[کگ]ر(ی|ان)?(?![\p{L}\x{200c}])", "جادوگر\\1", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])باتقامات(?![\p{L}\x{200c}])", "با مقامات", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])مته\x{200c}?مین(?![\p{L}\x{200c}])", "متهمین", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])حبعون(?![\p{L}\x{200c}])", "جبعون", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])و ?نوای ماه بروانی ایلون(?![\p{L}\x{200c}])", "و تو ای ماه، بر وادی ایلون", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])برارو[یپ]ا", "بر اروپا", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])ارویا", "اروپا", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])اروپا(?=نشان|را|در|که)", "اروپا ", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])(سیر حکمت در) رویا(?![\p{L}\x{200c}])", "\\1 اروپا", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])و زال (?=و سروه|هم )", "وزال ", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])درو ?از ?کون(?![\p{L}\x{200c}])", "در واژگون", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])تلم(?![\p{L}\x{200c}])", "قلم", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])عر (?=کس|کسی|کدام|چه|یک|روز|جا|سال|دو|سه)", "هر ", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])یش یای(?![\p{L}\x{200c}])", "پیش پای", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])ی(شت|ای|نج|نجم|نجاه)(?![\p{L}\x{200c}])", "پ\\1", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])باب ژول(?![\p{L}\x{200c}])", "پاپ ژول", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])جه(?=سود|کسی|کار|چیز|طور|قدر)", "چه ", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])از ?[یب]ر ?سش", "از پرسش", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])[یب]ر ?سش(ها|های|هایی|ی)?(?![\p{L}\x{200c}])", "پرسش\\1", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])بمشقدم", "پیشقدم", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])می\x{200c}?سونان", "می\u{200c}سوزان", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])از ?مد ?گزیت(?![\p{L}\x{200c}])", "از مرکزیت", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])البته(?=در|که|این|آن)", "البته ", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])درا ینجا(?![\p{L}\x{200c}])", "در اینجا", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])ا ینجا(?![\p{L}\x{200c}])", "اینجا", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])طالع بدو(?![\p{L}\x{200c}])", "طالع بد و", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])آسما ?[فن]خراش", "آسمان\u{200c}خراش", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])کوسمو ?[کگ]ونی|کوسمو کنی(?![\p{L}\x{200c}])", "کوسموگونی", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])نازیست ?شناسی(?![\p{L}\x{200c}])", "تا زیست\u{200c}شناسی", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])(?<=طبیعت )کود(?![\p{L}\x{200c}])", "کور", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])(?<=منبع )نود(?![\p{L}\x{200c}])", "نور", &t);
+    t = sub(r"(?<=\p{L}ها)د ?[کگ]ر ?[کگ]ون", " دگرگون", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])د ?[کگ]ر ?[کگ]ون(?![\p{L}\x{200c}])", "دگرگون", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])اعت ?با ?را ین(?![\p{L}\x{200c}])", "اعتبار این", &t);
+    // «نگرفتهام», «کردهام»: a participle and «ام» (but «انگشتهام» is «انگشت‌هام»)
+    t = sub_fn(r"(?<![\p{L}\x{200c}])(\p{L}{2,}(?:ته|ده))ام(?![\p{L}\x{200c}])", &t, |m| {
+        if word_cost(&m[1]) <= 15.8 { format!("{}\u{200c}ام", &m[1]) } else { m[0].to_string() }
+    });
+    t = sub(r"(?<![\p{L}\x{200c}])حطود ?می[ \x{200c}]?", "چطور می\u{200c}", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])داش ?سرای ?عالی|دانشسرایعالی", "دانشسرای عالی", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])ذییس(?![\p{L}\x{200c}])", "رئیس", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])(ن?)خواهبد", "\\1خواهند", &t);
+    t = sub(r"(?<=\p{L}{2}(?:ند|ید))که(?![\p{L}\x{200c}])", " که", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])بعداز(?![\p{L}\x{200c}])", "بعد از", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])إستجان|استجان(?![\p{L}\x{200c}])", "امتحان", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])سحیح", "صحیح", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])مر کناری(?![\p{L}\x{200c}])", "مرگباری", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])(?<=بدن )سر کرم", "سرگرم", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])دانش\. ?آموز", "دانش\u{200c}آموز", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])بر ?ه\x{200c}?ی ?انگیز", "برمی\u{200c}انگیز", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])[سم]ر ?[کگ]رمی", "سرگرمی", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])بیکار ?[کگ]ی(?=ها|های|(?![\p{L}\x{200c}]))", "بیکارگی\u{200c}", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])دیبلم", "دیپلم", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])دیپلمه?مای(?![\p{L}\x{200c}])", "دیپلمه\u{200c}های", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])جزمال ?اندوز", "جز مال\u{200c}اندوز", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])یول ?یرست", "پول\u{200c}پرست", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])و ?طر ?ژ ?[کگ]ار(?![\p{L}\x{200c}])", "و طرز کار", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])ابزادهم(?![\p{L}\x{200c}])", "ابزار هم", &t);
+    t = sub(r"(?<=\p{L})و [کگ]ر ?نه(?![\p{L}\x{200c}])", " وگرنه", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])و [کگ]ر ?نه(?![\p{L}\x{200c}])", "وگرنه", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])دبیر ستان", "دبیرستان", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])خودا یمان", "خود ایمان", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])کار [کگ]ر(ها|های|ان|ی)?(?![\p{L}\x{200c}])", "کارگر\\1", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])[دذ] ?[کگ]ر ?[کگ]ون(ی|ها|های)?(?![\p{L}\x{200c}])", "دگرگون\\1", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])ازاین(?![\p{L}\x{200c}])", "از این", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])اکر(?![\p{L}\x{200c}])", "اگر", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])به(دست|عنوان|صورت|طرف|سوی|خاطر|وسیله)(?![\p{L}\x{200c}])", "به \\1", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])(ن?می)\x{200c}?حواه", "\\1\u{200c}خواه", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])دوس(?= نمره)", "روش", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])اذ(?=کیست|کجا|کی![\p{L}\x{200c}])", "از ", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])(?<=مان |شان ) ?داو(?= )", "را و", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])به\x{200c}? ?تون بست", "به توپ بست", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])سرد داران(?![\p{L}\x{200c}])", "سرداران", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])درتبریز", "در تبریز", &t);
+    t = sub(r"(?<=\p{L}{3})ازیک(?![\p{L}\x{200c}])", " از یک", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])ازیک(?![\p{L}\x{200c}])", "از یک", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])ویسر(?![\p{L}\x{200c}])", "و پسر", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])روز نامه", "روزنامه", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])نطیر(?![\p{L}\x{200c}])", "نظیر", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])بز[در] ?[کگ]وا[در](?![\p{L}\x{200c}])", "بزرگوار", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])مشر ?وط[به](?![\p{L}\x{200c}])", "مشروطه", &t);
+    t = sub_fn(r"(?<![\p{L}\x{200c}])(را ?)?[کگ]ر ?فت(?=ن|ه|ار|ند|م|ی|یم|ید|(?![\p{L}\x{200c}]))", &t, |m| if m.get(1).is_some() { "را گرفت".into() } else { "گرفت".into() });
+    t = sub_fn(r"(?<![\p{L}\x{200c}])(و)?نا ?بند ?[کگ]ان(?![\p{L}\x{200c}])", &t, |m| if m.get(1).is_some() { "و نمایندگان".into() } else { "نمایندگان".into() });
+    // a verb and its «ند» read apart: «بخور ند», «بردار ند» («ند» alone is no word)
+    t = sub_fn(r"(?<![\p{L}\x{200c}])(\p{L}{2,}) ند(?:(و)(?=\p{L}{2})|(?![\p{L}\x{200c}]))", &t, |m| {
+        let x = &m[1];
+        let short = ["را", "ما", "پر", "بر", "که", "نه", "تر", "سر", "در", "هر", "تو", "او"].contains(&x);
+        if !short && word_cost(&format!("{x}ند")) <= 14.0 && (m.get(2).is_none() || x.chars().count() >= 3) {
+            format!("{x}ند{}", if m.get(2).is_some() { " و" } else { "" })
+        } else {
+            m[0].to_string()
+        }
+    });
+    // Latin junk from specks: «4rU^», «U;l,i;:/»
+    t = sub(r"(?<!\S)(?=[A-Za-z0-9^;:,/.*]*[\^;])(?=[A-Za-z0-9^;:,/.*]*[A-Za-z])[A-Za-z0-9^;:,/.*]{3,10}(?!\S)", "", &t);
+    t = sub(r"(?<!\S)(?=\d[A-Za-z]|[A-Za-z]+\d)[A-Za-z0-9^]{3,6}(?!\S)", "", &t);
+    // «دا» for «را»: «دنیا دا با همه», «او دا»; Persian has no «دا» (Azeri does, but its «دا» is not after these)
+    // (but not where «دا» is itself the word talked of: «حرف اضافه‌ی دا،», «دا نیز جانشین ... است», «قیش دا»)
+    t = sub(r"(?<![\p{L}\x{200c}])شا[کگ]ر ?دا ?ن(شان|ش|م|ت)?(?![\p{L}\x{200c}])", "شاگردان\\1", &t);
+    t = sub_fn(r"([\p{L}\x{200c}]+) دا( [\p{L}\x{200c}]+|(?=[.!؟])|$)", &t, |m| {
+        let (a, b) = (&m[1], m[2].trim());
+        let talked_of = ["اضافه", "اضافه\u{200c}ی", "قیش", "هی", "می", "دی", "ای"].contains(&a) || a.ends_with("ها") || ["نیز", "به", "ده", "=", "است"].contains(&b);
+        if talked_of { m[0].to_string() } else { format!("{a} را{}", &m[2]) }
+    });
+    t = join_split_words(&t);
+    t = sub_fn(r"[\w\x{200c}]+", &t, |m| glued_short_word(&m[0]).or_else(|| one_letter_too_many(&m[0])).or_else(|| plural_read_as_indefinite(&m[0])).unwrap_or_else(|| m[0].to_string()));
+    // «بی برد»: پی بردن (to find out) with its dots lost; «بی» never comes before these
+    t = sub(r"(?<![\p{L}\x{200c}])بی (?=(?:ن?ب?برد(?:ن|ه|م|ی|یم|ید|ند)?|ن?می\x{200c}?برد(?:م|ی|یم|ید|ند)?|ببر(?:م|ی|یم|ید|ند))(?![\p{L}\x{200c}]))", "پی ", &t);
+    // the writer's name, the degree sign's word, and the words of «دومرول»
+    t = sub(r"(?<![\p{L}\x{200c}])بهر ?ن[کگ]ی(?![\p{L}\x{200c}])", "بهرنگی", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])سا?ن ?تی ?[کگ] ?را[دذ](?![\p{L}\x{200c}])", "سانتی\u{200c}گراد", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])برعز[دذر]ا([یئ])یل(?![\p{L}\x{200c}])", "بر عزرا\\1یل", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])عز[دذ]ا([یئ])یل(?![\p{L}\x{200c}])", "عزرا\\1یل", &t);
+    t = sub(r"(?<![\p{L}\x{200c}])آموزش ?و ?[یبس]{1,2}رورش(?![\p{L}\x{200c}])", "آموزش و پرورش", &t);
     t = sub_fn(r"[\w\x{200c}]+", &t, |m| mend_lost_dots(&m[0]).unwrap_or_else(|| m[0].to_string()));
     t = sub(r"(?<![\p{L}\x{200c}])(?:لنه|تنه|نته|فته|بنه) کلاغه(?![\p{L}\x{200c}])", "ننه کلاغه", &t);
     t = sub(r"(?<![\p{L}\x{200c}])صعد بهر[نکگ]{1,2}ی(?![\p{L}\x{200c}])", "صمد بهرنگی", &t);
@@ -1296,7 +1818,13 @@ fn mend_phrases(t: &str) -> String {
 }
 
 pub fn fix_ocr_farsi(text: &str) -> String {
-    mend_ocr_page(&fix_ocr_farsi_first(text))
+    // «حقدهای»: عقده‌های with its ع read as ح and its ه lost; before the first pass, which would take «دهای» for «ده‌ای»
+    let t = sub(r"(?<![\p{L}\x{200c}])حقد(?:ه\x{200c}?)?(?=(?:های|ها)(?![\p{L}\x{200c}]))", "عقده\u{200c}", text);
+    let t = sub(r"(?<![\p{L}\x{200c}])حقده(?=(?:\x{200c}?(?:ای|ی))?(?![\p{L}\x{200c}]))", "عقده", &t);
+    // «بره‌ی انگیزد» (برمی‌انگیزد), «مشر وطب» (مشروطه): before the first pass, which reads them as «بده‌ی», «وطن»
+    let t = sub(r"(?<![\p{L}\x{200c}])بر ?ه\x{200c}?ی ?انگیز", "برمی\u{200c}انگیز", &t);
+    let t = sub(r"(?<![\p{L}\x{200c}])مشر ?وط[به](?![\p{L}\x{200c}])", "مشروطه", &t);
+    mend_in_context(&mend_scanned_words(&mend_ocr_page(&fix_ocr_farsi_first(&t))))
 }
 
 fn fix_ocr_farsi_first(text: &str) -> String {
@@ -1467,7 +1995,7 @@ fn fix_ocr_farsi_first(text: &str) -> String {
                 }
             }
         }
-        if parts.is_none() && cc.len() >= 5 && !core.contains('\u{200c}') && (!in_v(&core) || word_cost(&core) >= 14.0) {
+        if parts.is_none() && cc.len() >= 5 && !core.contains('\u{200c}') && !kept_word(&core) && (!in_v(&core) || word_cost(&core) >= 14.0) {
             for g in glue {
                 let rest = char_slice(&core, len(g), cc.len());
                 let sw_rest = best_swap(&rest);
@@ -1753,6 +2281,108 @@ mod tests {
         for s in ["سکه را باهاش خریدم و خوابم برد", "از تونل گذشت و درخت را برید", "هی داد زد و هی خندید", "خبر های تازه رسید", "او خواهد آمد و ما نخواهیم رفت", "کفترها را دید", "دانش آموز کار می‌کند"] {
             let got = fix_ocr_farsi(s).replace('\u{200c}', "").replace(' ', "");
             assert_eq!(got, s.replace(['\u{200c}', ' '], ""), "{s}");
+        }
+    }
+
+    #[test]
+    fn the_scanned_kandokav_and_domrul_read_right() {
+        if crate::vocab::word_costs().is_empty() {
+            return;
+        }
+        let fix = |s: &str| fix_ocr_farsi(s);
+        assert!(fix("به صورت مواد براکندهو بی ارتباط").contains("مواد پراکنده و بی"), "{}", fix("به صورت مواد براکندهو بی ارتباط"));
+        assert!(fix("خیلی زود بی برد که").contains("زود پی برد"), "{}", fix("خیلی زود بی برد که"));
+        assert!(fix("به راز اجسام فلکی بی برد؟").contains("فلکی پی برد"));
+        assert!(fix("بهر نگی بر خلاف اکثر معلمان").starts_with("بهرنگی بر خلاف"), "{}", fix("بهر نگی بر خلاف اکثر معلمان"));
+        assert!(fix("۶۰۰۰ درجه سان تیک راد حرارت").contains("سانتی\u{200c}گراد"), "{}", fix("۶۰۰۰ درجه سان تیک راد حرارت"));
+        assert!(fix("و فکره‌ای نوی نتیجه").replace('\u{200c}', "").contains("فکرهای نوی"), "{}", fix("و فکره‌ای نوی نتیجه"));
+        assert_eq!(fix("حقدهای سخت جان").replace('\u{200c}', ""), "عقدههای سخت جان");
+        assert_eq!(fix("حتنی می‌توانند برعزداییل غلبه کنند"), "حتی می‌توانند بر عزراییل غلبه کنند");
+        assert!(fix("با سیستم آموزش ویسرورش").ends_with("آموزش و پرورش"));
+        assert!(fix("که درسهانه به صورت").contains("درسها نه") || fix("که درسهانه به صورت").contains("درس‌ها نه"), "{}", fix("که درسهانه به صورت"));
+        // words that are right stay
+        assert!(fix("گفته‌ها ونوشتدهای قدما").contains("و نوشته\u{200c}های"), "{}", fix("گفته‌ها ونوشتدهای قدما"));
+        assert!(fix("برمی\u{200c}داردو فقط").contains("دارد و فقط"), "{}", fix("برمی\u{200c}داردو فقط"));
+        for s in ["یک خانه‌ای بزرگ", "بی برادر ماند", "رادیو و تلویزیون", "او ویران شد", "بهرام آمد", "آدم دخترشو دست", "مشدی زامان آمد",
+            "جان دومرول را بگیرد. عزراییل به صورت", "اولدوز و کلاغ‌ها", "آدی و بودی", "ننه‌ات را", "پهلوان ایواز را", "به پسرش صاحبعلی گفت", "پرنده‌ی ماهیخوار", "یک کیسه هم کاه",
+            "پیش دده‌اش", "باغبان کرت کوچک", "این یکی انگشتهام شده", "حرف اضافه‌ی دا، ده"] {
+            assert_eq!(fix(s).replace('\u{200c}', ""), s.replace('\u{200c}', ""), "{s}");
+        }
+    }
+
+    #[test]
+    fn the_scanned_seyr_e_hekmat_reads_right() {
+        if crate::vocab::word_costs().is_empty() {
+            return;
+        }
+        for (from, to) in [
+            ("بر سطح کرؤماه خود", "بر سطح کره‌ی ماه خود"),
+            ("برخورد می‌کرد ندوصفات آنهارایک", "برخورد می‌کردند و صفات آنها را یک"),
+            ("و دنیا دا با همه", "و دنیا را با همه"),
+            ("وازکیرنیک دفاع کرد", "و از کپرنیک دفاع کرد"),
+            ("دوازده قرن برارویا", "دوازده قرن بر اروپا"),
+            ("تحسین کنند کان و طرفداران کبر نیک", "تحسین کنندگان و طرفداران کپرنیک"),
+            ("یش یای آن", "پیش پای آن"),
+            ("اعضای بدن سر کرم شد.", "اعضای بدن سرگرم شد."),
+            ("ستار کان است.", "ستارگان است."),
+            ("هریک ازیر سشها", "هریک از پرسش‌ها"),
+            ("سپس او دا می‌سونانند.", "سپس او را می‌سوزانند."),
+            ("کره زمین را ازمد گزیت", "کره زمین را از مرکزیت"),
+            ("البتهدرا ینجا", "البته در اینجا"),
+            ("فیزیک گرفته نازیست شناسی", "فیزیک گرفته تا زیست‌شناسی"),
+            ("منبع نود و انرژی", "منبع نور و انرژی"),
+            ("ودبیرستانهاد کر کون نشده", "و دبیرستان‌ها دگرگون نشده"),
+            ("یاد نگرفتهام، حطودمی توانم", "یاد نگرفته‌ام، چطور می‌توانم"),
+            ("از من نخواهبدکه", "از من نخواهند که"),
+            ("بعداز إستجان آخر سال", "بعد از امتحان آخر سال"),
+            ("نصب ذییس فرهنگ‌ها", "نصب رئیس فرهنگ‌ها"),
+            ("که ان سؤال شاکر دا نشان", "که این سؤال شاگردان\u{200c}شان"),
+            ("دانش. آموز را بره‌ی انگیزد", "دانش‌آموز را برمی‌انگیزد"),
+            ("مر کرمی‌های لازم", "سرگرمی‌های لازم"),
+            ("دیبلمهمای عزیزان", "دیپلمه‌های عزیزان"),
+            ("جزمال اندوزی و یولیرستی", "جز مال‌اندوزی و پول‌پرستی"),
+            ("ابزادهم باید تغییر کندو کر نه", "ابزار هم باید تغییر کند وگرنه"),
+            ("و دبیر ستانها خودا یمان دارند", "و دبیرستان‌ها خود ایمان دارند"),
+            ("به ستار کان راه", "به ستارگان راه"),
+            ("ازاین ذکر کونی", "از این دگرگونی"),
+            ("سر کرمی‌هایی که داری یا می‌خواهی", "سرگرمی‌هایی که داری یا می‌خواهی"),
+            ("می‌حواهند(، دوس نمره دادن", "می‌خواهند، روش نمره دادن"),
+            ("تقصیر اذکیست؟", "تقصیر از کیست؟"),
+            ("مجلس را به‌تون بست", "مجلس را به توپ بست"),
+            ("درتبریزازیک سو", "در تبریز از یک سو"),
+            ("فساد کاری‌هایش راکر فتند.", "فساد کاری‌هایش را گرفتند."),
+            ("کر فتاریهای بی شمار نمی‌توانستند تکانی بخور ند", "گرفتاری‌های بی شمار نمی‌توانستند تکانی بخورند"),
+            ("روز نامه‌های نطیر 4rU^", "روزنامه‌های نظیر"),
+            ("دو سید بزد کواد تهرانی", "دو سید بزرگوار تهرانی"),
+            ("بی خاصیت مشر وطب", "بی خاصیت مشروطه"),
+            ("مجلس ونا بند کان U;l,i;:/", "مجلس و نمایندگان"),
+            ("تو چه می‌خواهی؟ شاهی", "تو چه می‌خواهی؟ شاهی"),
+            ("چیزی نگفت، گرفت و رفت", "چیزی نگفت، گرفت و رفت"),
+            ("کسی را ندید. ترس نداشت.", "کسی را ندید. ترس نداشت."),
+        ] {
+            let got = fix_ocr_farsi(from);
+            assert!(got.replace('\u{200c}', " ").starts_with(&to.replace('\u{200c}', " ")), "{from} → {got}");
+        }
+    }
+
+    #[test]
+    fn a_real_word_in_the_wrong_place_is_put_right_by_its_neighbours() {
+        if crate::vocab::word_pairs().is_none() || crate::vocab::word_costs().is_empty() {
+            return;
+        }
+        for (from, to) in [
+            ("جوش و خروش بیش برد", "جوش و خروش پیش برد"),
+            ("راهی برای شناخت ابن امر", "راهی برای شناخت این امر"),
+            ("اگر کسی بخواهد کل لاله عباسی را", "اگر کسی بخواهد گل لاله عباسی را"),
+            ("تهران به هیچ بک از این را", "تهران به هیچ یک از این را"),
+            ("چهره‌های مشخص افسانه‌ها کجل یکی از", "چهره‌های مشخص افسانه‌ها کچل یکی از"),
+            ("معتقدند که مجاهدان آذر پای جان یک مشت", "معتقدند که مجاهدان آذربایجان یک مشت"),
+        ] {
+            assert_eq!(fix_ocr_farsi(from), to);
+        }
+        // and right words stay: the negation, the person, the tale's own words
+        for s in ["چکار بکند چکار نکند.", "این کار را کرده‌اند.", "گاه تو جلد اسب تا زودتر", "تور مرد ماهیگیر", "ابن سینا گفت", "دانش آموز کار می‌کند"] {
+            assert_eq!(fix_ocr_farsi(s).replace('\u{200c}', " "), s.replace('\u{200c}', " "), "{s}");
         }
     }
 

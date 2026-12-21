@@ -252,6 +252,149 @@ fn read_unigram_costs(path: &std::path::Path) -> Option<HashMap<Box<str>, WordCo
     Some(out)
 }
 
+/// The speech model's word pairs: how likely a word is after another (-ln P), with the model's own backoff.
+/// Read from the same n-gram file as the single-word costs: each one-word context is a child of the root of its
+/// context tree, and each context lists the words that may follow it, sorted, with their costs
+pub struct WordPairs {
+    labels: HashMap<Box<str>, u32>,
+    after: HashMap<u32, u32>,
+    zeros: Vec<u32>,
+    words: Vec<u32>,
+    costs: Vec<f32>,
+    backoff: Vec<f32>,
+}
+
+impl WordPairs {
+    fn label(&self, w: &str) -> Option<u32> {
+        self.labels.get(w).or_else(|| self.labels.get(w.replace('\u{200c}', "").as_str())).copied()
+    }
+
+    fn find(&self, state: usize, word: u32) -> Option<f32> {
+        let (a, b) = (*self.zeros.get(state)? as usize, *self.zeros.get(state + 1)? as usize);
+        let off = a - state;
+        let list = self.words.get(off..off + (b - a - 1))?;
+        list.binary_search(&word).ok().map(|i| self.costs[off + i])
+    }
+
+    /// The cost of a word on its own; None for a word the model lacks
+    pub fn alone(&self, w: &str) -> Option<f32> {
+        self.find(0, self.label(w)?)
+    }
+
+    /// The cost of `next` after `prev` (its own cost after the backoff when the pair was never seen)
+    pub fn after(&self, prev: &str, next: &str) -> Option<f32> {
+        let n = self.label(next)?;
+        let alone = self.find(0, n)?;
+        let Some(state) = self.label(prev).and_then(|p| self.after.get(&p)).map(|s| *s as usize) else {
+            return Some(alone);
+        };
+        Some(self.find(state, n).unwrap_or(self.backoff.get(state).copied().unwrap_or(0.0) + alone))
+    }
+
+    /// The likeliest words after `prev`, for checking the reader
+    pub fn likeliest_after(&self, prev: &str, k: usize) -> Vec<(String, f32)> {
+        let names: HashMap<u32, &str> = self.labels.iter().map(|(w, l)| (*l, &**w)).collect();
+        let Some(state) = self.label(prev).and_then(|p| self.after.get(&p)).map(|s| *s as usize) else { return vec![] };
+        let (a, b) = (self.zeros[state] as usize, self.zeros[state + 1] as usize);
+        let off = a - state;
+        let mut v: Vec<(String, f32)> = (off..off + (b - a - 1)).map(|i| (names.get(&self.words[i]).unwrap_or(&"?").to_string(), self.costs[i])).collect();
+        v.sort_by(|x, y| x.1.total_cmp(&y.1));
+        v.truncate(k);
+        v
+    }
+}
+
+pub fn word_pairs() -> Option<&'static WordPairs> {
+    static W: OnceLock<Option<WordPairs>> = OnceLock::new();
+    W.get_or_init(|| read_word_pairs(&asr_dir().join("graph/Gr.fst"))).as_ref()
+}
+
+fn read_word_pairs(path: &std::path::Path) -> Option<WordPairs> {
+    let d = std::fs::read(path).ok()?;
+    let bytes = |p: usize, n: usize| d.get(p..p.checked_add(n)?);
+    let i32_at = |p: usize| -> Option<i32> { Some(i32::from_le_bytes(bytes(p, 4)?.try_into().ok()?)) };
+    let i64_at = |p: usize| -> Option<i64> { Some(i64::from_le_bytes(bytes(p, 8)?.try_into().ok()?)) };
+    let u64_at = |p: usize| -> Option<u64> { Some(u64::from_le_bytes(bytes(p, 8)?.try_into().ok()?)) };
+    let len_at = |p: usize| -> Option<usize> { usize::try_from(i32_at(p)?).ok() };
+    let mut p = 4usize;
+    if std::str::from_utf8(bytes(p + 4, len_at(p)?)?).ok()? != "ngram" {
+        return None;
+    }
+    for _ in 0..2 {
+        p += 4 + len_at(p)?;
+    }
+    let flags = i32_at(p + 4)?;
+    p += 4 + 4 + 8 + 8 * 3;
+    let mut labels: HashMap<Box<str>, u32> = HashMap::new();
+    for table in 0..2 {
+        if flags & (1 << table) == 0 {
+            continue;
+        }
+        p += 4;
+        p += 4 + len_at(p)? + 8;
+        let size = i64_at(p)?;
+        p += 8;
+        for _ in 0..size {
+            let n = len_at(p)?;
+            let key = i64_at(p + 4 + n)?;
+            if table == 0 {
+                let name = String::from_utf8_lossy(bytes(p + 4, n)?).to_string();
+                if !name.is_empty() {
+                    labels.entry(name.replace('\u{200c}', "").into()).or_insert(key as u32);
+                    labels.entry(name.into()).or_insert(key as u32);
+                }
+            }
+            p += 4 + n + 8;
+        }
+    }
+    let ns = usize::try_from(u64_at(p)?).ok()?;
+    let nf = usize::try_from(u64_at(p + 8)?).ok()?;
+    let nfin = usize::try_from(u64_at(p + 16)?).ok()?;
+    p += 24;
+    let words64 = |bits: usize| bits.div_ceil(64) * 8;
+    let context = p;
+    p += words64(ns * 2 + 1);
+    let future = p;
+    p += words64(nf + ns + 1) + words64(ns);
+    let context_words = p;
+    p += (ns + 1) * 4;
+    let future_words = p;
+    p += nf * 4;
+    let backoffs = p;
+    p += (ns + 1) * 4 + nfin * 4;
+    let future_probs = p;
+    if future_probs + (nf + 1) * 4 != d.len() {
+        return None;
+    }
+    let bit = |base: usize, i: usize| -> Option<bool> { Some((u64_at(base + i / 64 * 8)? >> (i % 64)) & 1 == 1) };
+    let mut zeros = Vec::with_capacity(ns + 1);
+    for i in 0..nf + ns + 1 {
+        if !bit(future, i)? {
+            zeros.push(i as u32);
+        }
+    }
+    // the root's children: the bits between the context tree's first and second zero; a child at bit `pos` is
+    // state `pos - 1` (one zero before it), and that state's word is the context word of the same number
+    let mut first = None;
+    let mut after = HashMap::new();
+    for i in 0..ns * 2 + 1 {
+        if !bit(context, i)? {
+            if first.is_some() {
+                break;
+            }
+            first = Some(i);
+        } else if first.is_some() {
+            let state = i - 1;
+            after.insert(i32_at(context_words + state * 4)? as u32, state as u32);
+        }
+    }
+    let words = (0..nf).map(|i| i32_at(future_words + i * 4).map(|x| x as u32)).collect::<Option<Vec<u32>>>()?;
+    let f32_at = |p: usize| -> Option<f32> { Some(f32::from_le_bytes(bytes(p, 4)?.try_into().ok()?)) };
+    let costs = (0..nf).map(|i| f32_at(future_probs + i * 4)).collect::<Option<Vec<f32>>>()?;
+    let backoff = (0..ns + 1).map(|i| f32_at(backoffs + i * 4)).collect::<Option<Vec<f32>>>()?;
+    Some(WordPairs { labels, after, zeros, words, costs, backoff })
+}
+
 pub fn in_vocab(w: &str) -> bool {
     farsi_words().contains(&w.replace('\u{200c}', ""))
 }
