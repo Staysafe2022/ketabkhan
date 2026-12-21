@@ -32,6 +32,8 @@ pub mod lame;
 pub mod lame;
 #[cfg(target_os = "macos")]
 pub mod network_guard;
+#[cfg(target_os = "macos")]
+pub mod nowplaying;
 pub mod onnx;
 #[cfg(target_os = "macos")]
 pub mod power;

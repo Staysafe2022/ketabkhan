@@ -179,13 +179,17 @@ function applySettings() {
   document.querySelectorAll("input[name=cursor]").forEach(r => r.checked = r.value === (s.cursor || "large"));
   $("autoNext").checked = !!s.autoNext;
   if ($("speakUi")) $("speakUi").checked = !!s.speakUi;
-  // the back button: its seconds on the button and in its name
+  // the back and forward buttons: what they skip, on the buttons and in their names
   {
-    const step = [5, 10, 15, 30].includes(Number(s.backStep)) ? Number(s.backStep) : 15;
-    if ($("backStepSel")) $("backStepSel").value = String(step);
-    if ($("stepBackNum")) $("stepBackNum").textContent = fa(step);
-    if ($("stepBack")) { const name = `برگشت ${fa(step)} ثانیه به عقب`; $("stepBack").setAttribute("aria-label", name); $("stepBack").title = `${name} (Shift + ↑)`; }
+    const u = skipUnit();
+    if ($("backStepSel")) $("backStepSel").value = String(u);
+    const mark = u > 0 ? fa(u) : u === -1 ? "¶" : u === -2 ? "ص" : "ف";
+    if ($("stepBackNum")) $("stepBackNum").textContent = mark;
+    if ($("stepFwdNum")) $("stepFwdNum").textContent = mark;
+    if ($("stepBack")) { const name = "برگشت " + skipWords(u) + " به عقب"; $("stepBack").setAttribute("aria-label", name); $("stepBack").title = `${name} (Option + →)`; }
+    if ($("stepFwd")) { const name = "رفتن " + skipWords(u) + " به جلو"; $("stepFwd").setAttribute("aria-label", name); $("stepFwd").title = `${name} (Option + ←)`; }
   }
+  if ($("turnSounds")) $("turnSounds").checked = !!s.turnSounds;
   $("naturalTone").checked = s.naturalTone !== false;
   if ($("skipNoise")) $("skipNoise").checked = s.skipNoise !== false;
   if ($("poetryMode")) $("poetryMode").checked = !!s.poetryMode;
@@ -356,11 +360,25 @@ $("fontDown").onclick = () => setFontSize(Number(S.settings.fontSize) - 2);
 $("fontUp").onclick = () => setFontSize(Number(S.settings.fontSize) + 2);
 $("fontChip").onclick = () => setFontSize(21);
 // commands from the app's menu bar (src/main.rs)
+// (a key the page answers may also reach the Mac's menu: the same command twice within a moment is done once)
+const lastCmd = { name: "", at: 0 };
+function onceNow(name) { const t = Date.now(); if (lastCmd.name === name && t - lastCmd.at < 450) return false; lastCmd.name = name; lastCmd.at = t; return true; }
 window.khanaMenu = cmd => {
   if (document.body.classList.contains("locked")) return;
+  if (["speak-ui", "where", "book-search", "skip-back", "skip-fwd", "chapter-next", "chapter-prev", "playpause", "play", "pause"].includes(cmd) && !onceNow(cmd)) return;
   if (cmd === "stop") stopReading();
+  else if (cmd === "speak-ui") setSpeakUi(!(S.settings && S.settings.speakUi));
+  else if (cmd === "where") whereAmI();
+  else if (cmd === "book-search") openBookSearch();
+  else if (cmd === "skip-back") { if (reader.active) window.stepBack(); }
+  else if (cmd === "skip-fwd") { if (reader.active) window.stepFwd(); }
+  else if (cmd === "chapter-next") window.jumpChapter(1);
+  else if (cmd === "chapter-prev") window.jumpChapter(-1);
+  // (the Mac's play key, headphones, Control Center: play, pause, or the one that is not happening now)
+  else if (cmd === "play") { if (S.doc && (!reader.active || reader.paused)) $("play").click(); }
+  else if (cmd === "pause") { if (reader.active && !reader.paused) $("play").click(); }
   // (the reading notification's pause, Android: the play button pauses and goes on)
-  else if (cmd === "playpause") { if (reader.active) $("play").click(); }
+  else if (cmd === "playpause") { if (reader.active || (S.doc && !$("play").disabled)) $("play").click(); }
   else if (cmd === "speed-reset") resetSpeed();
   else if (cmd === "speed-up") setSpeed(Number(S.settings.speed) + SPEED_KEY_STEP);
   else if (cmd === "speed-down") setSpeed(Number(S.settings.speed) - SPEED_KEY_STEP);
@@ -380,6 +398,7 @@ document.querySelectorAll("input[name=cursor]").forEach(r => r.onchange = () => 
 $("autoNext").onchange = e => { setSetting("autoNext", e.target.checked); restartReading(); };
 if ($("speakUi")) $("speakUi").onchange = e => setSpeakUi(e.target.checked);
 if ($("backStepSel")) $("backStepSel").onchange = e => setSetting("backStep", Number(e.target.value) || 15);
+if ($("turnSounds")) $("turnSounds").onchange = e => { setSetting("turnSounds", e.target.checked); if (e.target.checked) { turnTone(false); loadChapters().catch(() => {}); } };
 $("naturalTone").onchange = e => { setSetting("naturalTone", e.target.checked); syncVoiceUI(); ttsCache.clear(); bufCache.clear(); restartReading(); };
 if ($("skipNoise")) $("skipNoise").onchange = e => { setSetting("skipNoise", e.target.checked); ttsCache.clear(); bufCache.clear(); restartReading(); };
 if ($("poetryMode")) $("poetryMode").onchange = e => { setSetting("poetryMode", e.target.checked); ttsCache.clear(); bufCache.clear(); restartReading(); };
@@ -1658,7 +1677,7 @@ $("moreTools").addEventListener('keydown', e => {
 $("helpBtn").onclick = $("welcomeHelp").onclick = () => openPanel("helpPanel");
 // The guide, heard: for someone who cannot see it, or would rather listen. Its cards are opened as a text in the
 // reader, so the usual buttons work on it (pause, back 15 seconds, next sentence). One card, or the whole guide.
-const keyNames = { "fn": "اف ان", "F2": "اف دو", "Space": "کلید فاصله", "Esc": "کلید اسکیپ", "Shift": "شیفت", "Ctrl": "کنترل", "⌘": "کامند", "←": "فلش چپ", "→": "فلش راست", "↑": "فلش بالا", "↓": "فلش پایین", "F1": "اف یک", "O": "او", "F": "اف" };
+const keyNames = { "fn": "اف ان", "F2": "اف دو", "⌘⇧V": "کامند و شیفت و وی", "⌘⇧F": "کامند و شیفت و اف", "⌘I": "کامند و آی", "V": "وی", "I": "آی", "Option": "آپشن", "Space": "کلید فاصله", "Esc": "کلید اسکیپ", "Shift": "شیفت", "Ctrl": "کنترل", "⌘": "کامند", "←": "فلش چپ", "→": "فلش راست", "↑": "فلش بالا", "↓": "فلش پایین", "F1": "اف یک", "O": "او", "F": "اف" };
 const keySaid = k => k.replace(/⌘(?=\S)/, "⌘+").split("+").map(x => keyNames[x.trim()] || x.trim()).join(" و ");
 function guideCardText(card) {
   const c = card.cloneNode(true);
@@ -2090,6 +2109,10 @@ async function openFile(file, images) {
     else if (d.canTranslate) note(`${fa(d.pages)} صفحه، به زبان ${langName}. متن به فارسی ترجمه می‌شود و همان خوانده می‌شود (ترجمه‌ی ماشینی، روی همین دستگاه). متن اصلی را با دکمه‌ی «ترجمه به فارسی» یا نمای «صفحه» ببینید. برای خواندن از هر جای متن، روی همان جمله بزنید.`);
     else note(`${fa(d.pages)} صفحه. برای خواندن از هر جای متن، روی همان جمله بزنید.`);
     if (!d.hasText && d.hasImages) S.view = "page";
+    // (said with the spoken buttons: which book is open, and how to start)
+    announce(`کتاب «${String(d.title || d.name || "").replace(/\.[A-Za-z0-9]{1,6}$/, "")}» باز شد، ${fa(d.pages)} صفحه. برای خواندن، کلید فاصله یا اینتر را بزنید.`);
+    // (with the spoken buttons, the keyboard is put on «خواندن» once the page is ready, without saying it over the line above)
+    if (S.settings.speakUi) { const doc = d, t = Date.now(); const wait = () => { if (S.doc !== doc || Date.now() - t > 20000) return; if ($("play").disabled) return setTimeout(wait, 200); uiSpeech.quiet = $("play"); $("play").focus(); }; setTimeout(wait, 300); }
     const place = savedPlace(d);
     if (place) {
       // (a book left on its first page goes on from the same paragraph without a note about it)
@@ -3172,6 +3195,13 @@ addEventListener("keydown", e => {
   if (!S.doc || command || e.altKey || e.target.closest("input,select,textarea,button,a,summary,[role=button]") || e.target.isContentEditable) return;
   // Shift + arrow: one sentence on (left, as the book runs right to left) or back (right); Shift + down: this sentence again
   if (e.shiftKey && e.key === "ArrowUp" && reader.active) { e.preventDefault(); window.stepBack(); return; }
+  if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && S.doc && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+    e.preventDefault();
+    if (e.key === "ArrowRight") { if (reader.active) window.stepBack(); }
+    else if (e.key === "ArrowLeft") { if (reader.active) window.stepFwd(); }
+    else window.jumpChapter(e.key === "ArrowDown" ? 1 : -1);
+    return;
+  }
   if (e.shiftKey && ["ArrowLeft", "ArrowRight", "ArrowDown"].includes(e.key)) {
     e.preventDefault(); if (reader.active) window.skipSentence(e.key === "ArrowLeft" ? 1 : e.key === "ArrowRight" ? -1 : 0); return;
   }
@@ -3317,6 +3347,7 @@ document.addEventListener("focusin", e => {
   if (!S.settings || !S.settings.speakUi) return;
   const el = e.target;
   if (!el || el === document.body || !el.matches) return;
+  if (uiSpeech.quiet === el) { uiSpeech.quiet = null; return; }
   let said = uiDescribe(el);
   const dlg = el.closest("[role=dialog]");
   if (dlg !== uiSpeech.dialog) {
@@ -3355,20 +3386,162 @@ document.addEventListener("input", e => {
   if (S.settings && S.settings.speakUi && e.target.matches && e.target.matches("input[type=range]")) sayUi(e.target.getAttribute("aria-valuetext") || fa(e.target.value));
 });
 function setSpeakUi(on) {
+  if (S.settings && !S.settings.speakUiAsked) setSetting("speakUiAsked", true);
   setSetting("speakUi", !!on);
   if ($("speakUi")) $("speakUi").checked = !!on;
   ensureAudio();
-  if (on) sayUi("گفتن دکمه‌ها روشن شد. با کلید تب میان دکمه‌ها بروید و با کلید فاصله یا اینتر بزنید. کلید اف دو آن را خاموش می‌کند. کلید اف یک راهنما را باز می‌کند.", { now: true, force: true });
+  if (on) sayUi("گفتن دکمه‌ها روشن شد. با کلید تب میان دکمه‌ها بروید و با کلید فاصله یا اینتر بزنید. کامند و آی می‌گوید کجا هستید. کامند و شیفت و وی گفتن دکمه‌ها را خاموش می‌کند.", { now: true, force: true });
   else { stopUiSpeech(); sayUi("گفتن دکمه‌ها خاموش شد.", { now: true, force: true }); }
 }
 // sound may start only from a key press or a click: the first one after the app opens wakes the spoken buttons' sound
 for (const type of ["keydown", "pointerdown"]) addEventListener(type, () => { if (S.settings && S.settings.speakUi) uiCtx(); }, true);
-// F2, anywhere, even with a window open: on or off
+// Keys that work anywhere, even with a window open: ⌘⇧V (Ctrl+Shift+V) or F2 turn the spoken buttons on or off,
+// ⌘I (Ctrl+I) says where you are, ⌘⇧F (Ctrl+Shift+F) searches the whole book. (On a Mac keyboard F2 alone changes the
+// screen's brightness: only fn+F2 is F2, so the letter keys and the menu bar's «دسترس‌پذیری» come first.)
 addEventListener("keydown", e => {
-  if (e.key !== "F2" || e.metaKey || e.ctrlKey || e.altKey || document.body.classList.contains("locked")) return;
+  if (document.body.classList.contains("locked")) return;
+  const cmd = e.metaKey || e.ctrlKey;
+  let what = "";
+  if (e.key === "F2" && !cmd && !e.altKey) what = "speak-ui";
+  else if (cmd && e.shiftKey && !e.altKey && e.code === "KeyV" && !e.target.closest?.("input, textarea, [contenteditable]")) what = "speak-ui";
+  else if (cmd && !e.shiftKey && !e.altKey && e.code === "KeyI" && !e.target.closest?.("input, textarea, [contenteditable]")) what = "where";
+  else if (cmd && e.shiftKey && !e.altKey && e.code === "KeyF" && S.doc) what = "book-search";
+  if (!what) return;
   e.preventDefault(); e.stopPropagation();
-  setSpeakUi(!(S.settings && S.settings.speakUi));
+  window.khanaMenu(what);
 }, true);
+
+// Said when Ketab Khan opens, the first three times, until it is answered: someone who cannot see the screen cannot
+// read the hint on it. Enter (the easiest key to find) within half a minute turns the spoken buttons on.
+let speakOffer = null;
+function offerSpokenButtons() {
+  const s = S.settings || {};
+  if (s.speakUi) { setTimeout(() => sayUi("کتاب‌خوان باز شد. گفتن دکمه‌ها روشن است. با کلید تب میان دکمه‌ها بروید.", { force: true, now: true }), 1300); return; }
+  if (s.speakUiAsked || (Number(s.speakUiOffers) || 0) >= 3) return;
+  setSetting("speakUiOffers", (Number(s.speakUiOffers) || 0) + 1);
+  speakOffer = { until: Date.now() + 30000 };
+  setTimeout(() => { if (speakOffer) sayUi("کتاب‌خوان باز شد. اگر صفحه را نمی‌بینید، کلید اینتر را بزنید تا کتاب‌خوان نام دکمه‌ها را برایتان بگوید.", { force: true, now: true }); }, 1300);
+  const off = () => { speakOffer = null; removeEventListener("keydown", onKey, true); removeEventListener("pointerdown", off, true); };
+  const onKey = e => {
+    if (!speakOffer || Date.now() > speakOffer.until) return off();
+    const idle = !document.activeElement || document.activeElement === document.body || document.activeElement === document.documentElement;
+    if (e.key === "Enter" && idle) { e.preventDefault(); e.stopPropagation(); off(); setSetting("speakUiAsked", true); setSpeakUi(true); }
+    else if (e.key !== "Tab" && e.key !== "Shift") off();
+  };
+  addEventListener("keydown", onKey, true);
+  addEventListener("pointerdown", off, true);
+}
+
+// «کجا هستم؟» (⌘I): the book, the page, the chapter, reading or not, and the time left, said in Persian
+async function whereAmI() {
+  if (!S.doc) return sayUi("صفحه‌ی آغاز کتاب‌خوان. کتابی باز نیست. برای باز کردن کتاب‌های داستان، با کلید تب به دکمه‌ی طاقچه بروید.", { force: true, now: true });
+  const bits = [];
+  bits.push("کتاب «" + String(S.doc.title || S.doc.name || "").replace(/\.[A-Za-z0-9]{1,6}$/, "") + "»");
+  const piece = reader.active ? pieceNow() : null, page = piece ? piece.page : S.page;
+  bits.push(`صفحه‌ی ${fa(page)} از ${fa(S.doc.pages)}`);
+  try {
+    const { list } = await loadChapters();
+    const ch = list.filter(c => (c.page | 0) <= page && c.title !== "آغاز کتاب").pop();
+    if (ch) bits.push("فصل «" + ch.title + "»");
+  } catch (e) {}
+  bits.push(reader.active ? (reader.paused ? "خواندن مکث شده" : "در حال خواندن") : "خواندن متوقف است");
+  const left = $("bookTime") && !$("bookTime").hidden ? $("bookTime").textContent.replace("·", "، ") : "";
+  if (left) bits.push(left);
+  sayUi(bits.join("، ") + ".", { force: true, now: true });
+}
+
+// A short soft sound when a new page begins to be heard, another when a new chapter does (the setting «turnSounds»).
+// Timed on the reading's own clock, with the sentence it goes with, so it is heard as the page begins, not before.
+function turnTone(chapter, at = 0, ctx = null) {
+  try {
+    const c = ctx || uiCtx(), t0 = Math.max(c.currentTime + 0.01, at);
+    const notes = chapter ? [392, 523.25, 659.25] : [880, 660];
+    const out = c.createGain(); out.gain.value = 0.12; out.connect(c.destination);
+    const nodes = [];
+    notes.forEach((f, i) => {
+      const t = t0 + i * (chapter ? 0.13 : 0.08), o = c.createOscillator(), g = c.createGain();
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + (chapter ? 0.45 : 0.22));
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.5); nodes.push(o);
+    });
+    return nodes;
+  } catch (e) { return []; }
+}
+let toneAt = { doc: null, page: 0 };
+function turnSoundFor(piece) {
+  if (!S.settings.turnSounds || !actx || piece.p < 0) return;
+  if (toneAt.doc === S.doc && toneAt.page === piece.page) return;
+  const first = toneAt.doc !== S.doc;
+  toneAt = { doc: S.doc, page: piece.page };
+  if (first) return;  // (the page reading starts on is not a turn)
+  const chapter = bookChapters.doc === S.doc.id && bookChapters.list.some(c => (c.page | 0) === piece.page && c.title !== "آغاز کتاب");
+  const nodes = turnTone(chapter, piece.t0 - (chapter ? 0.5 : 0.25), actx);
+  nodes.forEach(n => { reader.sources.push(n); n.onended = () => { const k = reader.sources.indexOf(n); if (k >= 0) reader.sources.splice(k, 1); }; });
+}
+
+// Search the whole book: page after page, the matches listed (and said), one picked is read from there
+const bookSearch = { run: 0 };
+const normFa = s => String(s || "").replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/\u200c/g, " ").replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[أإٱ]/g, "ا").replace(/ۀ/g, "ه").replace(/\s+/g, " ").toLowerCase();
+function openBookSearch() {
+  if (!S.doc) return toast("اول یک کتاب را باز کنید.");
+  openPanel("bookSearchPanel");
+  if ($("q").value.trim() && !$("bsQ").value) $("bsQ").value = $("q").value.trim();
+  $("bsQ").focus(); $("bsQ").select();
+}
+async function runBookSearch() {
+  const q = normFa($("bsQ").value).trim();
+  if (q.length < 2) return toast("دست‌کم دو حرف بنویسید.");
+  const run = ++bookSearch.run, doc = S.doc, list = $("bsList"), status = $("bsStatus");
+  list.replaceChildren();
+  $("bsStop").hidden = false; $("bsGo").disabled = true;
+  let found = 0;
+  const say = m => { status.textContent = m; };
+  try {
+    for (let n = 1; n <= doc.pages && found < 300; n++) {
+      if (bookSearch.run !== run || S.doc !== doc) return;
+      if (n === 1 || n % 5 === 0) say(`در حال گشتن صفحه‌ی ${fa(n)} از ${fa(doc.pages)}… (${fa(found)} پیدا شد)`);
+      let paras;
+      try { paras = await getParas(n); } catch (e) { continue; }
+      (paras || []).forEach((t, p) => {
+        const norm = normFa(t);
+        let at = norm.indexOf(q);
+        while (at >= 0 && found < 300) {
+          found++;
+          // (a short piece around the match; its place in the original is near enough for «read from here»)
+          const words = String(t).split(/\s+/), before = normFa(norm.slice(0, at)).split(" ").length - 1;
+          const snip = words.slice(Math.max(0, before - 5), before + 8).join(" ");
+          const li = document.createElement("li"), b = document.createElement("button");
+          b.type = "button"; b.className = "bs-hit";
+          b.textContent = `صفحه‌ی ${fa(n)}: …${snip}…`;
+          const off = Math.max(0, Math.round(at / Math.max(1, norm.length) * String(t).length) - 1);
+          b.onclick = async () => { $("bookSearchPanel").hidden = true; await loadPage(n); const start = spokenSentences(S.paras[p] || "").filter(s => s.start <= off).pop(); readFrom(p, start ? start.start : 0, { reason: "خواندن از جای پیداشده…" }); };
+          li.append(b); list.append(li);
+          at = norm.indexOf(q, at + q.length);
+        }
+      });
+    }
+    const msg = found ? `${fa(found)} جا پیدا شد${found >= 300 ? " (فقط ۳۰۰ تای اول)" : ""}. با کلید تب میان نتیجه‌ها بروید و برای خواندن از آنجا اینتر را بزنید.` : "چیزی پیدا نشد.";
+    say(msg); announce(msg);
+    if (found) setTimeout(() => list.querySelector("button")?.focus(), 2600);
+  } finally { if (bookSearch.run === run) { $("bsStop").hidden = true; $("bsGo").disabled = false; } }
+}
+$("bookSearchBtn").onclick = openBookSearch;
+$("bsGo").onclick = runBookSearch;
+$("bsQ").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); runBookSearch(); } });
+$("bsStop").onclick = () => { bookSearch.run++; $("bsStop").hidden = true; $("bsGo").disabled = false; $("bsStatus").textContent = "جست‌وجو متوقف شد."; };
+
+// The Mac app's «Now Playing»: what is read and whether it plays, so the Mac's play key, headphones and Control Center
+// can pause and go on (the Mac app sends them back as menu commands). Elsewhere the request is simply not answered.
+let nowPlayingSent = "";
+function tellNowPlaying() {
+  if (!window.KHANA_PDF_VIEW) return;
+  const state = !reader.active ? "stopped" : reader.paused ? "paused" : "playing";
+  const title = S.doc ? String(S.doc.title || S.doc.name || "").replace(/\.[A-Za-z0-9]{1,6}$/, "").slice(0, 120) : "";
+  const key = state + "|" + title;
+  if (key === nowPlayingSent) return;
+  nowPlayingSent = key;
+  jpost("/api/now_playing", { state, title }).catch(() => {});
+}
 function readOut() {
   if (!readGain || readGain.context !== actx) { readGain = actx.createGain(); readGain.connect(actx.destination); }
   readGain.gain.value = guideVolume() * sleepTimer.fade * uiDuck;
@@ -3635,7 +3808,8 @@ function setPlayButton() {
   }
   $("stop").disabled = !reader.active;
   $("sentPrev").disabled = $("sentAgain").disabled = $("sentNext").disabled = !reader.active;
-  if ($("stepBack")) $("stepBack").disabled = $("paraAgain").disabled = !reader.active;
+  if ($("stepBack")) $("stepBack").disabled = $("stepFwd").disabled = $("paraAgain").disabled = !reader.active;
+  tellNowPlaying();
   const waiting = !!readingWaitText && ((reader.active && !reader.paused) || !!reader.pendingTarget);
   document.body.classList.toggle("is-waiting", waiting);
   const state = waiting ? readingWaitText : (reader.paused ? (readingPauseReason || "خواندن مکث شده") : reader.active ? "در حال خواندن" : "آماده‌ی خواندن");
@@ -3671,6 +3845,7 @@ async function readFrom(i, fromOff = 0, opts = {}) {
   Object.assign(reader, { active: true, paused: false, queue: piecesFor(S.page, S.paras, i, fromOff), next: 0,
     playing: [], lastEnd: 0, lastPage: S.page, sources: [] });
   if (reader.queue[0]) reader.queue[0].pause = 0;
+  toneAt = { doc: null, page: 0 };  // (where reading starts is not a page turn: no sound for it)
   reader.pageParas = { [S.page]: S.paras };
   // pages still being translated: their new paragraphs are read before going on
   reader.partial = { [S.page]: S.pageDone === false };
@@ -3833,15 +4008,74 @@ window.skipSentence = async function (dir) {
 function noteHeard(piece) {
   if (!S.doc || piece.p < 0) return;
   for (let k = heard.length - 1; k >= 0; k--) if (heard[k].doc !== S.doc || textOrder(heard[k], piece) >= 0) heard.splice(k, 1);
-  heard.push({ doc: S.doc, page: piece.page, p: piece.p, start: piece.start, t0: piece.t0, t1: piece.t1 });
+  heard.push({ doc: S.doc, page: piece.page, p: piece.p, start: piece.start, t0: piece.t0, t1: piece.t1, chars: (String(piece.text || "").match(/[\p{L}\p{N}]/gu) || []).length });
+  turnSoundFor(piece);
   if (heard.length > 120) heard.splice(0, heard.length - 120);
 }
+// What the back and forward buttons skip (the setting «backStep»): seconds, or -1 a paragraph, -2 a page, -3 a chapter
+function skipUnit() { const u = Number(S.settings && S.settings.backStep); return [5, 10, 15, 30, 60, -1, -2, -3].includes(u) ? u : 15; }
+function skipWords(u) { return u > 0 ? fa(u) + " ثانیه" : u === -1 ? "یک بند" : u === -2 ? "یک صفحه" : "یک فصل"; }
+// the piece being heard now (or the last one heard)
+function pieceNow() {
+  const now = actx ? actx.currentTime : 0;
+  return reader.playing.find(u => now >= u.t0 && now < u.t1) || heard.filter(h => h.doc === S.doc && h.t0 <= now).pop() || reader.queue[Math.max(0, reader.next - 1)] || null;
+}
+async function readAt(page, para, start, reason) {
+  if (!S.doc) return;
+  if (page !== S.page) {
+    const paras = reader.pageParas && reader.pageParas[page] || await getParas(page);
+    if (reader.active) showPage(page, paras, true); else await loadPage(page);
+  }
+  readFrom(para, start, { reason });
+}
+const parasOfPage = async n => (reader.pageParas && reader.pageParas[n]) || (n === S.page ? S.paras : await getParas(n));
+// a paragraph, page or chapter back (-1) or on (+1); near the start of one, «back» goes to the one before
+async function skipBlock(way) {
+  const u = skipUnit(), piece = pieceNow();
+  if (!piece || piece.p < 0) return;
+  const now = actx ? actx.currentTime : 0, early = (piece.t0 !== undefined ? now - piece.t0 : 99) <= 2.5 && piece.start === 0;
+  if (u === -1) {
+    if (way < 0 && !early) return readAt(piece.page, piece.p, 0, "از اول همین بند…");
+    let page = piece.page, p = piece.p + way, paras = await parasOfPage(page);
+    while (p < 0 || p >= paras.length || !/[\p{L}\p{N}]/u.test(paras[p] || "")) {
+      if (p < 0) { if (page <= 1) return readAt(1, 0, 0, "آغاز کتاب…"); page--; paras = await parasOfPage(page); p = paras.length - 1; }
+      else if (p >= paras.length) { if (page >= S.doc.pages) return toast("این آخرین بند کتاب است."); page++; paras = await parasOfPage(page); p = 0; }
+      else p += way;
+    }
+    return readAt(page, p, 0, way < 0 ? "بند قبل…" : "بند بعد…");
+  }
+  if (u === -2) {
+    const atTop = piece.p === 0 && early;
+    const page = way > 0 ? piece.page + 1 : (atTop ? piece.page - 1 : piece.page);
+    if (page > S.doc.pages) return toast("این آخرین صفحه‌ی کتاب است.");
+    return readAt(Math.max(1, page), 0, 0, `صفحه‌ی ${fa(Math.max(1, page))}…`);
+  }
+  return window.jumpChapter(way);
+}
+// a chapter back or on: the book's own list (or the one found in its printed contents)
+window.jumpChapter = async function (way) {
+  if (!S.doc) return;
+  const { list } = await loadChapters();
+  const pages = [...new Set(list.map(c => c.page | 0).filter(n => n >= 1 && n <= S.doc.pages))].sort((a, b) => a - b);
+  if (pages.length < 2) return toast("فصل‌های این کتاب پیدا نشد.");
+  const piece = reader.active ? pieceNow() : null, here = piece ? piece.page : S.page;
+  const intoIt = !!piece && (piece.p > 0 || piece.start > 0);
+  let target;
+  if (way > 0) target = pages.find(n => n > here);
+  else { const cur = pages.filter(n => n <= here).pop(); target = (cur && (cur < here || intoIt)) ? cur : pages.filter(n => n < here).pop(); }
+  if (!target) return toast(way > 0 ? "این آخرین فصل کتاب است." : "این اولین فصل کتاب است.");
+  const title = (list.find(c => (c.page | 0) === target) || {}).title || "";
+  announce(`فصل ${title ? "«" + title + "»" : ""}، صفحه‌ی ${fa(target)}`);
+  if (reader.active) readAt(target, 0, 0, "رفتن به فصل…");
+  else await loadPage(target);
+};
 // «back N seconds»: the sentence that was being heard N seconds of listening ago (pauses not counted), from its start
 window.stepBack = async function () {
   if (!S.doc || !reader.active || skipping) return;
+  if (skipUnit() < 0) { skipping = true; try { await skipBlock(-1); } catch (e) { toast(e.message); } finally { skipping = false; } return; }
   skipping = true;
   try {
-    const now = actx ? actx.currentTime : 0, step = [5, 10, 15, 30].includes(Number(S.settings.backStep)) ? Number(S.settings.backStep) : 15;
+    const now = actx ? actx.currentTime : 0, step = skipUnit();
     const list = heard.filter(h => h.doc === S.doc && h.t0 <= now);
     if (!list.length) return;
     let k = list.length - 1, left = step - Math.max(0, Math.min(now, list[k].t1) - list[k].t0);
@@ -3854,6 +4088,41 @@ window.stepBack = async function () {
   } catch (e) { toast(e.message); }
   finally { skipping = false; }
 };
+// «forward N seconds»: what is ahead is not heard yet, so its length is reckoned from how fast this book has been
+// read so far (letters a second), sentence by sentence, from the one being heard
+window.stepFwd = async function () {
+  if (!S.doc || !reader.active || skipping) return;
+  skipping = true;
+  try {
+    if (skipUnit() < 0) { await skipBlock(1); return; }
+    const piece = pieceNow();
+    if (!piece || piece.p < 0) return;
+    const now = actx ? actx.currentTime : 0, step = skipUnit();
+    const done = heard.filter(h => h.doc === S.doc && h.t1 <= now && h.chars);
+    const secs = done.reduce((a, h) => a + (h.t1 - h.t0), 0), chars = done.reduce((a, h) => a + h.chars, 0);
+    const rate = secs > 4 && chars > 20 ? chars / secs : 13 * (Number(S.settings.speed) || 1);
+    const speakable = s => /[\p{L}\p{N}]/u.test(s.text);
+    let left = step - Math.max(0, (piece.t1 || now) - now);
+    let page = piece.page, p = piece.p, start = piece.start, found = null;
+    for (let guard = 0; guard < 400 && !found; guard++) {
+      const paras = await parasOfPage(page);
+      for (; p < paras.length && !found; p++, start = -1) {
+        for (const s of spokenSentences(paras[p]).filter(speakable)) {
+          if (s.start <= start) continue;
+          if (left <= 0) { found = { page, p, start: s.start }; break; }
+          left -= (s.text.match(/[\p{L}\p{N}]/gu) || []).length / rate + 0.35;
+        }
+      }
+      if (found) break;
+      if (page >= S.doc.pages) return toast("به پایان کتاب رسیده‌اید.");
+      page++; p = 0; start = -1;
+    }
+    if (!found) return;
+    await readAt(found.page, found.p, found.start, `رفتن ${fa(step)} ثانیه به جلو…`);
+  } catch (e) { toast(e.message); }
+  finally { skipping = false; }
+};
+$("stepFwd").onclick = () => window.stepFwd();
 // the paragraph being read, again from its first word
 window.replayParagraph = async function () {
   if (!S.doc || !reader.active || skipping) return;
@@ -4885,6 +5154,7 @@ async function init() {
     applySettings(); renderLexicon(); syncChrome(); setPlayButton();
     if (r.job?.status === "running") resumeExport(r.job);
     else if (S.settings.startSound !== false) startChime();
+    offerSpokenButtons();
   } catch (e) { note("برنامه درست اجرا نشد: " + e.message, true); }
 }
 // (after every script has run: web/lock.js comes after this one)

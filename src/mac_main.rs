@@ -15,7 +15,10 @@ const START_URL: &str = "khana://reader/";
 
 const PDF_URL: &str = "khanapdf://pdf/pdfjs/frame.html";
 
-const MENU_COMMANDS: &[&str] = &["speed-down", "speed-up", "speed-reset", "settings", "mp3", "pdf", "font-up", "font-down"];
+const MENU_COMMANDS: &[&str] = &[
+    "speed-down", "speed-up", "speed-reset", "settings", "mp3", "pdf", "font-up", "font-down",
+    "speak-ui", "where", "book-search", "skip-back", "skip-fwd", "chapter-prev", "chapter-next", "playpause",
+];
 
 fn item(id: &str, text: &str, mods: Modifiers, key: Code) -> MenuItem {
     MenuItem::with_id(id, text, true, Some(Accelerator::new(mods, key)))
@@ -63,14 +66,31 @@ fn menu() -> muda::Menu {
         &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::fullscreen(None),
     ]);
+    // for someone who cannot see the screen: the spoken buttons (⌘⇧V works on every Mac keyboard, unlike F2),
+    // where am I, the whole book's search, and moving by the chosen step or by chapter (those keys are the page's:
+    // Option and an arrow also move the cursor by a word in a text box, so the menu does not take them)
+    let access = Submenu::new("دسترس‌پذیری", true);
+    let _ = access.append_items(&[
+        &item("speak-ui", "گفتن دکمه‌ها با صدای فارسی", cmd | Modifiers::SHIFT, Code::KeyV),
+        &item("where", "کجا هستم؟", cmd, Code::KeyI),
+        &item("book-search", "جست‌وجو در کل کتاب…", cmd | Modifiers::SHIFT, Code::KeyF),
+        &PredefinedMenuItem::separator(),
+        &MenuItem::with_id("playpause", "خواندن یا مکث", true, None),
+        &MenuItem::with_id("skip-back", "برگشت به عقب (Option و فلش راست)", true, None),
+        &MenuItem::with_id("skip-fwd", "رفتن به جلو (Option و فلش چپ)", true, None),
+        &MenuItem::with_id("chapter-prev", "فصل قبل (Option و فلش بالا)", true, None),
+        &MenuItem::with_id("chapter-next", "فصل بعد (Option و فلش پایین)", true, None),
+    ]);
     let window = Submenu::new("پنجره", true);
     let _ = window.append_items(&[&PredefinedMenuItem::minimize(None), &PredefinedMenuItem::close_window(None)]);
-    let _ = m.append_items(&[&app, &file, &edit, &speed, &view, &window]);
+    let _ = m.append_items(&[&app, &file, &edit, &speed, &view, &access, &window]);
     m
 }
 
 enum UserEvent {
     Menu(MenuEvent),
+    // the Mac's media keys and headphone buttons
+    Remote(&'static str),
     PageGone,
     PdfGone,
     ResetPdf,
@@ -156,6 +176,11 @@ pub fn run() {
                     khana::ffi::network_guard::copy_transient(&text, 90);
                     khana::app::Reply { status: 200, ctype: "application/json", body: br#"{"ok":true}"#.to_vec(), headers: Vec::new() }
                 }
+            } else if method == "POST" && path == "/api/now_playing" && khana::app::token_ok(token.as_deref(), &a.token) {
+                // (only whether something plays; the book's name is not given to the Mac's «Now Playing»)
+                let state = serde_json::from_slice::<serde_json::Value>(req.body()).ok().and_then(|v| v.get("state").and_then(|s| s.as_str()).map(str::to_string)).unwrap_or_default();
+                khana::ffi::nowplaying::set_state(if a.locked() { "stopped" } else { state.as_str() });
+                khana::app::Reply { status: 200, ctype: "application/json", body: br#"{"ok":true}"#.to_vec(), headers: Vec::new() }
             } else if method == "POST" && path == "/api/pdfview" && khana::app::token_ok(token.as_deref(), &a.token) && a.locked() {
                 khana::app::Reply { status: 423, ctype: "application/json", body: br#"{"error":"locked","locked":true}"#.to_vec(), headers: Vec::new() }
             } else if method == "POST" && path == "/api/pdfview" && khana::app::token_ok(token.as_deref(), &a.token) {
@@ -188,6 +213,15 @@ pub fn run() {
             responder.respond(resp);
         });
     };
+    // the Mac's media keys and headphone buttons, sent on as the menu's commands
+    {
+        let remote = std::sync::Mutex::new(event_loop.create_proxy());
+        khana::ffi::nowplaying::install(move |cmd| {
+            if let Ok(p) = remote.lock() {
+                let _ = p.send_event(UserEvent::Remote(cmd));
+            }
+        });
+    }
     let gone = event_loop.create_proxy();
     let mut builder = WebViewBuilder::new()
         .with_initialization_script(format!("{NO_WEBRTC_JS}window.KHANA_PDF_VIEW = true;\n").as_str())
@@ -249,6 +283,9 @@ pub fn run() {
                 if MENU_COMMANDS.contains(&id) {
                     let _ = webview.evaluate_script(&format!("window.khanaMenu && window.khanaMenu({id:?})"));
                 }
+            }
+            Event::UserEvent(UserEvent::Remote(cmd)) => {
+                let _ = webview.evaluate_script(&format!("window.khanaMenu && window.khanaMenu({cmd:?})"));
             }
             Event::UserEvent(UserEvent::PageGone) => {
                 eprintln!("the page's process ended; loading the page again");

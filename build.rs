@@ -65,6 +65,10 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=WebKit");
         println!("cargo:rustc-link-lib=framework=AppKit");
         println!("cargo:rerun-if-changed=native/network_guard.m");
+        // the Mac's media keys and headphone buttons («Now Playing»)
+        cc::Build::new().file("native/nowplaying.m").flag("-fobjc-arc").warnings(false).opt_level(2).compile("nowplaying");
+        println!("cargo:rustc-link-lib=framework=MediaPlayer");
+        println!("cargo:rerun-if-changed=native/nowplaying.m");
     }
     if android {
         let ct2 = root.join("android/build/ct2");

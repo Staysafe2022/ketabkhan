@@ -4642,3 +4642,8 @@ html[data-lowvision="1"] #helpPanel .guide-listen, html[data-lowvision="1"] #hel
   body.has-doc .dock #play { min-height: 38px; padding: 4px 16px; }
   body.is-reading .dock #readingState, body.is-reading .dock #first, body.is-reading .dock #last { display: none; }
 }
+
+/* «در کل کتاب» beside the page's search, and the whole-book search's list */
+.book-search-btn { flex: none; min-height: 36px; padding: 4px 10px; border-radius: var(--r-pill); font-size: calc(13px * var(--ui-scale)); }
+.bs-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.bs-list .bs-hit { inline-size: 100%; text-align: start; justify-content: flex-start; min-height: 44px; padding: 8px 12px; line-height: 1.7; white-space: normal; }
