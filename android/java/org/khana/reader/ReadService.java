@@ -123,12 +123,15 @@ public final class ReadService extends Service {
     /** Previous (-1), same (0) or next (+1) sentence: from the page's buttons, the lock screen or a headphone's next/previous.
      *  One at a time, in order, so quick presses each move one sentence on. Done here, not in the page, which sleeps with the screen off. */
     private static final ExecutorService NAV = Executors.newSingleThreadExecutor();
-    static void skip(int dir) {
+    static void skip(int dir) { skip(dir, "sentence"); }
+    /** by: "sentence" (the sentence buttons), "step" (the chosen step of «back» and «forward»: seconds, a paragraph,
+     *  a page or a chapter; also a headphone's and the lock screen's next / previous) or "again" (this paragraph again). */
+    static void skip(int dir, String by) {
         ReadService s = live;
         if (s == null) return;
         int way = Integer.compare(dir, 0);
         NAV.execute(() -> {
-            try { s.skipTo(way); }
+            try { s.skipTo(way, by == null ? "sentence" : by); }
             catch (Exception e) { android.util.Log.w("KhanaRead", "skip: " + e.getClass().getSimpleName()); }
         });
     }
@@ -143,7 +146,88 @@ public final class ReadService extends Service {
         for (int p = 0; p < paras.length(); p++) out.add(SpeechPieces.split(paras.getString(p)));
         return out;
     }
-    private void skipTo(int dir) throws Exception {
+    /** The step chosen in the settings: 5 to 60 seconds, or -1 a paragraph, -2 a page, -3 a chapter. */
+    private static int stepUnit() {
+        try {
+            int u = json("/api/init", "").getJSONObject("settings").optInt("backStep", 15);
+            for (int ok : new int[] { 5, 10, 15, 30, 60, -1, -2, -3 }) if (u == ok) return u;
+        } catch (Exception ignored) { }
+        return 15;
+    }
+    private static int letters(String s) {
+        int n = 0;
+        for (int k = 0; k < s.length(); k++) if (Character.isLetterOrDigit(s.charAt(k))) n++;
+        return n;
+    }
+    private static boolean hasSentence(List<SpeechPieces.Piece> p) {
+        for (SpeechPieces.Piece x : p) if (letters(x.text) > 0) return true;
+        return false;
+    }
+    /** Where the chosen step leads from here: {page, para, start, unit}, or null when there is nowhere to go. */
+    private int[] stepTarget(Run r, int dir, int page, int para, int start, double elapsed, int pages) throws Exception {
+        int unit = stepUnit();
+        boolean early = start == 0 && elapsed <= 2.5;
+        if (unit == -3) {
+            JSONArray list = json("/api/chapters", "doc=" + java.net.URLEncoder.encode(r.request.getString("doc"), StandardCharsets.UTF_8)).optJSONArray("chapters");
+            java.util.TreeSet<Integer> at = new java.util.TreeSet<>();
+            for (int k = 0; list != null && k < list.length(); k++) { int n = list.getJSONObject(k).optInt("page"); if (n >= 1 && n <= pages) at.add(n); }
+            if (at.size() >= 2) {
+                Integer to;
+                if (dir > 0) to = at.higher(page);
+                else { Integer cur = at.floor(page); to = cur != null && (cur < page || para > 0 || !early) ? cur : at.lower(page); }
+                return to == null ? null : new int[] { to, 0, 0, unit };
+            }
+            unit = -2;  // (no chapters found: a page)
+        }
+        if (unit == -2) {
+            int to = dir > 0 ? page + 1 : (para == 0 && early ? page - 1 : page);
+            return to < 1 || to > pages ? (dir < 0 ? new int[] { 1, 0, 0, unit } : null) : new int[] { to, 0, 0, unit };
+        }
+        if (unit == -1) {
+            if (dir < 0 && !early) return new int[] { page, para, 0, unit };
+            int n = page, p = para + dir;
+            List<List<SpeechPieces.Piece>> here = sentencesOf(r.request, n);
+            for (int guard = 0; guard < 40 && here != null; guard++) {
+                if (p < 0) { if (n <= 1) return new int[] { 1, 0, 0, unit }; here = sentencesOf(r.request, --n); if (here == null) return null; p = here.size() - 1; continue; }
+                if (p >= here.size()) { if (n >= pages) return null; here = sentencesOf(r.request, ++n); p = 0; continue; }
+                if (hasSentence(here.get(p))) return new int[] { n, p, 0, unit };
+                p += dir;
+            }
+            return null;
+        }
+        // seconds: reckoned from the length of the sentences at the reading's speed (about 13 letters a second)
+        double rate = 13 * Math.max(0.3, r.request.optDouble("speed", 1.0)), left = unit;
+        int n = page;
+        List<List<SpeechPieces.Piece>> here = sentencesOf(r.request, n);
+        if (here == null || para >= here.size()) return null;
+        int p = para, idx = 0;
+        List<SpeechPieces.Piece> own = here.get(p);
+        for (int k = 0; k < own.size(); k++) if (own.get(k).start <= start) idx = k;
+        if (dir < 0) left -= elapsed; else if (!own.isEmpty()) left -= Math.max(0, letters(own.get(idx).text) / rate - elapsed);
+        for (int guard = 0; guard < 4000; guard++) {
+            idx += dir;
+            while (idx < 0 || idx >= here.get(p).size()) {
+                p += dir;
+                if (p < 0 || p >= here.size()) {
+                    n += dir;
+                    if (n < 1) return new int[] { 1, 0, 0, unit };
+                    if (n > pages || Math.abs(n - page) > 12) return null;
+                    here = sentencesOf(r.request, n);
+                    if (here == null) return null;
+                    p = dir > 0 ? 0 : here.size() - 1;
+                    if (p < 0) continue;
+                }
+                idx = dir > 0 ? 0 : here.get(p).size() - 1;
+            }
+            SpeechPieces.Piece s = here.get(p).get(idx);
+            if (letters(s.text) == 0) continue;
+            if (dir > 0 && left <= 0) return new int[] { n, p, s.start, unit };
+            left -= letters(s.text) / rate + 0.35;
+            if (dir < 0 && left <= 0) return new int[] { n, p, s.start, unit };
+        }
+        return null;
+    }
+    private void skipTo(int dir, String by) throws Exception {
         Run r = run;
         if (r == null || r.cancelled) return;
         JSONObject at = new JSONObject(status());
@@ -157,7 +241,15 @@ public final class ReadService extends Service {
         int idx = 0;
         for (int k = 0; k < own.size(); k++) if (own.get(k).start <= start) idx = k;
         int toPage = page, toPara = para, toStart = own.isEmpty() ? 0 : own.get(idx).start;
-        if (dir > 0) {
+        String reason = null;
+        if ("again".equals(by)) { toStart = 0; reason = "خواندن دوباره‌ی این بند…"; }
+        else if ("step".equals(by) && dir != 0) {
+            int[] to = stepTarget(r, dir, page, para, start, elapsed, pages);
+            if (to == null) return;
+            toPage = to[0]; toPara = to[1]; toStart = to[2];
+            String what = to[3] > 0 ? Widget.digits(to[3]) + " ثانیه" : to[3] == -1 ? "یک بند" : to[3] == -2 ? "یک صفحه" : "یک فصل";
+            reason = dir > 0 ? "رفتن " + what + " به جلو…" : "برگشت " + what + " به عقب…";
+        } else if (dir > 0) {
             boolean found = idx + 1 < own.size();
             if (found) toStart = own.get(idx + 1).start;
             // on to the next paragraph holding a sentence, then the following pages (a few: blank pages and pictures are passed over)
@@ -181,7 +273,7 @@ public final class ReadService extends Service {
             // (at the very beginning of the book: says the first sentence again)
         }
         JSONObject q = new JSONObject(r.request.toString()).put("page", toPage).put("para", toPara).put("start", toStart)
-            .put("exact", false).put("reason", dir > 0 ? "رفتن به جمله‌ی بعد…" : dir < 0 ? "رفتن به جمله‌ی قبل…" : "تکرار جمله…");
+            .put("exact", false).put("reason", reason != null ? reason : dir > 0 ? "رفتن به جمله‌ی بعد…" : dir < 0 ? "رفتن به جمله‌ی قبل…" : "تکرار جمله…");
         final int newPage = toPage, newPara = toPara, newStart = toStart;
         CountDownLatch done = new CountDownLatch(1);
         ui.post(() -> {

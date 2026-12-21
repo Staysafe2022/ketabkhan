@@ -21,9 +21,11 @@ final class Media {
             @Override public void onPlayFromMediaId(String id, android.os.Bundle extras) { ReadService.continueReading(app); }
             @Override public void onPause() { ReadService.pause(true); }
             @Override public void onStop() { ReadService.stop(app); }
-            // a headphone's or the lock screen's next / previous: one sentence on or back
-            @Override public void onSkipToNext() { ReadService.skip(1); }
-            @Override public void onSkipToPrevious() { ReadService.skip(-1); }
+            // a headphone's or the lock screen's next / previous: the step chosen for «back» and «forward» (seconds, a paragraph, a page or a chapter)
+            @Override public void onSkipToNext() { ReadService.skip(1, "step"); }
+            @Override public void onSkipToPrevious() { ReadService.skip(-1, "step"); }
+            @Override public void onFastForward() { ReadService.skip(1, "step"); }
+            @Override public void onRewind() { ReadService.skip(-1, "step"); }
         });
         session.setActive(true);
         show(false, false, 0);
@@ -35,7 +37,7 @@ final class Media {
         if (session == null) return;
         boolean canContinue = active || ReadService.canContinue();
         long actions = PlaybackState.ACTION_STOP | (canContinue ? PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID : 0)
-            | (active ? PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS : 0);
+            | (active ? PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND : 0);
         int state = !active ? PlaybackState.STATE_STOPPED : paused ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_PLAYING;
         session.setPlaybackState(new PlaybackState.Builder().setActions(actions).setState(state, PlaybackState.PLAYBACK_POSITION_UNKNOWN, active && !paused ? 1f : 0f).build());
         String status = !active ? (canContinue ? "آماده‌ی ادامه" : "کتابی برای خواندن باز نیست") : paused ? "مکث" : "در حال خواندن";

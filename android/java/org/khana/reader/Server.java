@@ -174,7 +174,7 @@ final class Server {
                     org.json.JSONObject j = new org.json.JSONObject(Native.text(body));
                     if ("/api/read_start".equals(path)) { AudioFileService.stop(ctx); ReadService.start(ctx, j); }
                     else if ("/api/read_pause".equals(path)) ReadService.pause(j.optBoolean("paused", true));
-                    else if ("/api/read_skip".equals(path)) ReadService.skip(j.optInt("dir", 1));
+                    else if ("/api/read_skip".equals(path)) ReadService.skip(j.optInt("dir", 1), j.optString("by", "sentence"));
                     else if ("/api/read_volume".equals(path)) ReadService.setVolume((float) j.optDouble("volume", 1.0));
                     else if ("/api/read_sleep".equals(path)) ReadService.setSleep(Math.max(0L, j.optLong("seconds", 0)), j.optInt("untilPage", 0));
                     else return json(404, "{}");

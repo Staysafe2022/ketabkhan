@@ -17,7 +17,7 @@ const PDF_URL: &str = "khanapdf://pdf/pdfjs/frame.html";
 
 const MENU_COMMANDS: &[&str] = &[
     "speed-down", "speed-up", "speed-reset", "settings", "mp3", "pdf", "font-up", "font-down",
-    "speak-ui", "where", "book-search", "skip-back", "skip-fwd", "chapter-prev", "chapter-next", "playpause",
+    "speak-ui", "where", "book-search", "mark-here", "marks", "contents", "go-page", "skip-back", "skip-fwd", "chapter-prev", "chapter-next", "playpause",
 ];
 
 fn item(id: &str, text: &str, mods: Modifiers, key: Code) -> MenuItem {
@@ -74,6 +74,10 @@ fn menu() -> muda::Menu {
         &item("speak-ui", "گفتن دکمه‌ها با صدای فارسی", cmd | Modifiers::SHIFT, Code::KeyV),
         &item("where", "کجا هستم؟", cmd, Code::KeyI),
         &item("book-search", "جست‌وجو در کل کتاب…", cmd | Modifiers::SHIFT, Code::KeyF),
+        &item("contents", "فهرست فصل‌ها…", cmd, Code::KeyL),
+        &item("go-page", "رفتن به صفحه…", cmd, Code::KeyG),
+        &item("mark-here", "نشانه برای همین جا", cmd, Code::KeyD),
+        &item("marks", "فهرست نشانه‌ها…", cmd | Modifiers::SHIFT, Code::KeyD),
         &PredefinedMenuItem::separator(),
         &MenuItem::with_id("playpause", "خواندن یا مکث", true, None),
         &MenuItem::with_id("skip-back", "برگشت به عقب (Option و فلش راست)", true, None),

@@ -365,11 +365,15 @@ const lastCmd = { name: "", at: 0 };
 function onceNow(name) { const t = Date.now(); if (lastCmd.name === name && t - lastCmd.at < 450) return false; lastCmd.name = name; lastCmd.at = t; return true; }
 window.khanaMenu = cmd => {
   if (document.body.classList.contains("locked")) return;
-  if (["speak-ui", "where", "book-search", "skip-back", "skip-fwd", "chapter-next", "chapter-prev", "playpause", "play", "pause"].includes(cmd) && !onceNow(cmd)) return;
+  if (["speak-ui", "where", "book-search", "mark-here", "marks", "contents", "go-page", "skip-back", "skip-fwd", "chapter-next", "chapter-prev", "playpause", "play", "pause"].includes(cmd) && !onceNow(cmd)) return;
   if (cmd === "stop") stopReading();
   else if (cmd === "speak-ui") setSpeakUi(!(S.settings && S.settings.speakUi));
   else if (cmd === "where") whereAmI();
   else if (cmd === "book-search") openBookSearch();
+  else if (cmd === "mark-here") markHereNow();
+  else if (cmd === "marks") openMarks();
+  else if (cmd === "contents") openToc(false);
+  else if (cmd === "go-page") openToc(true);
   else if (cmd === "skip-back") { if (reader.active) window.stepBack(); }
   else if (cmd === "skip-fwd") { if (reader.active) window.stepFwd(); }
   else if (cmd === "chapter-next") window.jumpChapter(1);
@@ -2351,10 +2355,14 @@ function showMarks() {
     const go = document.createElement("button");
     go.type = "button"; go.className = "mark-go";
     go.textContent = "صفحه‌ی " + fa(m.page) + (m.text ? " — " + m.text.slice(0, 90) : "");
+    go.setAttribute("aria-label", "نشانه‌ی صفحه‌ی " + fa(m.page) + (m.note ? "، با یادداشت" : "") + ": " + String(m.text || "").slice(0, 120));
     go.onclick = async () => {
       $("bookmarkPanel").hidden = true;
       if (!S.doc) return;
-      await loadPage(Math.min(Math.max(1, m.page), S.doc.pages));
+      const page = Math.min(Math.max(1, m.page), S.doc.pages);
+      // (someone listening, or reading already: from the marked sentence on; otherwise the page is shown there)
+      if (reader.active || (S.settings && S.settings.speakUi)) return readAt(page, m.p | 0, m.start | 0, "رفتن به نشانه…");
+      await loadPage(page);
       const p = document.querySelector(`#textView p[data-i="${m.p | 0}"]`);
       if (p) p.scrollIntoView({ block: "center" });
     };
@@ -2369,25 +2377,42 @@ function showMarks() {
     ul.append(li);
   });
 }
-async function addMark(p, text) {
-  if (!S.doc || !S.doc.placeKey) return;
-  const page = S.page;
+async function addMark(p, text, at = null) {
+  if (!S.doc || !S.doc.placeKey) return toast("برای این متن نشانه نگه داشته نمی‌شود.");
+  const page = at ? at.page : S.page, start = at ? at.start | 0 : 0;
   await loadMarks();
   if (!marks.key) return;
-  const mark = { page, p, text: String(text || "").replace(/\s+/g, " ").trim().slice(0, 300), note: "" };
+  const mark = { page, p, start, text: String(text || "").replace(/\s+/g, " ").trim().slice(0, 300), note: "" };
   if (marks.list.some(m => m.page === page && m.p === p && m.text === mark.text)) return toast("این نشانه از قبل هست.");
   if (marks.list.length >= 500) return toast("برای هر کتاب تا ۵۰۰ نشانه جا هست.");
   marks.list.push(mark);
   marks.list.sort((a, b) => a.page - b.page || a.p - b.p);
   await saveMarks();
   showMarks();
-  toast("نشانه گذاشته شد. برای نوشتن یادداشت اینجا بزنید.", () => $("bookmarkBtn").click());
+  toast(`نشانه گذاشته شد، صفحه‌ی ${fa(page)}. برای دیدن نشانه‌ها و نوشتن یادداشت، اینجا یا کامند و شیفت و دی را بزنید.`, () => $("bookmarkBtn").click());
 }
-$("markHere").onclick = () => {
-  const at = reader.active ? currentPiece() : null;
-  const p = at && at.page === S.page && at.p > 0 ? at.p | 0 : 0;
-  addMark(p, S.paras[p]);
-};
+// a bookmark for the sentence being read now (or the top of the page shown): the button, ⌘D, the menu
+async function markHereNow() {
+  if (!S.doc) return toast("اول یک کتاب را باز کنید.");
+  const at = reader.active ? pieceNow() : null;
+  if (at && at.p >= 0) {
+    const paras = await parasOfPage(at.page);
+    const text = spokenSentences(paras[at.p] || "").find(s => s.start >= (at.start | 0))?.text || paras[at.p];
+    return addMark(at.p | 0, text, { page: at.page, start: at.start | 0 });
+  }
+  addMark(0, S.paras[0]);
+}
+$("markHere").onclick = () => markHereNow();
+// the bookmark list (⌘⇧D): how many, and the first one is where the keyboard goes
+async function openMarks() {
+  if (!S.doc) return toast("اول یک کتاب را باز کنید.");
+  await $("bookmarkBtn").onclick();
+  if (!$("bookmarkPanel").hidden) {
+    const n = marks.list.length, first = $("marksList").querySelector(".mark-go");
+    announce(n ? `${fa(n)} نشانه. با کلید تب یا فلش‌ها میان آن‌ها بروید و برای خواندن از آنجا اینتر را بزنید.` : "هنوز نشانه‌ای نگذاشته‌اید. هنگام خواندن، کامند و دی نشانه می‌گذارد.");
+    if (first) { uiSpeech.quiet = first; first.focus(); } else $("markHere").focus();
+  }
+}
 $("marksExport").onclick = async () => {
   const head = S.doc ? "# " + S.doc.name + "\n\n" : "";
   const text = head + marks.list.map(m => {
@@ -3406,6 +3431,9 @@ addEventListener("keydown", e => {
   else if (cmd && e.shiftKey && !e.altKey && e.code === "KeyV" && !e.target.closest?.("input, textarea, [contenteditable]")) what = "speak-ui";
   else if (cmd && !e.shiftKey && !e.altKey && e.code === "KeyI" && !e.target.closest?.("input, textarea, [contenteditable]")) what = "where";
   else if (cmd && e.shiftKey && !e.altKey && e.code === "KeyF" && S.doc) what = "book-search";
+  else if (cmd && !e.altKey && e.code === "KeyD" && S.doc) what = e.shiftKey ? "marks" : "mark-here";
+  else if (cmd && !e.shiftKey && !e.altKey && e.code === "KeyL" && S.doc && !e.target.closest?.("input, textarea, [contenteditable]")) what = "contents";
+  else if (cmd && !e.shiftKey && !e.altKey && e.code === "KeyG" && S.doc) what = "go-page";
   if (!what) return;
   e.preventDefault(); e.stopPropagation();
   window.khanaMenu(what);
@@ -3526,6 +3554,66 @@ async function runBookSearch() {
   } finally { if (bookSearch.run === run) { $("bsStop").hidden = true; $("bsGo").disabled = false; } }
 }
 $("bookSearchBtn").onclick = openBookSearch;
+// the book's chapters, said, and going to a page (⌘L the list, ⌘G the page number first)
+const faDigits = t => String(t).replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+async function openToc(pageFirst) {
+  if (!S.doc) return toast("اول یک کتاب را باز کنید.");
+  const doc = S.doc, list = $("tocList"), status = $("tocStatus");
+  openPanel("tocPanel");
+  $("tocPage").value = ""; $("tocPage").placeholder = `۱ تا ${fa(doc.pages)}`;
+  list.replaceChildren();
+  status.textContent = "در جست‌وجوی فصل‌های کتاب…";
+  if (pageFirst) $("tocPage").focus();
+  const { list: found } = await loadChapters();
+  if (S.doc !== doc || $("tocPanel").hidden) return;
+  const piece = reader.active ? pieceNow() : null, here = piece ? piece.page : S.page;
+  const chapters = found.filter(c => (c.page | 0) >= 1 && (c.page | 0) <= doc.pages).sort((a, b) => a.page - b.page);
+  const cur = chapters.filter(c => c.page <= here).pop();
+  let curBtn = null;
+  for (const c of chapters) {
+    const li = document.createElement("li"), b = document.createElement("button");
+    b.type = "button"; b.className = "bs-hit";
+    b.textContent = `${c.title || "فصل"} — صفحه‌ی ${fa(c.page)}`;
+    if (c === cur) { b.setAttribute("aria-current", "true"); curBtn = b; }
+    b.onclick = () => goTocPage(c.page, c.title);
+    li.append(b); list.append(li);
+  }
+  const where = `شما در صفحه‌ی ${fa(here)} از ${fa(doc.pages)} هستید${cur && cur.title ? "، فصل «" + cur.title + "»" : ""}.`;
+  const msg = pageFirst
+    ? `${where} شماره‌ی صفحه را بنویسید و اینتر را بزنید.`
+    : chapters.length >= 2
+      ? `این کتاب ${fa(chapters.length)} فصل دارد. ${where} با فلش‌ها میان فصل‌ها بروید و برای خواندن اینتر را بزنید. یا شماره‌ی صفحه را بنویسید.`
+      : `فهرست فصل‌های این کتاب پیدا نشد. ${where} شماره‌ی صفحه را بنویسید و اینتر را بزنید.`;
+  status.textContent = msg;
+  announce(msg);
+  if (!pageFirst) { const to = chapters.length >= 2 ? (curBtn || list.querySelector("button")) : $("tocPage"); uiSpeech.quiet = to; to.focus(); }
+}
+async function goTocPage(page, title = "") {
+  if (!S.doc) return;
+  page = Math.min(Math.max(1, page | 0), S.doc.pages);
+  $("tocPanel").hidden = true;
+  announce(title ? `فصل «${title}»، صفحه‌ی ${fa(page)}` : `صفحه‌ی ${fa(page)}`);
+  if (reader.active || (S.settings && S.settings.speakUi)) return readAt(page, 0, 0, "رفتن به صفحه…");
+  await loadPage(page);
+}
+function tocGoTyped() {
+  const n = parseInt(faDigits($("tocPage").value).replace(/[^0-9]/g, ""), 10);
+  if (!S.doc || !n || n < 1 || n > S.doc.pages) { const m = `شماره‌ی صفحه باید از ۱ تا ${fa(S.doc ? S.doc.pages : 1)} باشد.`; $("tocStatus").textContent = m; return toast(m); }
+  goTocPage(n);
+}
+$("tocBtn").onclick = () => openToc(false);
+$("tocGo").onclick = tocGoTyped;
+$("tocPage").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); tocGoTyped(); } });
+// arrows up and down move between the chapters, the bookmarks and the search results, as in a list
+for (const id of ["tocList", "marksList", "bsList"]) $(id).addEventListener("keydown", e => {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const items = [...$(id).querySelectorAll("button.bs-hit, button.mark-go")];
+  const k = items.indexOf(document.activeElement);
+  if (k < 0) return;
+  e.preventDefault();
+  const to = items[Math.min(items.length - 1, Math.max(0, k + (e.key === "ArrowDown" ? 1 : -1)))];
+  if (to) to.focus();
+});
 $("bsGo").onclick = runBookSearch;
 $("bsQ").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); runBookSearch(); } });
 $("bsStop").onclick = () => { bookSearch.run++; $("bsStop").hidden = true; $("bsGo").disabled = false; $("bsStatus").textContent = "جست‌وجو متوقف شد."; };
@@ -4017,8 +4105,15 @@ function skipUnit() { const u = Number(S.settings && S.settings.backStep); retur
 function skipWords(u) { return u > 0 ? fa(u) + " ثانیه" : u === -1 ? "یک بند" : u === -2 ? "یک صفحه" : "یک فصل"; }
 // the piece being heard now (or the last one heard)
 function pieceNow() {
+  // (on a phone the reading service says where it is)
+  const native = reader.nativePosition;
+  if (native && native.para >= 0) return { page: native.page, p: native.para, start: native.start, end: native.end };
   const now = actx ? actx.currentTime : 0;
-  return reader.playing.find(u => now >= u.t0 && now < u.t1) || heard.filter(h => h.doc === S.doc && h.t0 <= now).pop() || reader.queue[Math.max(0, reader.next - 1)] || null;
+  // (a reading just started, not yet heard: where it starts; what was heard before it is somewhere else)
+  const first = reader.playing[0];
+  return reader.playing.find(u => now >= u.t0 && now < u.t1) || (first && now < first.t0 ? first : null)
+    || (!reader.playing.length && reader.active && reader.queue[0] && !heard.some(h => h.doc === S.doc && h.t1 > now - 1) ? reader.queue[0] : null)
+    || heard.filter(h => h.doc === S.doc && h.t0 <= now).pop() || reader.queue[Math.max(0, reader.next - 1)] || null;
 }
 async function readAt(page, para, start, reason) {
   if (!S.doc) return;

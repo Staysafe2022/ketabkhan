@@ -342,6 +342,13 @@ if (window.KHANA_NO_MIC) {
   window.togglePause = () => { if (reader.active) pause(!reader.paused); };
   // previous / same / next sentence: done by the phone's reading service (the same one a headphone's next/previous button asks)
   window.skipSentence = dir => { if (reader.active) command('/api/read_skip', { dir: Math.sign(dir) }).catch(e => toast(e.message)); };
+  // «back» and «forward» by the chosen step, and this paragraph again: done by the phone's reading service too (the web
+  // page does not hear the sound here, so it cannot tell where N seconds ago was); a chapter is found the page's own way
+  // when the PDF has its own list of chapters, as the service only knows the chapters of the printed contents
+  const viaService = (dir, by) => { if (reader.active) command('/api/read_skip', { dir, by }).catch(e => toast(e.message)); };
+  window.stepBack = async () => { if (skipUnit() === -3 && S.doc && S.doc.engine === 'pdfjs') return window.jumpChapter(-1); viaService(-1, 'step'); };
+  window.stepFwd = async () => { if (skipUnit() === -3 && S.doc && S.doc.engine === 'pdfjs') return window.jumpChapter(1); viaService(1, 'step'); };
+  window.replayParagraph = async () => viaService(0, 'again');
   $('play').onclick = () => {
     if (!S.doc || !S.paras.length) return toast('متنی برای خواندن نیست.');
     if (reader.active) pause(!reader.paused); else startReading();
