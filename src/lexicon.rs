@@ -127,11 +127,26 @@ pub fn no_ezafe_before_verb(ph: &str) -> String {
     ];
     const NUMBERS: &[&str] = &["yek", "do", "se", "CahAr", "panj", "SeS", "haft", "haSt", "noh", "dah", "yAzdah", "davAzdah", "sizdah",
         "CahArdah", "pAnzdah", "SAnzdah", "hefdah", "hejdah", "nuzdah", "bist", "si", "Cehel", "panjAh", "haftAd", "haStAd", "navad"];
+    // the verbs of the tales: «در زد», «دختر رسید», «عهد کرده‌ام», «طاووس نشسته روی درخت»
+    const MORE: &[&str] = &["resid", "residam", "residi", "residim", "residid", "residand", "miresid", "naresid",
+        "did", "didam", "didi", "didim", "didid", "didand", "midid", "nadid", "zad", "zadam", "zadi", "zadim", "zadid", "zadand", "mizad", "nazad",
+        "nakard", "naraft", "nadAd", "nagoft", "nadASt", "naSod", "nabord", "nagofte", "naSode", "neSaste", "Sode", "karde", "zade"];
+    let perfect = |v: &str| {
+        ["karde", "gerefte", "zade", "dide", "Sode", "gofte", "rafte", "dAde", "neSaste", "?Avarde", "xorde", "resid"].iter().any(|s| {
+            let v = v.strip_prefix("na").filter(|r| r.starts_with(s)).unwrap_or(v);
+            v.strip_prefix(s).is_some_and(|e| ["am", "i", "yi", "ei", "im", "id", "and", "ast", "?am", "?i", "?and", "eam", "ei", "eand"].contains(&e))
+        })
+    };
     let mut w: Vec<String> = split_ws(ph).iter().map(|s| s.to_string()).collect();
     for i in 0..w.len().saturating_sub(1) {
+        // «نقطه‌ی دید», «زاویه‌ی دید»: the word «دید», sight
+        // («به جای دید و بازدید»: visits)
+        let noun_did = ["noqte", "zAviye", "tarze", "dide", "jAye"].iter().any(|n| w[i].starts_with(n))
+            || w.get(i + 2).is_some_and(|x| ["?o", "va", "o"].contains(&x.as_str())) && w.get(i + 3).is_some_and(|x| x.starts_with("bAzdid"));
+        let verb = |v: &str| MORE.contains(&v) && !(v == "did" && noun_did) || perfect(v);
         let number = NUMBERS.contains(&w[i].trim_end_matches("e1")) && !NUMBERS.contains(&w[i + 1].as_str()) && w[i + 1] != "?o";
         let next_w = w[i + 1].trim_end_matches('1');
-        if (VERBS.contains(&next_w) || number) && w[i].ends_with("e1") && (w[i].chars().count() > 3 || number) {
+        if (VERBS.contains(&next_w) || verb(next_w) || number) && w[i].ends_with("e1") && (w[i].chars().count() > 3 || number) {
             let base = &w[i][..w[i].len() - 2];
             let base = if base.ends_with('y') && base[..base.len() - 1].ends_with(['A', 'u', 'o', 'i', 'e']) { &base[..base.len() - 1] } else { base };
             w[i] = base.to_string();
@@ -2375,6 +2390,19 @@ impl LexiconG2P {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn no_ezafe_before_the_verbs_of_the_tales() {
+        assert_eq!(no_ezafe_before_verb("be dare1 xAne residand va dare1 zad"), "be dare1 xAne residand va dar zad");
+        assert_eq!(no_ezafe_before_verb("doxtare1 resid be dar"), "doxtar resid be dar");
+        assert_eq!(no_ezafe_before_verb("man ?ahde1 kardeam"), "man ?ahd kardeam");
+        assert_eq!(no_ezafe_before_verb("tAvuse1 neSaste ruye1 deraxt"), "tAvus neSaste ruye1 deraxt");
+        // an infinitive or a participle that is a noun or an adjective keeps it
+        assert_eq!(no_ezafe_before_verb("barAye1 residan be"), "barAye1 residan be");
+        assert_eq!(no_ezafe_before_verb("holuye1 reside va"), "holuye1 reside va");
+        assert_eq!(no_ezafe_before_verb("az noqteye1 did"), "az noqteye1 did");
+        assert_eq!(no_ezafe_before_verb("be jAye1 did ?o bAzdid"), "be jAye1 did ?o bAzdid");
+    }
     use super::*;
 
     #[test]

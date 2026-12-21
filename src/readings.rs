@@ -67,6 +67,14 @@ const STEMS: &[(&str, &str)] = &[
     ("کلنل", "kolonel"), ("کمره", "kamare"), ("خضر", "xezr"), ("صناعی", "sanA?i"), ("متنوع", "motenavve?"), ("آدم‌کشی", "?AdamkoSi"), ("والله", "vallAh"), ("بینگارند", "biyengArand"),
     ("ضدبشری", "zeddebaSari"), ("مدول", "modul"), ("علیا", "?olyA"), ("حسنی", "hasani"), ("جنگ‌های", "janghAye1"), ("جنگ‌ها", "janghA"), ("نهم", "nohom"), ("دهم", "dahom"),
     ("فساد", "fesAd"), ("استخوان", "?ostoxAn"), ("گندم", "gandom"), ("اخت", "?oxt"), ("فتیله", "fetile"),
+    // found reading all 37 books again (December 2026)
+    ("کجاوه", "kajAve"), ("خجل", "xejel"), ("توپر", "topor"), ("صفا", "safA"), ("شپش", "SepeS"), ("پاپی", "pApey"), ("های\u{200c}های", "hAyhAy"),
+    ("بنگرد", "benegarad"), ("قهرآمیز", "qahrAmiz"), ("ببری", "bebari"), ("دیوئی", "diyu?i"), ("صاحبعلی", "sAheb?ali"), ("داغون", "dAqun"),
+    ("اژدها", "?e;dehA"), ("زاگرس", "zAgros"), ("ذوق", "zoq"), ("محتکرین", "mohtakerin"), ("اصحابه", "?ashAbe"), ("بیخودی", "bixodi"),
+    ("سینما", "sinemA"), ("شوروی", "Suravi"), ("اکبیری", "?ekbiri"), ("بخوری", "bexori"), ("می\u{200c}مرد", "mimord"), ("بگذر", "begzar"),
+    ("بگذرم", "begzaram"), ("چلاقی", "ColAqi"), ("چغلی", "Coqoli"), ("جلوت", "jelot"), ("مشهدی", "maShadi"), ("عوعو", "?o?o"), ("پریزاد", "parizAd"),
+    ("پرشکسته", "parSekaste"), ("اتراق", "?otrAq"), ("گند", "gand"), ("کیلومتر", "kilometr"), ("مف", "mof"), ("عنقریب", "?anqarib"), ("ادات", "?adAt"),
+    ("پشکل", "peSkel"), ("کله\u{200c}شقی", "kalleSaqqi"), ("نک", "nok"), ("چسبانده", "CasbAnde"), ("می\u{200c}و", "miyu"), ("گل\u{200c}آلود", "gelAlud"),
     // heard wrong by the user in «ماهی سیاه کوچولو»
     ("لجم", "lajam"), ("پسکی", "pasaki"), ("ماهی\u{200c}ای", "mAhiyi"), ("ماهیگیر", "mAhigir"),
     // «افسانه‌های آذربایجان» and the letters
@@ -249,7 +257,12 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
             let size = is(b1, NUMBERS) || starts(n1, &["زمان", "مکان", "سیاسی", "اجتماعی", "اقتصادی", "تاریخی", "فرهنگی", "مسافت", "جهانی"]);
             (!size).then(|| "ba?d".to_string())
         }
-        "سر" if bare == "ser" && !is(n1, &["نگهدار", "مگو", "درون"]) && !is(b2, &["راز", "رمز"]) => Some("sar".into()),
+        // «خلق و خوی» the temper, «در خوی» the town
+        "خوی" if (bare == "xoy" || bare == "xoye") && !is(b1, &["در", "به", "از", "شهر", "تا"]) => set(&keep_ezafe(cur, "xuy")),
+        // «کتاب نام برده»: the one just named, «روزی خود» one day himself
+        "نام" if n1 == "برده" && cur.ends_with('1') => set("nAm"),
+        "روزی" if is(n1, &["خود", "خودش", "خودم"]) && cur.ends_with('1') => set("ruzi"),
+        "سر" if (bare == "ser" || bare == "serr") && !is(n1, &["نگهدار", "مگو", "درون"]) && !is(b2, &["راز", "رمز"]) => Some("sar".into()),
         "نه" if bare == "nah" => Some("na".into()),
         "نه" if b1 == "دل" && n1 == "صد" => set("na"),
         "نه" if bare == "noh" && b1 == "و" && !is(b2, NUMBERS) && !is(n1, UNITS) && !is(n1, NUMBERS) => Some("na".into()),
@@ -382,6 +395,26 @@ fn u_ezafe(key: &str, bare: &str) -> Option<String> {
 }
 
 /// Whether `ph` can be a reading of `word` at all: in a sentence where the model dropped a word, the pairs may be shifted
+/// «سگ‌ها» read "saqA", «خاک‌هایش» "xAxAyaS": the g or k of a word that ends in گ or ک, with the h of «ها», heard as one
+/// sound (q, x). When a reading has more q or x than the word has letters for them, the last one before the «hA» is put back.
+fn plural_g_k(words: &[String], pw: &mut [String]) -> bool {
+    let mut changed = false;
+    for (i, j) in align_words(words, pw) {
+        let w = core(&words[i]).replace('\u{200c}', "");
+        let Some(at) = w.find("گها").or_else(|| w.find("کها")) else { continue };
+        let g = w[at..].starts_with('گ');
+        let (one, two, letters) = if g { ("q", "gh", "قغ") } else { ("x", "kh", "خ") };
+        let p = &pw[j];
+        if p.contains(two) || p.matches(one).count() <= w.chars().filter(|c| letters.contains(*c)).count() {
+            continue;
+        }
+        let Some(k) = p.rmatch_indices(&format!("{one}A")).map(|(k, _)| k).next() else { continue };
+        pw[j] = format!("{}{two}{}", &p[..k], &p[k + 1..]);
+        changed = true;
+    }
+    changed
+}
+
 fn related(word: &str, ph: &str, least: f64) -> bool {
     let want = skeleton(&crate::phon::pronounce_word(word));
     want.is_empty() || crate::difflib::ratio_str(&want, &skeleton(ph), true) >= least
@@ -405,7 +438,7 @@ pub fn mend(words: &[String], ph: String) -> String {
     }).collect();
     let words = &words[..];
     let mut pw: Vec<String> = ph.split_whitespace().map(|s| s.to_string()).collect();
-    let mut changed = false;
+    let mut changed = plural_g_k(words, &mut pw);
     let least = if pw.len() == words.len() { 0.6 } else { 0.8 };
     for (i, j) in align_words(words, &pw) {
         let key = core(&words[i]).trim_end_matches('\u{0650}').to_string();
@@ -475,6 +508,21 @@ mod tests {
         assert_eq!(read("او را برش می\u{200c}داری", "?u rA boreS midAri"), "?u rA baraS midAri");
         assert_eq!(read("افتاد و مرد", "?oftAd ?o mord"), "?oftAd ?o mord");
         assert_eq!(read("مردان ایران", "mardAne1 ?irAn"), "mardAne1 ?irAn");
+    }
+
+    #[test]
+    fn the_books_read_again() {
+        // the g and k of «سگ‌ها», «جنگها», «خاک‌هایش», not one sound with the h
+        assert_eq!(read("سگها حتی جرئت نمی‌کنند", "saqA hattA jor?at nemikonand"), "saghA hattA jor?at nemikonand");
+        assert_eq!(read("در تمام جنگها", "dar tamAme1 janqA"), "dar tamAme1 janghA");
+        assert_eq!(read("بعضی خاک‌هایش خشک بود", "ba?zi xAxAyaS xoSk bud"), "ba?zi xAkhAyaS xoSk bud");
+        // a real q stays
+        assert_eq!(read("کلاغها رفتند", "kalAqhA raftand"), "kalAqhA raftand");
+        assert_eq!(read("مگر نمی‌بینی سر برهنه‌ام", "magar nemibini serr berahneam"), "magar nemibini sar berahneam");
+        assert_eq!(read("در کتاب نام برده چنین", "dar ketAb nAme1 borde Conin"), "dar ketAb nAm borde Conin");
+        assert_eq!(read("پادشاه خلق و خوی حیوانی", "pAdeSAh xalq ?o xoye1 heyvAni"), "pAdeSAh xalq ?o xuye1 heyvAni");
+        assert_eq!(read("مسأله‌ی نان در خوی بود", "mas?aleye1 nAn dar xoy bud"), "mas?aleye1 nAn dar xoy bud");
+        assert_eq!(read("کجاوه ساز کنند", "kojAve sAz konand"), "kajAve sAz konand");
     }
 
     #[test]

@@ -207,6 +207,28 @@ fn main() {
             println!("reasons {r:?}");
         }
         // ph "text"...: only the phonemes the reader would speak, no audio
+        // phbook TEXT: a book as `layout` prints it («=== N», «¶ …»), each paragraph planned as the app reads it, with the
+        // paragraphs around it; one JSON line a paragraph: page, the text, its phonemes, and the consonants off (miss)
+        Some("phbook") => {
+            let models = khana::vocab::models_dir();
+            let eng = khana::tts::Engine::new(&models.join("parsigo/model")).unwrap();
+            eng.g2p.set_lexicon(&[]);
+            let mut paras: Vec<(usize, String)> = Vec::new();
+            let mut page = 0;
+            for l in std::fs::read_to_string(&args[2]).unwrap().lines() {
+                if let Some(n) = l.strip_prefix("=== ") { page = n.trim().parse().unwrap_or(0); }
+                else if let Some(t) = l.strip_prefix("¶ ") { paras.push((page, t.to_string())); }
+            }
+            for (k, (page, text)) in paras.iter().enumerate() {
+                let before = if k > 0 { paras[k - 1].1.as_str() } else { "" };
+                let after = paras.get(k + 1).map_or("", |p| p.1.as_str());
+                let clean = khana::tts::speech_clean(text);
+                let plan: Vec<String> = eng.plan_text_near(&clean, before, after).into_iter().flat_map(|(_, p, _)| p.into_iter().map(|x| x.0)).collect();
+                let ph = plan.join(" | ");
+                let miss = if text.chars().any(|c| c.is_ascii_digit() || ('۰'..='۹').contains(&c)) { -1 } else { khana::g2p::phoneme_misses(&khana::normfa::normalize(&clean), &plan.join(" ")) as i64 };
+                println!("{}", serde_json::json!({"page": page, "text": text, "ph": ph, "miss": miss}));
+            }
+        }
         Some("ph") => {
             let models = khana::vocab::models_dir();
             let eng = khana::tts::Engine::new(&models.join("parsigo/model")).unwrap();
