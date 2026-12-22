@@ -1360,6 +1360,60 @@ pub fn known_ratio(paras: &[String]) -> Option<f64> {
     Some(words.iter().filter(|w| vocab.contains(*w)).count() as f64 / words.len() as f64)
 }
 
+/// The Persian words of a text, and how many of them are a letter left on its own, with the number of letters in all
+fn letter_counts(paras: &[String]) -> (usize, usize, usize) {
+    let (mut words, mut loose, mut letters) = (0, 0, 0);
+    for p in paras {
+        for w in findall(r"[\u0621-\u065F\u0670\u067E\u0686\u0698\u06A9\u06AF\u06CC\u200c]+", &translate_map(p, YEH_KAF)) {
+            let bare: Vec<char> = w.chars().filter(|&c| !matches!(c, '\u{0640}' | '\u{064b}'..='\u{065f}' | '\u{0670}' | '\u{200c}')).collect();
+            if bare.is_empty() {
+                continue;
+            }
+            words += 1;
+            letters += bare.len();
+            // (words of one letter, and the letters typists and reference notes leave standing alone)
+            if bare.len() == 1 && !"وبآیصمهء".contains(bare[0]) {
+                loose += 1;
+            }
+        }
+    }
+    (words, loose, letters)
+}
+
+/// A text layer broken into loose letters (a font that stores Persian letter by letter, or under the wrong letters):
+/// a tenth of its words or more are a single letter. Typed Persian pages stay under half of that.
+pub fn loose_letters(paras: &[String]) -> bool {
+    let (words, loose, _) = letter_counts(paras);
+    words >= 40 && loose * 10 >= words
+}
+
+/// The OCR of a page broken into loose letters is taken when it reads real Persian words and most of the page
+pub fn reads_past_loose_letters(native: &[String], ocr: &[String]) -> bool {
+    let ((_, _, native_letters), (words, _, letters)) = (letter_counts(native), letter_counts(ocr));
+    words >= 15 && !loose_letters(ocr) && letters * 10 >= native_letters * 6 && known_ratio(ocr).is_some_and(|k| k >= 0.7)
+}
+
+/// Two faults of some Persian fonts in a PDF's text: the half-space stored as a colon («می:گذراند», «چهره:ی») and the
+/// stretched line between two letters stored as «?» or «=» («س?رمایه»). Mended only in a book where it keeps happening,
+/// since one such place may be a colon or a mark the writer meant.
+pub fn mend_stray_marks(mut pages: Vec<Vec<String>>) -> Vec<Vec<String>> {
+    const L: &str = r"[\u0621-\u063A\u0641-\u065F\u067E\u0686\u0698\u06A9\u06AF\u06CC]";
+    // (yeh in any of its three forms, as typed)
+    const Y: &str = "[یيى]";
+    let joint = format!(r"(?:(?<=(?<!{L})م{Y})|(?<=(?<!{L})نم{Y})|(?<=(?<!{L})برم{Y})|(?<=(?<!{L})درم{Y})):(?={L}{{2}})|(?<=[هە]):(?=(?:{Y}|ا{Y}|ها|ها{Y}|ها{Y}{Y})(?!{L}))");
+    let stretch = format!(r"(?<={L})[?=]+(?={L})");
+    for (pattern, by, at_least) in [(joint, "\u{200c}", 5), (stretch, "", 10)] {
+        // (a stretching line typed inside a word, «مـی:روم», is only decoration, and hides the place)
+        let found: usize = pages.iter().flatten().map(|p| findall(&pattern, &p.replace('\u{0640}', "")).len()).sum();
+        if found >= at_least {
+            for p in pages.iter_mut().flatten() {
+                *p = sub(&pattern, by, &p.replace('\u{0640}', ""));
+            }
+        }
+    }
+    pages
+}
+
 pub fn latin_gibberish(paras: &[String]) -> bool {
     let toks: Vec<&str> = paras.iter().flat_map(|p| split_ws(p)).filter(|t| has_latin(t) && !rtl(t)).collect();
     if toks.len() < 30 {
@@ -1522,9 +1576,18 @@ pub fn nllb_code(lang: &str) -> &'static str {
     }
 }
 
+const WEB_ADDRESS: &str = r"(?i)(?:https?://|www\.)\S+";
+
+/// A page whose own text is only a web address: an archive's stamp over a scanned page
+pub fn address_stamp(paras: &[String]) -> bool {
+    !paras.is_empty() && paras.iter().all(|p| strip(&sub(WEB_ADDRESS, "", p)).is_empty())
+}
+
 pub fn detect_language(pages: &[Vec<String>]) -> &'static str {
     let joined: Vec<&str> = pages.iter().take(30).flat_map(|p| p.iter().map(|s| s.as_str())).collect();
     let sample: String = joined.join(" ").chars().take(60000).collect();
+    // (web addresses say nothing of a book's language, and «com» is a Portuguese word)
+    let sample = sub(WEB_ADDRESS, " ", &sample);
     let r = count(RTL_RE, &sample);
     let latin = sample.chars().filter(|c| c.is_ascii_alphabetic()).count();
     if r >= latin || (latin < 40 && r > 0) {
@@ -3456,6 +3519,32 @@ mod pdf_layout_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_web_address_stamp_is_no_page_text_and_no_language() {
+        let stamp = vec!["www.iran-archive.com".to_string()];
+        assert!(super::address_stamp(&stamp));
+        assert!(!super::address_stamp(&["متن کتاب www.iran-archive.com".to_string()]));
+        assert_eq!(super::detect_language(&vec![stamp; 8]), "fa");
+    }
+
+    #[test]
+    fn stray_marks_are_mended_only_where_they_recur() {
+        let broken = vec![vec!["او می:زیست و نمی:دانست؛ چهره:ی او، ادامه:ی کار و خانه:ها. می:کرد".to_string()]];
+        assert_eq!(super::mend_stray_marks(broken)[0][0], "او می\u{200c}زیست و نمی\u{200c}دانست؛ چهره\u{200c}ی او، ادامه\u{200c}ی کار و خانه\u{200c}ها. می\u{200c}کرد");
+        let once = vec![vec!["گفت می:روم و س?رمایه".to_string()]];
+        assert_eq!(super::mend_stray_marks(once.clone()), once);
+        let stretched = vec![vec!["س?رمایه ب??ه م??ی ".repeat(4)]];
+        assert_eq!(super::mend_stray_marks(stretched)[0][0], "سرمایه به می ".repeat(4));
+    }
+
+    #[test]
+    fn loose_letters_are_told_from_typed_persian() {
+        let typed = vec!["حافظه ی جمعی ما و نسل آینده، ص ۱۲ و م. ۱۹۷۹ را به یاد دارد که هیچ گاه فراموش نشود. ".repeat(4)];
+        let broken = vec!["داد ا ن ر د و ده ا ق درم ا ر ز ن داد ا د ک ا ز ". repeat(4)];
+        assert!(!super::loose_letters(&typed));
+        assert!(super::loose_letters(&broken));
+    }
+
     use super::*;
 
     #[test]

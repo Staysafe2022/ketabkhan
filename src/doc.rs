@@ -88,6 +88,10 @@ pub struct Document {
     pub is_finglish: std::sync::atomic::AtomicBool,
     pub n_pages: usize,
     pub had_scans: bool,
+    /// More than half of the pages were to be read by OCR when the book was opened
+    mostly_ocr: bool,
+    /// Of such a book, the first pages OCR has read
+    ocr_sample: Mutex<Vec<Vec<String>>>,
     pub pictures: HashSet<usize>,
     /// The book's language. None: a scan of which no page has been read yet
     lang: Mutex<Option<&'static str>>,
@@ -234,11 +238,16 @@ impl Document {
                 }
             }
             for (n, page) in pages.iter().enumerate() {
+                if !scanned.contains(&(n + 1)) && loose_letters(&page.iter().map(|p| repair_default(p)).collect::<Vec<_>>()) {
+                    initial_fallbacks.push((n + 1, page.clone()));
+                    scanned.insert(n + 1);
+                }
                 if latin_gibberish(page) {
                     scanned.insert(n + 1);
                 }
             }
         }
+        let mostly_ocr = (scanned.len() - probes.len()) * 2 > pages.len();
         move_credits(&mut pages, &scanned);
         drop_imprint_pages(&mut pages);
         drop_addresses(&mut pages);
@@ -253,6 +262,8 @@ impl Document {
             is_finglish: std::sync::atomic::AtomicBool::new(false),
             n_pages,
             had_scans,
+            mostly_ocr,
+            ocr_sample: Mutex::new(Vec::new()),
             pictures,
             lang: Mutex::new(None),
             lang_pages: std::sync::atomic::AtomicUsize::new(0),
@@ -290,6 +301,15 @@ impl Document {
     /// The language as the pages read so far show it. A scanned book opens with no text at all, and was taken for Persian
     /// for good: every paragraph of an English scan was then dropped as a foreign line.
     fn settle_language(&self) {
+        // (most of the book is read by OCR: the few pages left, a garbled cover or lists of foreign books, do not show
+        // its language, so only the pages OCR has read do)
+        if self.mostly_ocr {
+            let read = self.ocr_sample.lock().unwrap();
+            if !read.is_empty() {
+                *self.lang.lock().unwrap() = Some(detect_language(&read));
+            }
+            return;
+        }
         let lang = {
             let st = self.st.lock().unwrap();
             let view: Vec<Vec<String>> = st
@@ -344,10 +364,18 @@ impl Document {
                     };
                     let probe = self.probes.lock().unwrap().0.remove(&n);
                     if let Some(native) = native_fallback {
-                        let mut better = if probe { ocr_probe_better(&native, &paras) } else { ocr_candidate_better(&native, &paras) };
+                        let loose = loose_letters(&native.iter().map(|p| repair_default(p)).collect::<Vec<_>>());
+                        let mut better = if loose { reads_past_loose_letters(&native, &paras) }
+                            else if probe { ocr_probe_better(&native, &paras) } else { ocr_candidate_better(&native, &paras) };
+                        // (broken letters, and the footnote cut left out half of the page: the uncut page is read)
+                        if loose && !better && reads_past_loose_letters(&native, &trace.whole) {
+                            paras = std::mem::take(&mut trace.whole);
+                            trace.positions = std::mem::take(&mut trace.whole_positions);
+                            better = true;
+                        }
                         // A broken text layer, and the footnote cut took half of the page (body text under a box or a
                         // gap): the uncut page is read instead of the broken text
-                        if probe && !better {
+                        if probe && !better && !loose {
                             let uncut = !trace.whole.is_empty();
                             if whole_page_better(&native, if uncut { &trace.whole } else { &paras }) {
                                 if uncut {
@@ -374,6 +402,12 @@ impl Document {
                     {
                         paras = Vec::new();
                     }
+                    if self.mostly_ocr && !paras.is_empty() {
+                        let mut read = self.ocr_sample.lock().unwrap();
+                        if read.len() < 5 {
+                            read.push(paras.clone());
+                        }
+                    }
                     let mut st = self.st.lock().unwrap();
                     if !paras.is_empty() && !trace.positions.is_empty() {
                         st.ocr_lines.insert(n, trace.positions);
@@ -381,7 +415,7 @@ impl Document {
                     st.pages[n - 1] = paras;
                     st.scanned.remove(&n);
                     drop(st);
-                    if self.had_scans || self.lang.lock().unwrap().is_none() {
+                    if self.had_scans || self.mostly_ocr || self.lang.lock().unwrap().is_none() {
                         let read = self.lang_pages.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         if read < 5 || self.lang.lock().unwrap().is_none() {
                             self.settle_language();
@@ -1197,6 +1231,15 @@ pub fn open_document_layout(name: &str, mut pages: Vec<(Vec<LayoutItem>, f64, f6
         boxes.push(b);
     }
     crate::text::turn_book_quotes(&mut paras);
+    // (a scan whose only text is an archive's web address is a scan: read by OCR from the start)
+    if engines.ocr.is_some() {
+        for n in 0..paras.len() {
+            if images.get(n).copied().unwrap_or(false) && crate::text::address_stamp(&paras[n]) {
+                paras[n].clear();
+                boxes[n].clear();
+            }
+        }
+    }
     let hybrid_ocr_pages: Vec<bool> = (0..paras.len())
         .map(|n| {
             images.get(n).copied().unwrap_or(false)
@@ -1225,6 +1268,8 @@ pub fn open_document_layout(name: &str, mut pages: Vec<(Vec<LayoutItem>, f64, f6
         }
     }
     let (paras, fix) = fix_font_symbols(paras);
+    // (after it: the letters are plain ones only then)
+    let paras = mend_stray_marks(paras);
     let ocr_ready = engines.ocr.is_some();
     let skip_join: Vec<bool> = if ocr_ready {
         let mut known: Vec<(usize, f64)> = Vec::new();
@@ -1267,6 +1312,11 @@ pub fn open_document_layout(name: &str, mut pages: Vec<(Vec<LayoutItem>, f64, f6
     if let Some(d) = Arc::get_mut(&mut doc) {
         d.para_boxes = para_boxes;
         d.running = running;
+        // (most pages are a header over a picture: the headers do not show the book's language)
+        if native_fallbacks.len() * 2 > d.n_pages {
+            d.mostly_ocr = true;
+            *d.lang.get_mut().unwrap() = None;
+        }
     }
     for (n, native) in native_fallbacks {
         doc.mark_hybrid_page_for_ocr(n, native);
@@ -1328,7 +1378,7 @@ pub fn open_typed(name: &str, text: &str, finglish: bool, engines: Arc<Engines>)
         is_typed: std::sync::atomic::AtomicBool::new(true),
         is_finglish: std::sync::atomic::AtomicBool::new(finglish),
         n_pages,
-        had_scans: false,
+        had_scans: false, mostly_ocr: false, ocr_sample: Mutex::new(Vec::new()),
         pictures: HashSet::new(),
         lang: Mutex::new(None),
             lang_pages: std::sync::atomic::AtomicUsize::new(0),

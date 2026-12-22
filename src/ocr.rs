@@ -662,17 +662,20 @@ fn ocr_paragraphs_one(mut lines: Vec<Line>) -> Vec<String> {
     let mut hs: Vec<f64> = lines.iter().map(|l| l.bot - l.top).collect();
     hs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let height = hs[lines.len() / 2];
-    lines.sort_by(|a, b| {
-        if (a.top - b.top).abs() <= 0.5 * height {
-            if is_rtl {
-                b.x1.partial_cmp(&a.x1).unwrap_or(std::cmp::Ordering::Equal)
-            } else {
-                a.x0.partial_cmp(&b.x0).unwrap_or(std::cmp::Ordering::Equal)
+    // (the rows first, then each row in reading order: «on one row if close» inside one sort is no total order, and the
+    // sort stopped with an error on some scanned pages)
+    let (mut row, mut row_top) = (0, lines[0].top);
+    let mut rows: Vec<(usize, Line)> = lines
+        .into_iter()
+        .map(|l| {
+            if l.top - row_top > 0.5 * height {
+                (row, row_top) = (row + 1, l.top);
             }
-        } else {
-            a.top.partial_cmp(&b.top).unwrap_or(std::cmp::Ordering::Equal)
-        }
-    });
+            (row, l)
+        })
+        .collect();
+    rows.sort_by(|(i, a), (j, b)| i.cmp(j).then_with(|| if is_rtl { b.x1.total_cmp(&a.x1) } else { a.x0.total_cmp(&b.x0) }));
+    let lines: Vec<Line> = rows.into_iter().map(|(_, l)| l).collect();
     let mut gaps: Vec<f64> = lines.windows(2).map(|p| p[1].top - p[0].bot).collect();
     gaps.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     if gaps.is_empty() {
