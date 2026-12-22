@@ -287,6 +287,214 @@ fn rec() -> Option<&'static Rec> {
     .as_ref()
 }
 
+/// ParisaOCR's line recogniser (Apache 2.0), made for printed Persian. It reads a whole grey line at 64 pixels high.
+struct Parisa {
+    sess: ort::Session,
+    chars: Vec<String>,
+}
+
+fn parisa() -> Option<&'static Parisa> {
+    static P: OnceLock<Option<Parisa>> = OnceLock::new();
+    P.get_or_init(|| {
+        let sess = onnx::session(&models_dir().join("ocr/parisaocr-fa/parisaocr-fa-0.2.onnx"), Some(2)).ok()?;
+        let alphabet = sess.metadata().ok()?.custom("alphabet").ok()??;
+        let chars: Vec<String> = serde_json::from_str(&alphabet).ok()?;
+        Some(Parisa { sess, chars })
+    })
+    .as_ref()
+}
+
+/// Shrinks or grows one side of a picture, averaging over the pixels a new pixel covers (so dots do not vanish).
+fn resample(img: &[f32], h: usize, w: usize, on: usize, across: bool) -> Vec<f32> {
+    let n = if across { w } else { h };
+    let scale = n as f64 / on as f64;
+    let support = scale.max(1.0);
+    let (oh, ow) = if across { (h, on) } else { (on, w) };
+    let mut out = vec![0f32; oh * ow];
+    for i in 0..on {
+        let center = (i as f64 + 0.5) * scale;
+        let (a, b) = ((center - support).floor().max(0.0) as usize, ((center + support).ceil() as usize).min(n));
+        let weights: Vec<f64> = (a..b).map(|k| (1.0 - ((k as f64 + 0.5 - center) / support).abs()).max(0.0)).collect();
+        let total: f64 = weights.iter().sum::<f64>().max(1e-9);
+        for j in 0..if across { h } else { w } {
+            let v: f64 = (a..b).zip(&weights).map(|(k, q)| q * img[if across { j * w + k } else { k * w + j }] as f64).sum();
+            out[if across { j * ow + i } else { i * ow + j }] = (v / total) as f32;
+        }
+    }
+    out
+}
+
+fn read_line_parisa(p: &Parisa, gray: &[u8], h: usize, w: usize) -> String {
+    if h < 8 || w < 8 {
+        return String::new();
+    }
+    let nw = ((w as f64 * 64.0 / h as f64).round() as usize).clamp(8, 2400);
+    let ink: Vec<f32> = gray.iter().map(|v| 1.0 - *v as f32 / 255.0).collect();
+    let x = resample(&resample(&ink, h, w, nw, true), h, nw, 64, false);
+    let Ok(images) = ort::Tensor::from_array(([1usize, 1, 64, nw], x)) else { return String::new() };
+    let Ok(widths) = ort::Tensor::from_array(([1usize], vec![nw as i64])) else { return String::new() };
+    let inputs = vec![
+        ("images", ort::SessionInputValue::from(images.into_dyn())),
+        ("widths", ort::SessionInputValue::from(widths.into_dyn())),
+    ];
+    let Ok(out) = p.sess.run(inputs) else { return String::new() };
+    let Ok((shape, logits)) = out[0].try_extract_raw_tensor::<f32>() else { return String::new() };
+    let (t, c) = (shape[1] as usize, shape[2] as usize);
+    let (mut shown, mut sum, mut count, mut last) = (String::new(), 0f64, 0usize, 0usize);
+    for k in 0..t {
+        let row = &logits[k * c..(k + 1) * c];
+        let mut best = 0;
+        for (i, v) in row.iter().enumerate() {
+            if *v > row[best] {
+                best = i;
+            }
+        }
+        if best != 0 {
+            sum += 1.0 / row.iter().map(|v| ((*v - row[best]) as f64).exp()).sum::<f64>();
+            count += 1;
+            if best != last {
+                // (the model writes the half space as «¦»)
+                match p.chars.get(best - 1).map(String::as_str) {
+                    Some("¦") => shown.push('\u{200c}'),
+                    Some(ch) => shown.push_str(ch),
+                    None => {}
+                }
+            }
+        }
+        last = best;
+    }
+    if count == 0 || sum / (count as f64) < 0.6 {
+        return String::new();
+    }
+    // a line with no Persian in it: the other recogniser reads «ü», «ß» and «é», which ParisaOCR takes for «ii», «B», «e»
+    if mostly_latin(&shown) {
+        let other = read_line(gray, h, w, PHONE_STRETCH, PHONE_INK);
+        if !other.is_empty() {
+            return other;
+        }
+    }
+    reading_order(&shown)
+}
+
+fn mostly_latin(line: &str) -> bool {
+    let latin = line.chars().filter(|c| c.is_alphabetic() && (*c as u32) < 0x250).count();
+    let arabic = line.chars().filter(|c| c.is_alphabetic() && ('\u{600}'..='\u{6ff}').contains(c)).count();
+    latin > arabic
+}
+
+/// A line as the recogniser sees it, left to right, turned into reading order.
+fn reading_order(shown: &str) -> String {
+    // an English or German line is in reading order already (turning it gave its words back to front)
+    if mostly_latin(shown) {
+        return strip(shown).to_string();
+    }
+    let text: String = shown.chars().rev().collect();
+    // numbers and Latin words were turned with the rest: turn them back, several Latin words together
+    // (a Latin phrase ends on a letter or digit, so the full stop after it stays where the Persian sentence has it)
+    let runs = format!(r"[A-Za-z0-9]*[A-Za-z](?:[A-Za-z0-9.,:'/%+@_ \-]*[A-Za-z0-9])?|{LTR_RUN_RE}");
+    let text = sub_fn(&runs, &text, |c| c[0].chars().rev().collect());
+    strip(&translate_map(&text, MIRROR)).to_string()
+}
+
+/// The text-line finder that comes with ParisaOCR (PP-OCRv6 small, Apache 2.0). It finds lines the ink-counting finder
+/// loses, for instance on a scan with a dark stripe down one edge.
+fn line_finder() -> Option<&'static ort::Session> {
+    static D: OnceLock<Option<ort::Session>> = OnceLock::new();
+    D.get_or_init(|| {
+        onnx::session(&models_dir().join("ocr/parisaocr-fa/ppocrv6-det-small.onnx"), Some(2)).ok()
+    })
+    .as_ref()
+}
+
+fn detected_lines(gray: &[u8], w: usize, h: usize) -> Option<Vec<Line>> {
+    let sess = line_finder()?;
+    // (a long screenshot would be squeezed until its letters are lost: the ink-counting finder reads those)
+    if w < 16 || h < 16 || gray.len() != w * h || h > 3 * w {
+        return None;
+    }
+    // the page shrunk to about 800 x 1100: it reads as well as larger sizes, which took a phone 200 MB more
+    let scale = (900_000.0 / (w * h) as f64).sqrt();
+    let side = |n: usize| ((n as f64 * scale / 32.0).round() as usize).clamp(1, 80) * 32;
+    let (dw, dh) = (side(w), side(h));
+    let page: Vec<f32> = gray.iter().map(|v| *v as f32 / 127.5 - 1.0).collect();
+    let small = resample(&resample(&page, h, w, dw, true), h, dw, dh, false);
+    let mut x = Vec::with_capacity(3 * dw * dh);
+    for _ in 0..3 {
+        x.extend_from_slice(&small);
+    }
+    let images = ort::Tensor::from_array(([1usize, 3, dh, dw], x)).ok()?;
+    let name = sess.inputs[0].name.clone();
+    let out = sess.run(vec![(name, ort::SessionInputValue::from(images.into_dyn()))]).ok()?;
+    let (_, prob) = out[0].try_extract_raw_tensor::<f32>().ok()?;
+    if prob.len() != dw * dh {
+        return None;
+    }
+    // text where the model is at least 0.3 sure, grown by one pixel; each patch of it is one line
+    let mut ink = vec![false; dw * dh];
+    for y in 0..dh {
+        for x in 0..dw {
+            if prob[y * dw + x] > 0.3 {
+                for (ax, ay) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
+                    if ax < dw && ay < dh {
+                        ink[ay * dw + ax] = true;
+                    }
+                }
+            }
+        }
+    }
+    let mut boxes: Vec<(f64, f64, f64, f64)> = Vec::new();
+    let mut stack = Vec::new();
+    for start in 0..dw * dh {
+        if !ink[start] {
+            continue;
+        }
+        ink[start] = false;
+        stack.push(start);
+        let (mut x0, mut x1, mut y0, mut y1, mut sum, mut count) = (dw, 0, dh, 0, 0f64, 0usize);
+        while let Some(p) = stack.pop() {
+            let (px, py) = (p % dw, p / dw);
+            (x0, x1, y0, y1) = (x0.min(px), x1.max(px + 1), y0.min(py), y1.max(py + 1));
+            sum += prob[p] as f64;
+            count += 1;
+            for ny in py.saturating_sub(1)..(py + 2).min(dh) {
+                for nx in px.saturating_sub(1)..(px + 2).min(dw) {
+                    if ink[ny * dw + nx] {
+                        ink[ny * dw + nx] = false;
+                        stack.push(ny * dw + nx);
+                    }
+                }
+            }
+        }
+        let (bw, bh) = ((x1 - x0) as f64, (y1 - y0) as f64);
+        if sum / (count as f64) < 0.5 || bw < 4.0 || bh < 4.0 {
+            continue;
+        }
+        // (the model marks the middle of a line: give it back its edges)
+        let grow = bw * bh * 1.6 / (2.0 * (bw + bh));
+        boxes.push(((x0 as f64 - grow).max(0.0), (y0 as f64 - grow).max(0.0), (x1 as f64 + grow).min(dw as f64), (y1 as f64 + grow).min(dh as f64)));
+    }
+    // pieces of one printed line (a wide gap inside it) are read as one; columns stay apart
+    loop {
+        let mut pair = None;
+        'find: for i in 0..boxes.len() {
+            for j in i + 1..boxes.len() {
+                let (a, b) = (boxes[i], boxes[j]);
+                let low = (a.3 - a.1).min(b.3 - b.1);
+                if a.3.min(b.3) - a.1.max(b.1) > 0.6 * low && a.0.max(b.0) - a.2.min(b.2) < 1.2 * low {
+                    pair = Some((i, j));
+                    break 'find;
+                }
+            }
+        }
+        let Some((i, j)) = pair else { break };
+        let b = boxes.remove(j);
+        let a = boxes[i];
+        boxes[i] = (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3));
+    }
+    boxes.sort_by(|a, b| a.1.total_cmp(&b.1));
+    Some(boxes.into_iter().map(|b| Line { t: String::new(), x0: b.0 / dw as f64, x1: b.2 / dw as f64, top: b.1 / dh as f64, bot: b.3 / dh as f64 }).collect())
+}
+
 pub fn character_dict(yml: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut inside = false;
@@ -426,9 +634,7 @@ fn read_line(gray: &[u8], h: usize, w: usize, stretch: f64, faint: f64) -> Strin
         return String::new();
     }
     let text: String = keep.iter().filter(|i| **i < r.chars.len()).map(|i| r.chars[*i].as_str()).collect();
-    let text: String = text.chars().rev().collect();
-    let text = sub_fn(LTR_RUN_RE, &text, |c| c[0].chars().rev().collect());
-    strip(&translate_map(&text, MIRROR)).to_string()
+    reading_order(&text)
 }
 
 
@@ -734,8 +940,18 @@ pub fn ocr_gray_traced(gray: &[u8], w: usize, h: usize, tr: &mut Trace) -> Vec<S
 
 pub fn ocr_found_lines(gray: &[u8], w: usize, h: usize, tr: &mut Trace) -> Vec<String> {
     let mut lines = Vec::new();
-    for mut l in find_lines(gray, w, h) {
-        let read = read_box_with_margin(gray, w, h, &l, true, PHONE_STRETCH, PHONE_INK);
+    let found = parisa().and_then(|_| detected_lines(gray, w, h)).filter(|v| !v.is_empty());
+    let boxed = found.is_some();
+    for mut l in found.unwrap_or_else(|| find_lines(gray, w, h)) {
+        let read = match parisa().filter(|_| boxed) {
+            Some(p) => {
+                let (y0, y1) = ((l.top * h as f64) as usize, ((l.bot * h as f64).ceil() as usize).min(h));
+                let (x0, x1) = ((l.x0 * w as f64) as usize, ((l.x1 * w as f64).ceil() as usize).min(w));
+                let crop: Vec<u8> = (y0..y1).flat_map(|y| gray[y * w + x0..y * w + x1].iter().copied()).collect();
+                read_line_parisa(p, &crop, y1 - y0, x1 - x0)
+            }
+            None => read_box_with_margin(gray, w, h, &l, true, PHONE_STRETCH, PHONE_INK),
+        };
         tr.fa.push(read.clone());
         if !read.is_empty() && !fullmatch(r"[\d۰-۹٠-٩\s\-–.]+", &read) {
             l.t = read;
@@ -864,7 +1080,11 @@ fn read_box(gray: &[u8], w: usize, h: usize, l: &Line) -> String {
 fn read_box_with_margin(gray: &[u8], w: usize, h: usize, l: &Line, include_neighbors: bool, stretch: f64, faint: f64) -> String {
     let (y0, y1) = ((l.top * h as f64) as isize, (l.bot * h as f64) as isize);
     let (x0, x1) = ((l.x0 * w as f64).round() as isize, (l.x1 * w as f64).round() as isize);
-    let pad = (y1 - y0).div_euclid(4);
+    let newer = parisa();
+    let pad = match newer {
+        Some(_) => ((y1 - y0) as f64 * 0.15).round() as isize,
+        None => (y1 - y0).div_euclid(4),
+    };
     let margin = if include_neighbors { pad } else { 0 };
     let ys = (y0 - margin).max(0) as usize;
     let ye = ((y1 + margin).max(0) as usize).min(h);
@@ -879,7 +1099,10 @@ fn read_box_with_margin(gray: &[u8], w: usize, h: usize, l: &Line, include_neigh
     for (row, y) in crop.chunks_exact_mut(cw).zip(ys..ye) {
         row[blank..blank + xe - xs].copy_from_slice(&gray[y * w + xs..y * w + xe]);
     }
-    read_line(&crop, ye - ys, cw, stretch, faint)
+    match newer {
+        Some(p) => read_line_parisa(p, &crop, ye - ys, cw),
+        None => read_line(&crop, ye - ys, cw, stretch, faint),
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -890,7 +1113,9 @@ pub fn ocr_gray_traced(gray: &[u8], w: usize, h: usize, tr: &mut Trace) -> Vec<S
             let read = read_box(gray, w, h, l);
             tr.fa.push(read.clone());
             tr.apple.push(l.t.clone());
-            l.t = merge_ocr(&l.t, &read);
+            // (ParisaOCR alone reads more words right than Apple Vision does, or the two merged; the merge was made for
+            // the other recogniser, used when ParisaOCR's files are not there)
+            l.t = if parisa().is_some() && !read.is_empty() { read } else { merge_ocr(&l.t, &read) };
             tr.merged.push(l.t.clone());
         }
     }
@@ -2244,6 +2469,22 @@ fn fix_ocr_farsi_first(text: &str) -> String {
 
 pub fn ready() -> bool {
     true
+}
+
+#[cfg(test)]
+mod reading_order_tests {
+    use super::reading_order;
+
+    #[test]
+    fn a_seen_line_becomes_reading_order() {
+        // Persian: turned round, its numbers and Latin words kept the right way
+        assert_eq!(reading_order("دوب ۱۳۴۶ لاس"), "سال ۱۳۴۶ بود");
+        assert_eq!(reading_order("دمآ .New York زا وا"), "او از New York. آمد");
+        assert_eq!(reading_order("تسا B12 قاتا"), "اتاق B12 است");
+        // English and German lines are left as seen
+        assert_eq!(reading_order("The little black fish (1967)."), "The little black fish (1967).");
+        assert_eq!(reading_order("Der Bach fließt über große Felsen"), "Der Bach fließt über große Felsen");
+    }
 }
 
 #[cfg(test)]

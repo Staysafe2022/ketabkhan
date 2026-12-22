@@ -36,6 +36,9 @@ mkdir -p models/parsigo/voices
 for f in voices/*.wav; do
   if [ -f "$f" ] && [ ! -e "models/parsigo/voices/$(basename "$f")" ]; then cp "$f" models/parsigo/voices/; fi
 done
+# (ParisaOCR, which reads scanned pages, is small and kept in ocr-models/)
+mkdir -p models/ocr/parisaocr-fa
+cp ocr-models/parisaocr-fa/* models/ocr/parisaocr-fa/
 cp -cRL models "$APP/Contents/Resources/models"
 rm -f "$APP/Contents/Resources/models/parsigo/model/normalize_fa.py"
 rm -rf "$APP/Contents/Resources/models/translate/nllb-200-1.3B"

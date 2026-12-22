@@ -17,7 +17,7 @@ const HEADER_LEN: usize = MAGIC.len() + NONCE_LEN;
 const MAX_VAULT_BYTES: usize = 256 * 1024 * 1024;
 const BACKUP_MAGIC: &[u8; 12] = b"KHANA-BKP-V1";
 const BACKUP_SALT_LEN: usize = 16;
-const BACKUP_ITER: u32 = 300_000;
+const BACKUP_ITER: u32 = 600_000;
 const MAX_BACKUP_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone)]

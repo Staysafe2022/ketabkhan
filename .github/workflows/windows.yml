@@ -26,6 +26,8 @@ permissions:
 
 env:
   ORT_VERSION: "1.19.2"
+  # (SHA-512 of that NuGet package, as nuget.org's catalogue lists it: change it together with ORT_VERSION)
+  ORT_SHA512: "aDzUYFe+9m2OyjLXEyQfLw3kMGB0CUWSuTSIaNGOuymyG5u12UZqnSdCK1IWP4ygLz6x9PFtIXQPcE0sgFj25A=="
   CT2_VERSION: "4.5.0"
   MODELS_RELEASE: v1.89
 
@@ -46,6 +48,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force ortpkg, ort | Out-Null
           Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/$env:ORT_VERSION" -OutFile "ortpkg/ort.nupkg.zip"
+          $hash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash "ortpkg/ort.nupkg.zip" -Algorithm SHA512).Hash))
+          if ($hash -cne $env:ORT_SHA512) { throw "ONNX Runtime package checksum mismatch: $hash" }
           Expand-Archive ortpkg/ort.nupkg.zip -DestinationPath ortpkg/x
           $dll = Get-ChildItem -Path "ortpkg/x/runtimes/win-x64/native" -Filter "onnxruntime*.dll"
           if (-not $dll) { throw "onnxruntime.dll not found in NuGet package" }
@@ -73,6 +77,9 @@ jobs:
             Copy-Item "apk/x/assets/app/models/translate/nllb-200-600M" "pack/models/translate/nllb-200-600M" -Recurse
           }
           Remove-Item apk -Recurse -Force
+          # (ParisaOCR, which reads scanned pages, comes from the repository: the models release is older than it)
+          New-Item -ItemType Directory -Force pack/models/ocr/parisaocr-fa | Out-Null
+          Copy-Item ocr-models/parisaocr-fa/* pack/models/ocr/parisaocr-fa/
           Get-ChildItem pack/models | Select-Object Name
 
       - name: CTranslate2 (cache)
@@ -206,4 +213,5 @@ jobs:
           if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+(\.[0-9]+)?$'; then echo "Invalid release tag format: $TAG"; exit 1; fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then echo "No release named $TAG. Create it first; this step does not create releases."; exit 1; fi
           ls -la zips
-          gh release upload "$TAG" -- zips/*.zip
+          (cd zips && sha256sum -- *.zip > SHA256SUMS-Windows.txt && cat SHA256SUMS-Windows.txt)
+          gh release upload "$TAG" -- zips/*.zip zips/SHA256SUMS-Windows.txt

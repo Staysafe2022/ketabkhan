@@ -48,7 +48,9 @@ The GrapheneOS PDF Viewer is under the MIT licence:
 | [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) | The speech model's design and its Mimi codec | Kyutai | CC BY 4.0 |
 | [Vosk small Farsi model](https://alphacephei.com/vosk/models) | Language data and listening checks | Alpha Cephei | Apache 2.0 |
 | [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo), CTranslate2 format by [deepdml](https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2) | Speech to text (Mac) | OpenAI; conversion by deepdml | MIT |
-| [PP-OCRv5 Arabic-script recogniser](https://github.com/PaddlePaddle/PaddleOCR) | Reading scanned pages | PaddlePaddle | Apache 2.0 |
+| [ParisaOCR](https://pypi.org/project/parisaocr/) 0.8.0, its Persian line recogniser (`ocr-models/parisaocr-fa/parisaocr-fa-0.2.onnx`) | Reading scanned pages and pictures of pages | Ali Javadi | Apache 2.0 (`ocr-models/parisaocr-fa/LICENSE` and `NOTICE`); its author says it was trained partly on lines made from Wikipedia text (CC BY-SA 4.0) |
+| [PP-OCRv6 small text detector](https://github.com/PaddlePaddle/PaddleOCR), as ParisaOCR ships it (ONNX conversion by [RapidOCR](https://github.com/RapidAI/RapidOCR)) | Finding the lines of a scanned page (Android and Windows; the Mac uses Apple Vision) | PaddlePaddle | Apache 2.0 |
+| [PP-OCRv5 Arabic-script recogniser](https://github.com/PaddlePaddle/PaddleOCR) | Reading scanned pages if ParisaOCR's files are missing | PaddlePaddle | Apache 2.0 |
 | [CMUdict](http://www.speech.cs.cmu.edu/cgi-bin/cmudict) | English pronunciation | Carnegie Mellon University | BSD-style, Copyright (C) 1993-2015 Carnegie Mellon University |
 | [Homo-GE2PE-Persian-HF](https://huggingface.co/mehdi-hf/Homo-GE2PE-Persian-HF) (a repackaging of [Homo-GE2PE-Persian](https://huggingface.co/MahtaFetrat/Homo-GE2PE-Persian)) | Turning Persian text into sounds, including the ezafe and words spelled alike (the pronunciation step before the voice) | Elnaz Rahmati et al.; repackaged by mehdi-hf | MIT (both cards). Trained on [HomoRich](https://huggingface.co/datasets/MahtaFetrat/HomoRich-G2P-Persian), CC0 |
 | [Kaamel-Dict](https://huggingface.co/datasets/MahtaFetrat/KaamelDict) (`src/kaamel_dict.zip`, compiled into the program) | A word list of pronunciations, used when the model has no answer | Mahta Fetrat et al. | **GNU GPL**: the dataset's card says «released under the GNU license» and tags it `gpl` without a version. The file we carry has about 111,000 words, the same pronunciation symbols and roughly the same size as that dataset; we have not compared it byte for byte. The dataset itself is built from other sources (ipa-dict, Tihu dictionary, Wiktionary and others), listed on its card. **Keep it under the GPL when passing the app on**: see the note below |
@@ -71,6 +73,8 @@ Each file was compared with its publisher's own copy (November 2026):
   converted again from Meta's original and came out byte for byte the same.
 - **Listening model (Vosk):** every file identical to the publisher's zip.
 - **OCR model:** the same SHA-256 as PaddlePaddle's file on Hugging Face.
+- **ParisaOCR's two models:** taken unchanged from `parisaocr-0.8.0-py3-none-any.whl`, whose SHA-256 matched the one PyPI
+  lists (December 2026). Only the models and their licence files were taken, none of the package's program.
 - **Voice and pronunciation models:** these are our own conversions to ONNX, so no published checksum exists for them. Their
   weights were compared number by number with the published originals (`mehdi-hf/pocket-tts-farsi-v2`,
   `mehdi-hf/Homo-GE2PE-Persian-HF`) and are equal; the files contain only standard ONNX operations, no custom code.
@@ -123,6 +127,9 @@ Only his own writing is included; the pages were set anew for this app.
 friend-03: «آذربایجان و مسئله ملی» by Alireza Nabdel (died 1972), a scan of the pamphlet printed in Tir 1352 (1973), from Wikimedia
 Commons (marked public domain there; its source is iran-archive.com). Only Nabdel's essay (pages 3 to 40) is included, one
 book page to a page; the cover and the publisher's introduction are left out.
+
+friend-04: the same essay, typed out from those scanned pages so that it is read correctly, and set anew for this app. The
+author's wording and spelling are kept, with half-spaces added; a few words too faded to read are shown as «...».
 
 ## Noto Naskh Arabic (web/NotoNaskhArabic-Regular.ttf, web/NotoNaskhArabic-Bold.ttf)
 

@@ -2191,16 +2191,69 @@ pub fn speech_poetry(text: &str) -> String {
     sub(r"\n{3,}", "\n\n", &t)
 }
 
+/// «سوم», «سی‌ام», «بیست و یکم».
+fn persian_ordinal(n: u64) -> String {
+    let w = crate::normfa::number_to_words(n);
+    if let Some(r) = w.strip_suffix("سه") { format!("{r}سوم") } else if w.ends_with('ی') { format!("{w}\u{200c}ام") } else { format!("{w}م") }
+}
+
+fn digit_number(s: &str) -> u64 {
+    s.chars().filter_map(|c| match c {
+        '0'..='9' => Some(c as u64 - '0' as u64),
+        '۰'..='۹' => Some(c as u64 - '۰' as u64),
+        '٠'..='٩' => Some(c as u64 - '٠' as u64),
+        _ => None,
+    }).fold(0, |a, d| a.saturating_mul(10).saturating_add(d))
+}
+
+/// What the voice would otherwise spell out or misread: a date written with slashes, «۳ام», the calendar after a year
+/// («۱۳۰۹ ق.», «ه.ش», «ق.م»), «ر.ک.», «ج ۲», «صص» and a minus sign. The page on screen keeps them as written.
+fn speech_abbreviations(text: &str) -> String {
+    const MONTHS: [&str; 12] = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
+    let date = |whole: &str, y: &str, m: &str, d: &str| {
+        let (m, d) = (digit_number(m), digit_number(d));
+        if (1..=12).contains(&m) && (1..=31).contains(&d) { format!("{} {} {y}", persian_ordinal(d), MONTHS[m as usize - 1]) } else { whole.to_string() }
+    };
+    let t = sub_fn(r"(?<![\d/.])([1۱][34۳۴]\d\d)/(\d{1,2})/(\d{1,2})(?![\d/])", text, |c| date(&c[0], &c[1], &c[2], &c[3]));
+    let t = sub_fn(r"(?<![\d/.])(\d{1,2})/(\d{1,2})/([1۱][34۳۴]\d\d)(?![\d/])", &t, |c| date(&c[0], &c[3], &c[2], &c[1]));
+    // a two-digit year («۱۴/۴/۴۶», «۴۰/۲/۶» in Samad's letters): the end that is above 31 can only be the year
+    let t = sub_fn(r"(?<![\d/.])([۰-۹]{1,2})/([۰-۹]{1,2})/([۰-۹]{1,2})(?![\d/])", &t, |c| match (digit_number(&c[1]), digit_number(&c[3])) {
+        (d, y) if d <= 31 && y > 31 => date(&c[0], &c[3], &c[2], &c[1]),
+        (y, d) if d <= 31 && y > 31 => date(&c[0], &c[1], &c[2], &c[3]),
+        _ => c[0].to_string(),
+    });
+    let t = sub_fn(r"(?<![\d.])(\d{1,4})\x{200c}?(امین|مین|ام)(?![\p{L}])", &t, |c| {
+        let w = persian_ordinal(digit_number(&c[1]));
+        if c[2].ends_with('ن') { format!("{w}ین") } else { w }
+    });
+    // the calendar after a number; an abbreviation's last period stays when it also ends the line
+    let mut t = sub(r"(?<=\d)[ \t]?ق[ \t]?\.[ \t]?م(?![\p{L}])(?:\.(?![ \t]*(?:\n|$)))?", " پیش از میلاد", &t);
+    for (letter, word) in [("ق", "قمری"), ("ش", "شمسی")] {
+        t = sub(&format!(r"(?<=\d)[ \t]?ه[\x{{640}}\x{{200d}}]?[ \t]?\.[ \t]?{letter}(?![\p{{L}}])(?:\.(?![ \t]*(?:\n|$)))?"), &format!(" هجری {word}"), &t);
+    }
+    for (letter, word, figures) in [("ق", "قمری", r"\d\d\d"), ("ش", "شمسی", r"\d\d\d"), ("م", "میلادی", r"\d\d\d\d")] {
+        t = sub(&format!(r"(?<={figures})[ \t]?{letter}(?=\.[ \t]*(?:\n|$))"), &format!(" {word}"), &t);
+        t = sub(&format!(r"(?<={figures})[ \t]?{letter}(?:\.(?![\p{{L}}])|(?=[)\]»،؛]))"), &format!(" {word}"), &t);
+    }
+    let t = sub(r"(?<![\p{L}])ر[ \t]?\.[ \t]?ک(?![\p{L}])[ \t]?\.?[ \t]?:?", "رجوع کنید به ", &t);
+    let t = sub(r"(?<![\p{L}])صص\.?[ \t]*(?=\d)", "صفحه\u{200c}های ", &t);
+    let t = sub(r"([،؛(][ \t]?)ج\.?[ \t]*(?=\d)", "\\1جلد ", &t);
+    let t = sub(r"(?<![\p{L}.])ج\.[ \t]*(?=\d)", "جلد ", &t);
+    // (not a dash that opens a line, nor one of a pair round a page number)
+    sub(r"(?<=[ \t(])[-−](?=\d)(?!\d+[ \t]*[-–−])", "منفی ", &t)
+}
+
 pub fn speech_clean(text: &str) -> String {
     // «the 20th century»: an English ordinal is said as the Persian one («بیستم»), not as a number and the letters «t h»
     let text = &sub_fn(r"(?<![\w.])(\d{1,4})(?:st|nd|rd|th)(?![A-Za-z])", text, |c| {
         let n: u64 = c[1].parse().unwrap_or(0);
-        let w = crate::normfa::number_to_words(n);
-        if n == 1 { "اول".into() } else if let Some(r) = w.strip_suffix("سه") { format!("{r}سوم") } else if w.ends_with('ی') { format!("{w}\u{200c}ام") } else { format!("{w}م") }
+        if n == 1 { "اول".into() } else { persian_ordinal(n) }
     });
+    let text = &speech_abbreviations(text);
     // A table of contents arrives as one paragraph: «…به خانه برگشت/ 105 - مریم کاظمی/ باغ…/ 111».
     // End each entry at its page number so the voice stops there instead of running «bargaSt 105 Maryam» together.
-    let t = sub(r"/\s*([0-9۰-۹]+)\s*(?:-\s*|$)", "، صفحه\u{200c}ی \\1. ", text);
+    // (not between two numbers: a date that ends a paragraph is no page number)
+    let t = sub(r"(?:(?<![0-9۰-۹])/\s*|/\s+)([0-9۰-۹]+)\s*(?:-\s*|$)", "، صفحه\u{200c}ی \\1. ", text);
     let t = sub(r"\s+/\s+", "، ", &t);
     let t = sub(r"(?<=[\x{0621}-\x{06D3}])/(?=[\x{0621}-\x{06D3}])", "، ", &t);
     // Any other slash not inside a date or fraction (1390/11/22) is a pause too.
@@ -2284,7 +2337,7 @@ mod decoder_window_check {
         let toc = "- رضا نوری/ و.بالاخره به خانه برگشت/ 105 - مریم کاظمی/ باغ و خاطره/ 111";
         let said = speech_clean(toc).split_whitespace().collect::<Vec<_>>().join(" ");
         assert_eq!(said, "رضا نوری، و.بالاخره به خانه برگشت، صفحه\u{200c}ی 105. مریم کاظمی، باغ و خاطره، صفحه\u{200c}ی 111.");
-        assert_eq!(speech_clean("در 1390/11/22 رفت"), "در 1390/11/22 رفت");
+        assert_eq!(speech_clean("در 1390/11/22 رفت"), "در بیست و دوم بهمن 1390 رفت");
     }
 
     #[test]
@@ -2297,7 +2350,30 @@ mod decoder_window_check {
         assert_eq!(speech_clean("یک چهل\u{200c}تکه و بیش\u{200c}ازحد و زیادازحد."), "یک چهل تکه و بیش از حد و زیاد از حد.");
         assert_eq!(speech_clean("هیچ\u{200c}یک از میان بُرهای سیاسی، هیچ\u{200c}یکی."), "هیچ یک از میان\u{200c}برهای سیاسی، هیچ\u{200c}یکی.");
         assert_eq!(speech_clean("تاحدی و تاحدودی، متعهدی"), "تا حدی و تا حدودی، متعهدی");
-        assert_eq!(speech_clean("از میان برد.از آن پس، ۵۰ ق.م، کرد.در جان.اف.کندی، جان اف.کندی، روی ست.نگران"), "از میان برد. از آن پس، ۵۰ ق.م، کرد. در جان.اف.کندی، جان اف.کندی، روی ست. نگران");
+        assert_eq!(speech_clean("از میان برد.از آن پس، ۵۰ ق.م، کرد.در جان.اف.کندی، جان اف.کندی، روی ست.نگران"), "از میان برد. از آن پس، ۵۰ پیش از میلاد، کرد. در جان.اف.کندی، جان اف.کندی، روی ست. نگران");
+    }
+
+    #[test]
+    fn dates_ordinals_calendars_and_short_forms_are_said_in_words() {
+        let n = |t: &str| speech_clean(t);
+        assert_eq!(n("تاریخ ۱۴۰۴/۷/۲۵ بود"), "تاریخ بیست و پنجم مهر ۱۴۰۴ بود");
+        assert_eq!(n("در ۲۲/۱۱/۱۳۵۷ رخ داد"), "در بیست و دوم بهمن ۱۳۵۷ رخ داد");
+        assert_eq!(n("تبریز ۱۴/۴/۴۶"), "تبریز چهاردهم تیر ۴۶");
+        assert_eq!(n("تبریز ۴۰/۲/۶"), "تبریز ششم اردیبهشت ۴۰");
+        assert_eq!(n("شروع ۱۳/۹/۲۰۰۵"), "شروع ۱۳/۹/۲۰۰۵");
+        assert_eq!(n("بند ۳/۲/۱"), "بند ۳/۲/۱");
+        assert_eq!(n("فصل ۳ام و سالگرد ۳۰امین"), "فصل سوم و سالگرد سی\u{200c}امین");
+        assert_eq!(n("سال ۱۳۰۹ ق. که"), "سال ۱۳۰۹ قمری که");
+        assert_eq!(n("در ۱۲۸۶ ش. پایان یافت"), "در ۱۲۸۶ شمسی پایان یافت");
+        assert_eq!(n("درگذشت ۱۳۹۴ م."), "درگذشت ۱۳۹۴ میلادی.");
+        assert_eq!(n("(۱۳۵۲ ه.ش)"), "(۱۳۵۲ هجری شمسی)");
+        assert_eq!(n("ر.ک. ص ۲۱۶، ج ۲"), "رجوع کنید به صفحه\u{200c}ی ۲۱۶، جلد ۲");
+        assert_eq!(n("دما -۵ درجه"), "دما منفی ۵ درجه");
+        // left as they are: a range, a page number between dashes, a letter of its own, an English date
+        assert_eq!(n("on 2024/10/5"), "on 2024/10/5");
+        for same in ["سال‌های ۱۳۵۷-۱۳۶۰", "صفحه -۵- است", "بند ج و بند م", "on 2024/13/40 here", "۲۰ متر"] {
+            assert_eq!(n(same), same);
+        }
     }
 
     #[test]

@@ -44,6 +44,12 @@ fn menu() -> muda::Menu {
 
 enum UserEvent {
     Menu(MenuEvent),
+    Shots(bool),
+}
+
+/// Screenshots and recording of the window are blocked unless the reader allowed them, and always while the app is locked.
+fn allow_shots(app: &App) -> bool {
+    !app.locked() && khana::app::load_settings().get("allowScreenshots").and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
 pub fn run() {
@@ -65,17 +71,23 @@ pub fn run() {
         .build(&event_loop)
         .expect("window");
     khana::ffi::winmenu::attach(&m, window.hwnd() as isize);
+    window.set_content_protection(!allow_shots(&app));
+    let shots = event_loop.create_proxy();
 
     let a = app.clone();
     let handler = move |_id: wry::WebViewId, req: Request<Vec<u8>>, responder: wry::RequestAsyncResponder| {
         let a = a.clone();
         let web = web.clone();
+        let shots = shots.clone();
         std::thread::spawn(move || {
             let method = req.method().as_str().to_string();
             let path = req.uri().path().to_string();
             let qs = req.uri().query().unwrap_or("").to_string();
             let token = req.headers().get("X-Khana-Token").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
             let r = a.handle(&method, &path, &qs, token.as_deref(), req.body(), &web);
+            if r.status == 423 || (method == "POST" && r.status == 200 && matches!(path.as_str(), "/api/settings" | "/api/unlock" | "/api/lock_now" | "/api/forget")) {
+                let _ = shots.send_event(UserEvent::Shots(allow_shots(&a)));
+            }
             if path == "/api/init" && std::env::var("KHANA_SMOKE").is_ok() {
                 eprintln!("SMOKE page loaded {}", r.status);
             }
@@ -126,6 +138,7 @@ pub fn run() {
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
+            Event::UserEvent(UserEvent::Shots(allow)) => window.set_content_protection(!allow),
             Event::UserEvent(UserEvent::Menu(e)) => {
                 let id = e.id.0.as_str();
                 if MENU_COMMANDS.contains(&id) {

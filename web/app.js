@@ -127,8 +127,8 @@ function applySettings() {
   $("pageMargin").value = pm; $("pageMarginVal").textContent = fa(pm) + "٪";
   $("clickSound").checked = !!s.clickSound;
   $("sentenceLines").checked = !!s.sentenceLines;
-  // (the Mac guards its window against screenshots and recording; the phone adds its own box in android.js; Windows has no such guard)
-  $("shotsField").hidden = !/Macintosh/.test(navigator.userAgent) || /Android/.test(navigator.userAgent);
+  // (the Mac and Windows guard their window against screenshots and recording; the phone adds its own box in android.js)
+  $("shotsField").hidden = !/Macintosh|Windows/.test(navigator.userAgent) || /Android/.test(navigator.userAgent);
   $("allowShotsMac").checked = !!s.allowScreenshots;
   $("centerWord").checked = !!s.centerWord;
   for (const [k, d] of [["simpleMode", "simple"], ["captionOn", "caption"], ["strongMark", "strong"]]) {
@@ -1796,7 +1796,7 @@ const SHELF = [
 // His friends' books, on a row of their own, grouped by writer (their dates of writing are not known)
 const FRIENDS = [
   ["بهروز دهقانی", [["ملخ‌ها", "friend-01.pdf", 39, "بهروز دهقانی"], ["مقاله‌ها و نقدها", "friend-02.pdf", 24, "بهروز دهقانی"]]],
-  ["علیرضا نابدل", [["آذربایجان و مسئله ملی (اسکن)", "friend-03.pdf", 38, "علیرضا نابدل"]]],
+  ["علیرضا نابدل", [["آذربایجان و مسئله ملی", "friend-04.pdf", 51, "علیرضا نابدل"], ["آذربایجان و مسئله ملی (اسکن)", "friend-03.pdf", 38, "علیرضا نابدل"]]],
 ];
 // Where each book's text comes from: under it in the list, at the foot of the shelf, and in the line shown when it
 // is opened (the full record is THIRD_PARTY_NOTICES.md)
@@ -1818,6 +1818,7 @@ const SOURCES = {};
   from("چاپ انتشارات امیرکبیر، ۱۳۵۷؛ متن از روی تصویر صفحه‌ها", 37);
   from("مجلد تایپی آثار بهروز دهقانی، گردآوری «فعالین جنبش نوین کمونیستی ایران»", 38, "friend-01.pdf", "friend-02.pdf");
   from("اسکن جزوه‌ی چاپی، تیر ۱۳۵۲؛ از ویکی‌انبار (commons.wikimedia.org)، برگرفته از آرشیو اسناد اپوزیسیون ایران (iran-archive.com)", "friend-03.pdf");
+  from("تایپ‌شده از روی اسکن جزوه‌ی چاپی، تیر ۱۳۵۲", "friend-04.pdf");
   from("siahkal.com، به نقل از «مجموعه‌ی کامل آثار صمد بهرنگی» گردآوری اسد بهرنگی، جلد ۱، ص ۳۵۴", 39);
   from("مقاله‌ی یونس لیثی دریلو، «نامه‌ای فراموش‌شده از صمد بهرنگی به ایرج افشار»، فصلنامه‌ی «مطالعات تاریخ آذربایجان و ترک»، شماره‌ی ۷، بهار ۱۴۰۴", 40);
 }

@@ -99,6 +99,9 @@ mkdir -p "$ROOT/models/parsigo/voices"
 for f in "$ROOT"/voices/*.wav; do
   if [ -f "$f" ] && [ ! -e "$ROOT/models/parsigo/voices/$(basename "$f")" ]; then cp "$f" "$ROOT/models/parsigo/voices/"; fi
 done
+# (ParisaOCR, which reads scanned pages, is small and kept in ocr-models/)
+mkdir -p "$ROOT/models/ocr/parisaocr-fa"
+cp "$ROOT"/ocr-models/parisaocr-fa/* "$ROOT/models/ocr/parisaocr-fa/"
 cp -RcL "$ROOT/models" "$A/app/models"
 find "$A" -name '.DS_Store' -delete
 # (as tools/make_app.sh: not the model's Python helper nor Vosk's own example)

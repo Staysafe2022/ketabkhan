@@ -192,7 +192,7 @@ fn from_hex(s: &str) -> Option<Vec<u8>> {
 }
 
 
-const ITERATIONS: u32 = 300_000;
+const ITERATIONS: u32 = 600_000; // (OWASP's figure for PBKDF2-SHA256; a password set before keeps its own count)
 pub const MIN_CHARS: usize = 8;
 pub const MAX_CHARS: usize = 128;
 const MAX_BYTES: usize = 2048;
