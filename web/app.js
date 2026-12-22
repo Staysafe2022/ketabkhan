@@ -1793,8 +1793,8 @@ const SHELF = [
   ["۱۳۴۷", [["افسانه‌های آذربایجان، جلد دوم", "samad-36.pdf", 217, "اردیبهشت ۱۳۴۷"], ["به‌دنبال فلک", "samad-18.pdf", 5, "۱۳۴۷"], ["بز ریش‌سفید", "samad-19.pdf", 6, "۱۳۴۷"], ["ادبیات کودکان", "samad-11.pdf", 5, "اردیبهشت ۱۳۴۷"], ["پوست نارنج", "samad-15.pdf", 10, "مرداد ۱۳۴۷"], ["یک هلو و هزار هلو", "samad-22.pdf", 25, "تابستان ۱۳۴۷"], ["۲۴ ساعت در خواب و بیداری", "samad-23.pdf", 48, "تابستان ۱۳۴۷"], ["کوراوغلو و کچل‌حمزه", "samad-06.pdf", 57, "تابستان ۱۳۴۷"], ["نیشخندها و ریشخندها", "samad-27.pdf", 35, "۱۳۴۳ تا ۱۳۴۷"], ["چند حرف درباره‌ی شناخت", "samad-25.pdf", 39, "۱۳۴۴ تا ۱۳۴۷"], ["هنر و ادبیات", "samad-26.pdf", 85, "۱۳۴۴ تا ۱۳۴۷"], ["نامه‌های صمد بهرنگی", "samad-37.pdf", 144, "نامه‌ها تا ۱۳۴۷"], ["آذربایجان در جنبش مشروطه", "samad-32.pdf", 28, "چاپ آذر ۱۳۴۷"]]],
   ["تاریخ نوشتن معلوم نیست", [["سرگذشت دومرول دیوانه‌سر", "samad-07.pdf", 18, "چاپ ۱۳۴۸"], ["پیرزن و جوجه طلایی‌اش", "samad-08.pdf", 6, "چاپ ۱۳۴۸"], ["دو گربه روی دیوار", "samad-09.pdf", 5, "چاپ ۱۳۴۸"], ["سرگذشت دانه‌ی برف", "samad-10.pdf", 4, "چاپ ۱۳۴۸"], ["مجموعه مقاله‌ها (اسکن)", "samad-34.pdf", 306, "چاپ تیر ۱۳۴۸"], ["شش مقاله درباره‌ی شناخت و تاریخ", "samad-30.pdf", 110, "گزیده، بی‌تاریخ"]]],
 ];
-// The niche in the picture: a close-up of the books, with their titles; each opens with one click
-// (loaded only when opened, and let go again when closed)
+// The niche in the picture: the books themselves standing on its shelves, beside Samad's photo; each opens with one
+// click (the photo is loaded only when opened, and let go again when closed)
 {
   const spot = $("shelfSpot"), view = $("shelfView"), img = $("shelfImg");
   let opener = null;
@@ -1815,25 +1815,69 @@ const SHELF = [
       ensureAudio();
       await openFile(pdf);
     };
+    // one spine for each book, standing in the order of writing: the more pages, the thicker (square root, so that a
+    // tale of two pages still has a spine to touch and a book of 306 does not fill the shelf); a tag under the first
+    // book of each year
+    const shelf = $("shelfBooks"), about = $("shelfAbout"), idle = about.textContent;
+    let n = 0;
     for (const [group, books] of SHELF) {
-      const h = document.createElement("h3"), ul = document.createElement("ul");
-      h.textContent = group; $("shelfBooks").append(h);
-      ul.className = "shelf-books";
-      for (const [title, file, pages, date] of books) {
-        const li = document.createElement("li"), b = document.createElement("button"), n = document.createElement("span");
-        b.type = "button"; b.className = "shelf-book"; b.textContent = title;
-        n.className = "shelf-pages"; n.textContent = `${date} · ${fa(pages)} صفحه`;
-        b.append(n);
+      books.forEach(([title, file, pages, date], i) => {
+        const slot = document.createElement("div"), b = document.createElement("button");
+        const name = document.createElement("span"), more = document.createElement("span");
+        slot.className = "shelf-slot";
+        b.type = "button"; b.className = "shelf-book";
+        name.className = "shelf-name"; name.textContent = title;
+        more.className = "shelf-pages"; more.textContent = `${date} · ${fa(pages)} صفحه`;
+        b.append(name, more);
+        // (each book keeps its own cloth and height; thick ones are bound, the thinnest are stapled booklets)
+        const thick = Math.round(22 + Math.sqrt(pages) * 3.1);
+        b.style.setProperty("--w", thick + "px");
+        b.style.setProperty("--h", (pages >= 100 ? 244 : 212) + (n * 37) % 23 - (pages < 12 ? 14 : 0) + "px");
+        b.dataset.cloth = String((n * 5 + (n >> 3)) % 8);
+        b.dataset.bind = pages >= 100 ? "hard" : pages < 12 ? "stapled" : "paper";
         b.setAttribute("aria-label", `باز کردن «${title}»، ${date}، ${fa(pages)} صفحه`);
+        const show = () => { about.textContent = `«${title}» — ${date} · ${fa(pages)} صفحه`; };
+        b.addEventListener("pointerenter", show);
+        b.addEventListener("focus", show);
+        b.addEventListener("pointerleave", () => { about.textContent = idle; });
         b.onclick = () => { ensureAudio(); openBook(title, file); };
-        li.append(b); ul.append(li);
-      }
-      $("shelfBooks").append(ul);
+        slot.append(b);
+        if (!i) {
+          const tag = document.createElement("h3");
+          tag.textContent = /[۰-۹]/.test(group) ? group : "بی‌تاریخ";
+          slot.append(tag);
+        }
+        shelf.append(slot);
+        n++;
+      });
     }
+    // the same books as a plain list, for large letters; chosen already in the easy-reading and black-and-contrast looks
+    const asList = $("shelfAsList");
+    let chosen = null;
+    const setList = on => {
+      view.classList.toggle("as-list", on);
+      asList.setAttribute("aria-pressed", on ? "true" : "false");
+      asList.textContent = on ? "نمایش به صورت طاقچه" : "نمایش به صورت فهرست";
+    };
+    asList.addEventListener("click", () => { chosen = !view.classList.contains("as-list"); setList(chosen); });
+    // (a long name on a thin spine gets smaller letters until it fits)
+    const fit = () => {
+      for (const s of shelf.querySelectorAll(".shelf-name")) {
+        s.style.fontSize = "";
+        if (view.classList.contains("as-list")) continue;
+        for (let px = 14; px > 9 && (s.scrollHeight > s.clientHeight + 1 || s.scrollWidth > s.clientWidth + 1); px -= .5) s.style.fontSize = (px - .5) + "px";
+      }
+    };
+    asList.addEventListener("click", fit);
     const open = e => {
       e.stopPropagation(); opener = e.currentTarget;
-      img.src = "./welcome-niche.jpg";
+      img.src = "./samad-photo.jpg";
+      const d = document.documentElement.dataset;
+      setList(chosen !== null ? chosen : d.lowvision === "1" || d.theme === "black" || d.theme === "blackyellow");
       view.hidden = false; view.querySelector(".shelf-book").focus({ preventScroll: true });
+      view.querySelector(".shelf-card").scrollTop = 0;
+      fit();
+      if (document.fonts) document.fonts.ready.then(fit);
     };
     spot.addEventListener("click", open);
     $("shelfOpen2").addEventListener("click", open);

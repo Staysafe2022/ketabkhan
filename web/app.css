@@ -113,7 +113,7 @@
     --bar-bg: rgba(255, 255, 255, 0.78);
     --dock-bg: rgba(255, 255, 255, 0.84);
     --ink: #1C1C1E;
-    --muted: #6C6C70;
+    --muted: #616165;
     --line: rgba(60, 60, 67, 0.13);
     --tone: rgba(118, 118, 128, 0.09);
     --tone-hover: rgba(118, 118, 128, 0.15);
@@ -338,8 +338,6 @@
   .read-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: color-mix(in srgb, var(--rule) 50%, transparent); opacity: 0; transition: opacity 200ms ease; pointer-events: none; }
   body.has-doc .read-progress { opacity: 1; }
   .read-progress-fill { height: 100%; width: 0%; background: var(--lapis); transition: width 260ms ease; }
-  .ios-gear-img { width: 28px; height: 28px; border-radius: 7px; object-fit: cover; display: block; flex: none; }
-  #settingsBtn .ios-gear-img { width: 22px; height: 22px; border-radius: 6px; }
   .brand-icon-img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; display: block; }
   :root[data-theme="night"] {
     color-scheme: dark;
@@ -1198,6 +1196,7 @@
   }
 
   /* UI Icons */
+  #moreTools > summary > svg.ui-icon { width: 26px; height: 26px; }
   svg.ui-icon {
     width: 22px;
     height: 22px;
@@ -1404,6 +1403,7 @@
     font-weight: 700;
   }
   .speedctl { direction: ltr; }
+  .speedctl button { min-width: 44px; min-height: 44px; }
   #speedChip { min-width: 4.4em; font-size: calc(16px * var(--ui-scale)); }
   #speedChip.changed { color: var(--lapis); }
   .pager {
@@ -3917,7 +3917,7 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) button:not(.shelf-spot),
+:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) button:where(:not(.shelf-spot)),
 :root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) .btn {
   background: var(--surface);
   border-color: transparent;
@@ -3925,12 +3925,12 @@
   box-shadow: none;
   font-weight: 600;
 }
-:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) button:not(.shelf-spot):hover:not(:disabled),
+:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) button:where(:not(.shelf-spot)):hover:not(:disabled),
 :root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) .btn:hover {
   background: var(--tone-hover);
   border-color: transparent;
 }
-:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) button:not(.shelf-spot):active:not(:disabled),
+:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) button:where(:not(.shelf-spot)):active:not(:disabled),
 :root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) .btn:active { transform: scale(.98); }
 :root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) .primary,
 :root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) #openFileBtn {
@@ -4062,8 +4062,6 @@ body.has-doc :is(.welcome, #jumpArt) * { animation: none !important; }
 .brand-about .brand-mark { width: 40px !important; height: 40px !important; border-radius: 11px; overflow: hidden; }
 .brand-about .brand-icon-img { width: 100% !important; height: 100% !important; object-fit: cover; display: block; border-radius: inherit; }
 #moreTools > summary { padding: 0 !important; width: 42px !important; height: 42px !important; overflow: hidden; display: grid !important; place-items: center; }
-#moreTools > summary .ios-gear-img { width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important; object-fit: cover; border-radius: inherit; display: block; }
-#settingsBtn .ios-gear-img { width: 24px !important; height: 24px !important; border-radius: 6px; object-fit: cover; }
 
 /* The iOS icon style uses plain glyphs and grouped controls in the reader chrome. */
 .brand-copy {
@@ -4299,13 +4297,12 @@ body.has-doc :is(.welcome, #jumpArt) * { animation: none !important; }
 /* (was an inline style, which the page policy blocks) */
 #liveDiag { display: block; }
 
-/* Top-bar icons as tiles in the settings icon's own style: a silver rounded square with a dark
-   glyph (sampled from settings-icon.png). Low vision and the high-contrast black themes keep
-   their own strong buttons. */
+/* Top-bar icons as flat tiles: one size, a soft tint of the theme's own ink, a thin edge, the glyph in ink.
+   Low vision and the high-contrast black themes keep their own strong buttons. */
 :root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) {
-  --tile-face: linear-gradient(180deg, #D3E3E9 0%, #C5D3D8 30%, #B3BABB 58%, #9A9A98 82%, #918F8D 100%);
-  --tile-edge: inset 0 0 0 .5px rgb(0 0 0 / .38), inset 0 1px rgb(255 255 255 / .75), 0 1px 1.5px rgb(0 0 0 / .32);
-  --tile-ink: #2A2D2C;
+  --tile-face: color-mix(in srgb, var(--ink) 7%, transparent);
+  --tile-edge: inset 0 0 0 1px color-mix(in srgb, var(--ink) 13%, transparent);
+  --tile-ink: var(--ink);
 }
 :root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) .bar .top :is(#openFileBtn, #mp3TopBtn, #closeDocBtn, #lowVisionTop, #bookTools > summary) {
   background: transparent !important;
@@ -4314,6 +4311,7 @@ body.has-doc :is(.welcome, #jumpArt) * { animation: none !important; }
   box-shadow: none !important;
   color: var(--ink) !important;
 }
+:root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) #moreTools > summary > svg.ui-icon,
 :root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) .bar .top :is(#openFileBtn, #mp3TopBtn, #closeDocBtn, #bookTools > summary) > svg.ui-icon {
   box-sizing: content-box !important;
   inline-size: 21px !important;
@@ -4564,30 +4562,121 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
 }
 .shelf-view[hidden] { display: none; }
 .shelf-card {
-  display: flex; gap: 20px; align-items: flex-start;
-  max-width: min(980px, 100%); max-height: 100%;
+  display: flex; flex-direction: column; gap: 10px;
+  width: min(980px, 100%); max-height: 100%;
   padding: 16px; border-radius: 18px;
-  background: var(--panel, #1d1a17); color: var(--ink, #f3ece0);
+  background: linear-gradient(var(--surface), var(--surface)), var(--paper); color: var(--ink);
   border: var(--bw, 1px) solid var(--line, rgba(255,255,255,.2));
   overflow: auto;
 }
-.shelf-img { display: block; position: sticky; top: 0; height: min(86vh, 900px); width: auto; max-width: 38vw; border-radius: 10px; object-fit: contain; }
-.shelf-text h2 { margin: 0 0 6px; font-size: calc(22px * var(--ui-scale, 1)); }
-.shelf-text p { margin: 0 0 8px; font-size: calc(17px * var(--ui-scale, 1)); }
-.shelf-text { min-width: 0; flex: 1; }
-.shelf-text h3 { margin: 16px 0 6px; font-size: calc(18px * var(--ui-scale, 1)); }
-.shelf-books { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; } /* one column: the order is the order of writing */
-.shelf-books .shelf-book {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
-  width: 100%; min-height: 44px; margin: 0; padding: 8px 14px; border-radius: 12px;
-  font-size: calc(16px * var(--ui-scale, 1)); font-weight: 700; line-height: 1.6; text-align: start; cursor: pointer;
+.shelf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+.shelf-head h2 { margin: 0; font-size: calc(22px * var(--ui-scale, 1)); }
+.shelf-head p { order: 1; width: 100%; margin: 0; font-size: calc(15px * var(--ui-scale, 1)); color: var(--muted, inherit); }
+.shelf-head #shelfAsList { min-height: 44px; margin: 0; }
+.shelf-about { margin: 0; min-height: 1.7em; font-size: calc(15px * var(--ui-scale, 1)); font-weight: 700; text-align: center; }
+/* a niche in a mud-plaster wall: rough rounded opening, shaded from the top and the sides, wooden boards inside */
+.shelf-niche {
+  flex: none;
+  padding: 16px 18px 6px; border-radius: 26px 22px 8px 10px;
+  background: radial-gradient(120% 90% at 30% 10%, #a58c6d 0, #8a7358 48%, #6d5943 100%);
+  box-shadow: inset 0 16px 26px -8px rgba(30, 18, 8, .75), inset 14px 0 22px -12px rgba(30, 18, 8, .7), inset -8px 0 16px -12px rgba(30, 18, 8, .6), inset 0 0 0 2px rgba(60, 42, 24, .55);
 }
-.shelf-books .shelf-pages { flex: 0 1 auto; text-align: end; font-size: calc(13px * var(--ui-scale, 1)); font-weight: 500; color: var(--muted, inherit); }
-/* (across the whole list, so that it never lies on a book's name) */
-.shelf-text #shelfClose { position: sticky; bottom: -16px; display: block; width: 100%; min-height: 48px; margin: 14px 0 0; text-align: center; background: var(--panel, #1d1a17); box-shadow: 0 0 0 6px var(--panel, #1d1a17); }
-@media (max-width: 640px), (max-aspect-ratio: 4/5) {
-  .shelf-card { flex-direction: column; align-items: stretch; }
-  .shelf-img { display: none; }
+/* each row of books is as high as the board it stands on is far from the next */
+.shelf-niche #shelfBooks {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 1px;
+  --row: 292px; --stand: 262px;
+  background: repeating-linear-gradient(to bottom,
+    transparent 0 var(--stand),
+    #b08455 var(--stand) calc(var(--stand) + 3px),
+    #7d5631 calc(var(--stand) + 3px) calc(var(--stand) + 17px),
+    #4c331d calc(var(--stand) + 17px) calc(var(--stand) + 20px),
+    rgba(28, 16, 6, .42) calc(var(--stand) + 20px) calc(var(--stand) + 24px),
+    transparent var(--row));
+}
+.shelf-portrait {
+  flex: none; height: var(--stand); margin: 0 0 calc(var(--row) - var(--stand)); margin-inline-end: 14px;
+  display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+}
+.shelf-portrait img {
+  display: block; width: 128px; height: auto; box-sizing: content-box;
+  border: 6px solid #4a2f1b; outline: 1px solid #b08a5c; outline-offset: -4px; padding: 6px; background: #e9dfca;
+  box-shadow: -6px 4px 12px rgba(20, 10, 2, .6); filter: sepia(.25);
+}
+.shelf-portrait figcaption {
+  margin: 4px 0 2px; padding: 2px 12px; border-radius: 3px; background: #e9dfca; color: #2b1d10;
+  font-size: 14px; font-weight: 700; line-height: 1.5; text-align: center;
+}
+.shelf-portrait figcaption span { display: block; font-size: 12px; font-weight: 500; }
+.shelf-slot { position: relative; height: var(--row); display: flex; flex-direction: column; justify-content: flex-start; align-items: center; }
+.shelf-slot h3 {
+  position: absolute; top: calc(var(--stand) + 3px); inset-inline-start: 0; margin: 0; padding: 0 5px; z-index: 1;
+  border-radius: 2px; background: #e9dfca; color: #2b1d10; font-size: 11px; font-weight: 700; line-height: 14px; white-space: nowrap; pointer-events: none;
+}
+.shelf-slot::before { content: ""; flex: 1 1 auto; max-height: calc(var(--stand) - var(--h, 0px)); }
+.shelf-niche #shelfBooks .shelf-book {
+  position: relative; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  width: var(--w); height: var(--h); min-width: 0; min-height: 0; margin: auto 0 0; padding: 18px 1px;
+  border: 0; border-radius: 3px 3px 1px 1px; cursor: pointer; overflow: hidden;
+  color: var(--letter, #f4e6c8); -webkit-appearance: none; appearance: none;
+  background:
+    linear-gradient(to right, rgba(0,0,0,.45), rgba(255,255,255,.14) 24%, rgba(255,255,255,.04) 58%, rgba(0,0,0,.38)),
+    repeating-linear-gradient(to bottom, rgba(255,255,255,.035) 0 1px, rgba(0,0,0,.05) 1px 3px),
+    var(--cover, #6d2f27);
+  box-shadow: -3px 0 5px -2px rgba(20, 10, 2, .65);
+  transition: transform .12s ease;
+}
+.shelf-slot { justify-content: flex-start; padding-bottom: calc(var(--row) - var(--stand)); box-sizing: border-box; }
+.shelf-slot::before { display: none; }
+.shelf-niche #shelfBooks .shelf-book:hover:not(:disabled), .shelf-niche #shelfBooks .shelf-book:focus-visible { transform: translateY(-10px); border: 0; }
+.shelf-niche #shelfBooks .shelf-book:focus-visible { outline: 3px solid #ffd98a; outline-offset: 1px; }
+.shelf-book[data-cloth="0"] { --cover: #6d2f27; }
+.shelf-book[data-cloth="1"] { --cover: #2f4858; }
+.shelf-book[data-cloth="2"] { --cover: #c8a46a; --letter: #2a1b0c; }
+.shelf-book[data-cloth="3"] { --cover: #3f5438; }
+.shelf-book[data-cloth="4"] { --cover: #8a4b25; }
+.shelf-book[data-cloth="5"] { --cover: #ddcfae; --letter: #33200f; }
+.shelf-book[data-cloth="6"] { --cover: #4a3550; }
+.shelf-book[data-cloth="7"] { --cover: #51382a; }
+/* bound books carry two gilt bands; stapled booklets two wire staples */
+.shelf-niche #shelfBooks .shelf-book[data-bind="hard"]::before, .shelf-niche #shelfBooks .shelf-book[data-bind="hard"]::after {
+  content: ""; position: absolute; left: 0; right: 0; height: 6px; border-block: 1px solid #d9b36a; opacity: .85;
+}
+.shelf-niche #shelfBooks .shelf-book[data-bind="hard"]::before { top: 8px; }
+.shelf-niche #shelfBooks .shelf-book[data-bind="hard"]::after { bottom: 8px; }
+.shelf-niche #shelfBooks .shelf-book[data-bind="stapled"]::before, .shelf-niche #shelfBooks .shelf-book[data-bind="stapled"]::after {
+  content: ""; position: absolute; left: 50%; width: 2px; height: 9px; margin-left: -1px; background: #b9b4aa;
+}
+.shelf-niche #shelfBooks .shelf-book[data-bind="stapled"]::before { top: 4px; }
+.shelf-niche #shelfBooks .shelf-book[data-bind="stapled"]::after { bottom: 4px; }
+.shelf-book .shelf-name {
+  writing-mode: vertical-rl; max-width: 100%; max-height: 100%; overflow: hidden;
+  font-family: "Noto Naskh Arabic", "Vazirmatn", serif; font-size: 14px; font-weight: 700; line-height: 1.55; text-align: center;
+}
+.shelf-niche .shelf-book .shelf-pages { display: none; }
+
+/* the plain list: the same books, one under another, in the app's own letters */
+.shelf-view.as-list .shelf-niche { padding: 0; background: none; box-shadow: none; }
+.shelf-view.as-list .shelf-niche #shelfBooks { display: grid; gap: 6px; background: none; }
+.shelf-view.as-list .shelf-portrait, .shelf-view.as-list .shelf-about, .shelf-view.as-list .shelf-head p { display: none; }
+.shelf-view.as-list .shelf-slot { display: flex; flex-direction: column-reverse; align-items: stretch; height: auto; padding: 0; }
+.shelf-view.as-list .shelf-slot h3 { position: static; margin: 12px 0 6px; padding: 0; background: none; color: inherit; font-size: calc(18px * var(--ui-scale, 1)); line-height: 1.6; }
+.shelf-view.as-list .shelf-niche #shelfBooks .shelf-book {
+  display: flex; flex-direction: row; align-items: baseline; justify-content: space-between; gap: 10px;
+  width: 100%; height: auto; min-height: 44px; margin: 0; padding: 8px 14px; border-radius: 12px; transform: none;
+  color: inherit; background: var(--surface, rgba(255,255,255,.07)); box-shadow: none; border: var(--bw, 1px) solid var(--line, rgba(255,255,255,.2));
+}
+.shelf-view.as-list .shelf-book::before, .shelf-view.as-list .shelf-book::after { display: none; }
+.shelf-view.as-list .shelf-book .shelf-name { writing-mode: horizontal-tb; font-family: inherit; font-size: calc(16px * var(--ui-scale, 1)); text-align: start; }
+.shelf-view.as-list .shelf-niche .shelf-book .shelf-pages { display: inline; flex: 0 1 auto; text-align: end; font-size: calc(13px * var(--ui-scale, 1)); font-weight: 500; opacity: .8; }
+/* (across the whole shelf, so that it never lies on a book's name) */
+.shelf-card #shelfClose { z-index: 2; flex: none; position: sticky; bottom: -16px; width: 100%; min-height: 48px; margin: 0; text-align: center; box-shadow: 0 0 0 6px var(--paper); }
+.shelf-card #shelfClose:not(:hover) { background: linear-gradient(var(--surface), var(--surface)), var(--paper); }
+@media (max-width: 640px) {
+  .shelf-card { padding: 10px; }
+  .shelf-card #shelfClose { bottom: -10px; }
+  .shelf-niche { padding: 10px 8px 4px; }
+  .shelf-niche #shelfBooks { --row: 280px; justify-content: center; }
+  .shelf-portrait { width: 100%; margin-inline-end: 0; }
 }
 
 /* Start page: the line on staying offline, the note on going on with a book, the shelf button for small screens */
@@ -4647,3 +4736,26 @@ html[data-lowvision="1"] #helpPanel .guide-listen, html[data-lowvision="1"] #hel
 .book-search-btn { flex: none; min-height: 36px; padding: 4px 10px; border-radius: var(--r-pill); font-size: calc(13px * var(--ui-scale)); }
 .bs-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
 .bs-list .bs-hit { inline-size: 100%; text-align: start; justify-content: flex-start; min-height: 44px; padding: 8px 12px; line-height: 1.7; white-space: normal; }
+
+/* Small screens with large text: the player never takes more than about half the screen (it scrolls
+   inside), play and stop come first, and nothing is squeezed until words break. */
+@media (max-width: 560px), (max-height: 520px) {
+  body.has-doc .dock { max-height: 48vh; max-height: 48dvh; overflow-y: auto; overscroll-behavior: contain; }
+  body.has-doc .dock { scrollbar-width: thin; }
+  .dock .transport { order: -2; }
+  .dock .reading-context { order: -1; }
+  .dock .quick-voice { flex: 1 1 100%; flex-wrap: wrap; justify-content: center; }
+  .dock .quick-voice #dockVoiceBtn { flex: 1 1 calc(150px * var(--ui-scale)); }
+}
+@media (max-height: 520px) {
+  body.has-doc .dock { max-height: 40vh; max-height: 40dvh; }
+}
+@media (max-width: 380px) {
+  .pager .pg-arrows { gap: 8px; }
+  .pager .pg-arrows #first, .pager .pg-arrows #next { margin-inline-end: 0; }
+}
+
+/* one row, one height: the top-bar buttons share a centre line */
+body.has-doc .bar .top #openFileBtn { padding-block: 0; min-height: 48px; }
+body.has-doc .bar .top :is(#mp3TopBtn, #closeDocBtn, #moreTools > summary) { min-height: 48px; }
+body.has-doc .bar .top #bookTools > summary { display: flex; min-height: 48px; }
