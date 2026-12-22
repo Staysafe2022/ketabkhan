@@ -98,7 +98,7 @@ jobs:
         shell: pwsh
         run: |
           if ("${{ matrix.edition }}" -eq "full") { $env:KHANA_CT2_DIR = "${{ github.workspace }}\ct2build\Release" }
-          cargo build --release --bin khana
+          cargo build --locked --release --bin khana
 
       - name: Package
         shell: pwsh
