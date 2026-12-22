@@ -4573,7 +4573,8 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
 .shelf-head h2 { margin: 0; font-size: calc(22px * var(--ui-scale, 1)); }
 .shelf-head p { order: 1; width: 100%; margin: 0; font-size: calc(15px * var(--ui-scale, 1)); color: var(--muted, inherit); }
 .shelf-head #shelfAsList { min-height: 44px; margin: 0; }
-.shelf-about { margin: 0; min-height: 1.7em; font-size: calc(15px * var(--ui-scale, 1)); font-weight: 700; text-align: center; }
+.shelf-friends { margin: 8px 0 0; font-size: calc(19px * var(--ui-scale, 1)); }
+.shelf-about { margin: 0; min-height: 3.4em; font-size: calc(15px * var(--ui-scale, 1)); font-weight: 700; text-align: center; }
 /* a niche in a mud-plaster wall: rough rounded opening, shaded from the top and the sides, wooden boards inside */
 .shelf-niche {
   flex: none;
@@ -4582,7 +4583,7 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
   box-shadow: inset 0 16px 26px -8px rgba(30, 18, 8, .75), inset 14px 0 22px -12px rgba(30, 18, 8, .7), inset -8px 0 16px -12px rgba(30, 18, 8, .6), inset 0 0 0 2px rgba(60, 42, 24, .55);
 }
 /* each row of books is as high as the board it stands on is far from the next */
-.shelf-niche #shelfBooks {
+.shelf-niche :is(#shelfBooks, #friendBooks) {
   display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 1px;
   --row: 292px; --stand: 262px;
   background: repeating-linear-gradient(to bottom,
@@ -4613,7 +4614,7 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
   border-radius: 2px; background: #e9dfca; color: #2b1d10; font-size: 11px; font-weight: 700; line-height: 14px; white-space: nowrap; pointer-events: none;
 }
 .shelf-slot::before { content: ""; flex: 1 1 auto; max-height: calc(var(--stand) - var(--h, 0px)); }
-.shelf-niche #shelfBooks .shelf-book {
+.shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book {
   position: relative; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
   width: var(--w); height: var(--h); min-width: 0; min-height: 0; margin: auto 0 0; padding: 18px 1px;
   border: 0; border-radius: 3px 3px 1px 1px; cursor: pointer; overflow: hidden;
@@ -4627,8 +4628,8 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
 }
 .shelf-slot { justify-content: flex-start; padding-bottom: calc(var(--row) - var(--stand)); box-sizing: border-box; }
 .shelf-slot::before { display: none; }
-.shelf-niche #shelfBooks .shelf-book:hover:not(:disabled), .shelf-niche #shelfBooks .shelf-book:focus-visible { transform: translateY(-10px); border: 0; }
-.shelf-niche #shelfBooks .shelf-book:focus-visible { outline: 3px solid #ffd98a; outline-offset: 1px; }
+.shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book:hover:not(:disabled), .shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book:focus-visible { transform: translateY(-10px); border: 0; }
+.shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book:focus-visible { outline: 3px solid #ffd98a; outline-offset: 1px; }
 .shelf-book[data-cloth="0"] { --cover: #6d2f27; }
 .shelf-book[data-cloth="1"] { --cover: #2f4858; }
 .shelf-book[data-cloth="2"] { --cover: #c8a46a; --letter: #2a1b0c; }
@@ -4638,36 +4639,37 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
 .shelf-book[data-cloth="6"] { --cover: #4a3550; }
 .shelf-book[data-cloth="7"] { --cover: #51382a; }
 /* bound books carry two gilt bands; stapled booklets two wire staples */
-.shelf-niche #shelfBooks .shelf-book[data-bind="hard"]::before, .shelf-niche #shelfBooks .shelf-book[data-bind="hard"]::after {
+.shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book[data-bind="hard"]::before, .shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book[data-bind="hard"]::after {
   content: ""; position: absolute; left: 0; right: 0; height: 6px; border-block: 1px solid #d9b36a; opacity: .85;
 }
-.shelf-niche #shelfBooks .shelf-book[data-bind="hard"]::before { top: 8px; }
-.shelf-niche #shelfBooks .shelf-book[data-bind="hard"]::after { bottom: 8px; }
-.shelf-niche #shelfBooks .shelf-book[data-bind="stapled"]::before, .shelf-niche #shelfBooks .shelf-book[data-bind="stapled"]::after {
+.shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book[data-bind="hard"]::before { top: 8px; }
+.shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book[data-bind="hard"]::after { bottom: 8px; }
+.shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book[data-bind="stapled"]::before, .shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book[data-bind="stapled"]::after {
   content: ""; position: absolute; left: 50%; width: 2px; height: 9px; margin-left: -1px; background: #b9b4aa;
 }
-.shelf-niche #shelfBooks .shelf-book[data-bind="stapled"]::before { top: 4px; }
-.shelf-niche #shelfBooks .shelf-book[data-bind="stapled"]::after { bottom: 4px; }
+.shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book[data-bind="stapled"]::before { top: 4px; }
+.shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book[data-bind="stapled"]::after { bottom: 4px; }
 .shelf-book .shelf-name {
   writing-mode: vertical-rl; max-width: 100%; max-height: 100%; overflow: hidden;
   font-family: "Noto Naskh Arabic", "Vazirmatn", serif; font-size: 14px; font-weight: 700; line-height: 1.55; text-align: center;
 }
-.shelf-niche .shelf-book .shelf-pages { display: none; }
+.shelf-niche .shelf-book :is(.shelf-pages, .shelf-source) { display: none; }
 
 /* the plain list: the same books, one under another, in the app's own letters */
 .shelf-view.as-list .shelf-niche { padding: 0; background: none; box-shadow: none; }
-.shelf-view.as-list .shelf-niche #shelfBooks { display: grid; gap: 6px; background: none; }
+.shelf-view.as-list .shelf-niche :is(#shelfBooks, #friendBooks) { display: grid; gap: 6px; background: none; }
 .shelf-view.as-list .shelf-portrait, .shelf-view.as-list .shelf-about, .shelf-view.as-list .shelf-head p { display: none; }
 .shelf-view.as-list .shelf-slot { display: flex; flex-direction: column-reverse; align-items: stretch; height: auto; padding: 0; }
 .shelf-view.as-list .shelf-slot h3 { position: static; margin: 12px 0 6px; padding: 0; background: none; color: inherit; font-size: calc(18px * var(--ui-scale, 1)); line-height: 1.6; }
-.shelf-view.as-list .shelf-niche #shelfBooks .shelf-book {
-  display: flex; flex-direction: row; align-items: baseline; justify-content: space-between; gap: 10px;
+.shelf-view.as-list .shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book {
+  display: flex; flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px;
   width: 100%; height: auto; min-height: 44px; margin: 0; padding: 8px 14px; border-radius: 12px; transform: none;
   color: inherit; background: var(--surface, rgba(255,255,255,.07)); box-shadow: none; border: var(--bw, 1px) solid var(--line, rgba(255,255,255,.2));
 }
 .shelf-view.as-list .shelf-book::before, .shelf-view.as-list .shelf-book::after { display: none; }
 .shelf-view.as-list .shelf-book .shelf-name { writing-mode: horizontal-tb; font-family: inherit; font-size: calc(16px * var(--ui-scale, 1)); text-align: start; }
 .shelf-view.as-list .shelf-niche .shelf-book .shelf-pages { display: inline; flex: 0 1 auto; text-align: end; font-size: calc(13px * var(--ui-scale, 1)); font-weight: 500; opacity: .8; }
+.shelf-view.as-list .shelf-niche .shelf-book .shelf-source { display: block; flex-basis: 100%; text-align: start; font-size: calc(12px * var(--ui-scale, 1)); font-weight: 500; line-height: 1.7; opacity: .75; }
 /* (across the whole shelf, so that it never lies on a book's name) */
 .shelf-card #shelfClose { z-index: 2; flex: none; position: sticky; bottom: -16px; width: 100%; min-height: 48px; margin: 0; text-align: center; box-shadow: 0 0 0 6px var(--paper); }
 .shelf-card #shelfClose:not(:hover) { background: linear-gradient(var(--surface), var(--surface)), var(--paper); }
@@ -4675,7 +4677,7 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
   .shelf-card { padding: 10px; }
   .shelf-card #shelfClose { bottom: -10px; }
   .shelf-niche { padding: 10px 8px 4px; }
-  .shelf-niche #shelfBooks { --row: 280px; justify-content: center; }
+  .shelf-niche :is(#shelfBooks, #friendBooks) { --row: 280px; justify-content: center; }
   .shelf-portrait { width: 100%; margin-inline-end: 0; }
 }
 

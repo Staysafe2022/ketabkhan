@@ -1785,14 +1785,42 @@ function startChime() {
 // out of «افسانه‌های آذربایجان» has that volume's year; a collection stands at its last piece)
 const SHELF = [
   ["۱۳۳۸", [["عادت", "samad-14.pdf", 7, "زمستان ۱۳۳۸"]]],
-  ["۱۳۴۰", [["تلخون", "samad-12.pdf", 25, "اردیبهشت ۱۳۴۰"]]],
+  ["۱۳۴۰", [["تلخون", "samad-12.pdf", 25, "اردیبهشت ۱۳۴۰"], ["نامه به اداره‌ی فرهنگ آذرشهر", "samad-39.pdf", 5, "اسفند ۱۳۴۰"]]],
   ["۱۳۴۲", [["بی‌نام", "samad-13.pdf", 12, "اردیبهشت ۱۳۴۲"]]],
   ["۱۳۴۴", [["افسانه‌های آذربایجان، جلد اول", "samad-35.pdf", 201, "اردیبهشت ۱۳۴۴"], ["قصه‌ی آه", "samad-16.pdf", 10, "۱۳۴۴"], ["آدی و بودی", "samad-17.pdf", 9, "۱۳۴۴"], ["گرگ و گوسفند", "samad-20.pdf", 2, "۱۳۴۴"], ["موش گرسنه", "samad-21.pdf", 4, "۱۳۴۴"], ["دیداری از روستاها", "samad-31.pdf", 32, "خرداد و تیر ۱۳۴۴"], ["کندوکاو در مسائل تربیتی ایران", "samad-33.pdf", 120, "تابستان ۱۳۴۴"], ["اولدوز و کلاغ‌ها", "samad-02.pdf", 64, "پاییز ۱۳۴۴"], ["سه مقاله درباره‌ی دستور زبان", "samad-28.pdf", 20, "۱۳۴۱ تا ۱۳۴۴"]]],
   ["۱۳۴۵", [["سخنی درباره‌ی درس تاریخ", "samad-29.pdf", 17, "اردیبهشت ۱۳۴۵"], ["کچل کفترباز", "samad-04.pdf", 22, "۱۳۴۵"]]],
   ["۱۳۴۶", [["اولدوز و عروسک سخنگو", "samad-03.pdf", 53, "پاییز ۱۳۴۶"], ["پسرک لبوفروش", "samad-05.pdf", 9, "آذر ۱۳۴۶"], ["افسانه‌ی محبت", "samad-24.pdf", 16, "زمستان ۱۳۴۶"], ["ماهی سیاه کوچولو", "samad-01.pdf", 24, "زمستان ۱۳۴۶"]]],
-  ["۱۳۴۷", [["افسانه‌های آذربایجان، جلد دوم", "samad-36.pdf", 217, "اردیبهشت ۱۳۴۷"], ["به‌دنبال فلک", "samad-18.pdf", 5, "۱۳۴۷"], ["بز ریش‌سفید", "samad-19.pdf", 6, "۱۳۴۷"], ["ادبیات کودکان", "samad-11.pdf", 5, "اردیبهشت ۱۳۴۷"], ["پوست نارنج", "samad-15.pdf", 10, "مرداد ۱۳۴۷"], ["یک هلو و هزار هلو", "samad-22.pdf", 25, "تابستان ۱۳۴۷"], ["۲۴ ساعت در خواب و بیداری", "samad-23.pdf", 48, "تابستان ۱۳۴۷"], ["کوراوغلو و کچل‌حمزه", "samad-06.pdf", 57, "تابستان ۱۳۴۷"], ["نیشخندها و ریشخندها", "samad-27.pdf", 35, "۱۳۴۳ تا ۱۳۴۷"], ["چند حرف درباره‌ی شناخت", "samad-25.pdf", 39, "۱۳۴۴ تا ۱۳۴۷"], ["هنر و ادبیات", "samad-26.pdf", 85, "۱۳۴۴ تا ۱۳۴۷"], ["نامه‌های صمد بهرنگی", "samad-37.pdf", 144, "نامه‌ها تا ۱۳۴۷"], ["آذربایجان در جنبش مشروطه", "samad-32.pdf", 28, "چاپ آذر ۱۳۴۷"]]],
-  ["تاریخ نوشتن معلوم نیست", [["سرگذشت دومرول دیوانه‌سر", "samad-07.pdf", 18, "چاپ ۱۳۴۸"], ["پیرزن و جوجه طلایی‌اش", "samad-08.pdf", 6, "چاپ ۱۳۴۸"], ["دو گربه روی دیوار", "samad-09.pdf", 5, "چاپ ۱۳۴۸"], ["سرگذشت دانه‌ی برف", "samad-10.pdf", 4, "چاپ ۱۳۴۸"], ["مجموعه مقاله‌ها (اسکن)", "samad-34.pdf", 306, "چاپ تیر ۱۳۴۸"], ["شش مقاله درباره‌ی شناخت و تاریخ", "samad-30.pdf", 110, "گزیده، بی‌تاریخ"]]],
+  ["۱۳۴۷", [["نامه به ایرج افشار", "samad-40.pdf", 2, "احتمالاً فروردین ۱۳۴۷"], ["افسانه‌های آذربایجان، جلد دوم", "samad-36.pdf", 217, "اردیبهشت ۱۳۴۷"], ["به‌دنبال فلک", "samad-18.pdf", 5, "۱۳۴۷"], ["بز ریش‌سفید", "samad-19.pdf", 6, "۱۳۴۷"], ["ادبیات کودکان", "samad-11.pdf", 5, "اردیبهشت ۱۳۴۷"], ["پوست نارنج", "samad-15.pdf", 10, "مرداد ۱۳۴۷"], ["یک هلو و هزار هلو", "samad-22.pdf", 25, "تابستان ۱۳۴۷"], ["۲۴ ساعت در خواب و بیداری", "samad-23.pdf", 48, "تابستان ۱۳۴۷"], ["کوراوغلو و کچل‌حمزه", "samad-06.pdf", 57, "تابستان ۱۳۴۷"], ["نیشخندها و ریشخندها", "samad-27.pdf", 35, "۱۳۴۳ تا ۱۳۴۷"], ["چند حرف درباره‌ی شناخت", "samad-25.pdf", 39, "۱۳۴۴ تا ۱۳۴۷"], ["هنر و ادبیات", "samad-26.pdf", 85, "۱۳۴۴ تا ۱۳۴۷"], ["نامه‌های صمد بهرنگی", "samad-37.pdf", 144, "نامه‌ها تا ۱۳۴۷"], ["آذربایجان در جنبش مشروطه", "samad-32.pdf", 28, "چاپ آذر ۱۳۴۷"]]],
+  ["تاریخ نوشتن معلوم نیست", [["سرگذشت دومرول دیوانه‌سر", "samad-07.pdf", 18, "چاپ ۱۳۴۸"], ["پیرزن و جوجه طلایی‌اش", "samad-08.pdf", 6, "چاپ ۱۳۴۸"], ["دو گربه روی دیوار", "samad-09.pdf", 5, "چاپ ۱۳۴۸"], ["سرگذشت دانه‌ی برف", "samad-10.pdf", 4, "چاپ ۱۳۴۸"], ["مجموعه مقاله‌ها (اسکن)", "samad-34.pdf", 306, "چاپ تیر ۱۳۴۸"], ["شش مقاله درباره‌ی شناخت و تاریخ", "samad-30.pdf", 110, "گزیده، بی‌تاریخ"], ["مزارات متبرکه‌ی تبریز", "samad-38.pdf", 11, "با بهروز دهقانی"]]],
 ];
+// His friends' books, on a row of their own, grouped by writer (their dates of writing are not known)
+const FRIENDS = [
+  ["بهروز دهقانی", [["ملخ‌ها", "friend-01.pdf", 39, "بهروز دهقانی"], ["مقاله‌ها و نقدها", "friend-02.pdf", 24, "بهروز دهقانی"]]],
+  ["علیرضا نابدل", [["آذربایجان و مسئله ملی (اسکن)", "friend-03.pdf", 38, "علیرضا نابدل"]]],
+];
+// Where each book's text comes from: under it in the list, at the foot of the shelf, and in the line shown when it
+// is opened (the full record is THIRD_PARTY_NOTICES.md)
+const SOURCES = {};
+{
+  const from = (text, ...files) => { for (const f of files) SOURCES[typeof f === "number" ? `samad-${String(f).padStart(2, "0")}.pdf` : f] = text; };
+  const wiki = "متن از ویکی‌نبشته (fa.wikisource.org)", kargari = "نشر کارگری سوسیالیستی", site = "PDF از سایت پیشین samadbehrangi.com";
+  from(wiki, 1);
+  from(`از کتاب «قصه‌های بهرنگ»؛ ${wiki}`, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 23);
+  from(`از کتاب «تلخون»؛ ${wiki}`, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21);
+  from(`${kargari}؛ ${site}`, 22, 33);
+  from(`برگرفته از samad-behrangi.blogspot.com؛ ${site}`, 24);
+  from(`${kargari}؛ ${site} (نسخه‌ی بایگانی اینترنت)`, 25, 26, 27, 28, 29);
+  from("اسکن کتاب چاپی، از ویکی‌انبار (commons.wikimedia.org)", 30);
+  from(`${kargari} (نشر رایگان)`, 31, 32);
+  from("اسکن چاپ اول، انتشارات شمس، تبریز، ۱۳۴۸", 34);
+  from("چاپ دوم، انتشارات نیل، ۱۳۴۸؛ متن از روی تصویر صفحه‌ها", 35);
+  from("چاپ انتشارات نیل، ۱۳۴۸؛ متن از روی تصویر صفحه‌ها", 36);
+  from("چاپ انتشارات امیرکبیر، ۱۳۵۷؛ متن از روی تصویر صفحه‌ها", 37);
+  from("مجلد تایپی آثار بهروز دهقانی، گردآوری «فعالین جنبش نوین کمونیستی ایران»", 38, "friend-01.pdf", "friend-02.pdf");
+  from("اسکن جزوه‌ی چاپی، تیر ۱۳۵۲؛ از ویکی‌انبار (commons.wikimedia.org)، برگرفته از آرشیو اسناد اپوزیسیون ایران (iran-archive.com)", "friend-03.pdf");
+  from("siahkal.com، به نقل از «مجموعه‌ی کامل آثار صمد بهرنگی» گردآوری اسد بهرنگی، جلد ۱، ص ۳۵۴", 39);
+  from("مقاله‌ی یونس لیثی دریلو، «نامه‌ای فراموش‌شده از صمد بهرنگی به ایرج افشار»، فصلنامه‌ی «مطالعات تاریخ آذربایجان و ترک»، شماره‌ی ۷، بهار ۱۴۰۴", 40);
+}
 // The niche in the picture: the books themselves standing on its shelves, beside Samad's photo; each opens with one
 // click (the photo is loaded only when opened, and let go again when closed)
 {
@@ -1814,13 +1842,15 @@ const SHELF = [
       catch (_) { return toast("این کتاب باز نشد."); }
       ensureAudio();
       await openFile(pdf);
+      // (where it comes from, after the line on how many pages it has)
+      if (SOURCES[file] && S.doc && S.doc.name === pdf.name) { $("note").append(` منبع: ${SOURCES[file]}.`); $("note").hidden = false; }
     };
     // one spine for each book, standing in the order of writing: the more pages, the thicker (square root, so that a
     // tale of two pages still has a spine to touch and a book of 306 does not fill the shelf); a tag under the first
     // book of each year
-    const shelf = $("shelfBooks"), about = $("shelfAbout"), idle = about.textContent;
+    const shelf = $("shelfBooks"), friends = $("friendBooks"), about = $("shelfAbout"), idle = about.textContent;
     let n = 0;
-    for (const [group, books] of SHELF) {
+    for (const [row, group, books] of [...SHELF.map(g => [shelf, ...g]), ...FRIENDS.map(g => [friends, ...g])]) {
       books.forEach(([title, file, pages, date], i) => {
         const slot = document.createElement("div"), b = document.createElement("button");
         const name = document.createElement("span"), more = document.createElement("span");
@@ -1829,6 +1859,13 @@ const SHELF = [
         name.className = "shelf-name"; name.textContent = title;
         more.className = "shelf-pages"; more.textContent = `${date} · ${fa(pages)} صفحه`;
         b.append(name, more);
+        const source = SOURCES[file] ? `منبع: ${SOURCES[file]}` : "";
+        if (source) {
+          const from = document.createElement("span");
+          from.className = "shelf-source"; from.id = "source-" + file.replace(".pdf", ""); from.textContent = source;
+          b.append(from);
+          b.setAttribute("aria-describedby", from.id);
+        }
         // (each book keeps its own cloth and height; thick ones are bound, the thinnest are stapled booklets)
         const thick = Math.round(22 + Math.sqrt(pages) * 3.1);
         b.style.setProperty("--w", thick + "px");
@@ -1836,7 +1873,7 @@ const SHELF = [
         b.dataset.cloth = String((n * 5 + (n >> 3)) % 8);
         b.dataset.bind = pages >= 100 ? "hard" : pages < 12 ? "stapled" : "paper";
         b.setAttribute("aria-label", `باز کردن «${title}»، ${date}، ${fa(pages)} صفحه`);
-        const show = () => { about.textContent = `«${title}» — ${date} · ${fa(pages)} صفحه`; };
+        const show = () => { about.textContent = `«${title}» — ${date} · ${fa(pages)} صفحه${source && " — " + source}`; };
         b.addEventListener("pointerenter", show);
         b.addEventListener("focus", show);
         b.addEventListener("pointerleave", () => { about.textContent = idle; });
@@ -1844,10 +1881,10 @@ const SHELF = [
         slot.append(b);
         if (!i) {
           const tag = document.createElement("h3");
-          tag.textContent = /[۰-۹]/.test(group) ? group : "بی‌تاریخ";
+          tag.textContent = row === friends || /[۰-۹]/.test(group) ? group : "بی‌تاریخ";
           slot.append(tag);
         }
-        shelf.append(slot);
+        row.append(slot);
         n++;
       });
     }
@@ -1862,7 +1899,7 @@ const SHELF = [
     asList.addEventListener("click", () => { chosen = !view.classList.contains("as-list"); setList(chosen); });
     // (a long name on a thin spine gets smaller letters until it fits)
     const fit = () => {
-      for (const s of shelf.querySelectorAll(".shelf-name")) {
+      for (const s of view.querySelectorAll(".shelf-name")) {
         s.style.fontSize = "";
         if (view.classList.contains("as-list")) continue;
         for (let px = 14; px > 9 && (s.scrollHeight > s.clientHeight + 1 || s.scrollWidth > s.clientWidth + 1); px -= .5) s.style.fontSize = (px - .5) + "px";

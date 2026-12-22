@@ -38,6 +38,6 @@ Because only the release maintainer holds the private release signing key (`khan
 On macOS and Windows, Ketab Khan checks these folders in order when locating `models/`:
 1. `KHANA_MODELS` environment variable (if set)
 2. `models/` beside the executable (or `Contents/Resources/models/` inside `Ketab Khan.app`)
-3. Shared user data folder (`~/Library/Application Support/KhanaReader/models` on macOS, `%LOCALAPPDATA%\KhanaReader\models` on Windows)
+3. Shared user data folder (`~/Library/Application Support/Khana Reader Rust/models` on macOS, `%LOCALAPPDATA%\Khana Reader Rust\models` on Windows)
 
 Desktop users can also drop translation models (`nllb-200-600M` or `nllb-200-3.3B`) into `shared_models_dir/translate/` so even a Lite build gains offline translation without re-downloading the full bundle.

@@ -64,6 +64,7 @@ tools/ref_*.py
 tools/word_diff.py
 *.pdf
 !web/books/samad-*.pdf
+!web/books/friend-*.pdf
 *.epub
 *.mp3
 

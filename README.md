@@ -383,8 +383,7 @@ first; this page is a plain summary and not legal advice.
 The models and prebuilt libraries are too large for this repository; the credits list where each comes from.
 `tools/make_app.sh` builds the Mac app, `tools/make_release.sh` the three Mac downloads, and `android/build.sh` the Android app
 (`KHANA_LITE=1` for the Lite one). The Windows app is built by GitHub (`.github/workflows/windows.yml`), with every outside step
-pinned to an exact commit. A release of your own needs your own Android signing key. The code has unit tests (`cargo test --lib`)
-and a self-test that runs the real window (`KHANA_SELFTEST=<file>`).
+pinned to an exact commit. A release of your own needs your own Android signing key. The code has unit tests (`cargo test --lib`).
 
 ## Making Ketab Khan for another language
 

@@ -798,8 +798,6 @@ mod tests {
         assert!(say("podcasts").ends_with('s'), "{}", say("podcasts"));
     }
 
-    use super::*;
-
     #[test]
     fn shared_models_dir_and_translate_fallback() {
         let base = std::env::temp_dir().join(format!("khana-vocab-test-{}", std::process::id()));
