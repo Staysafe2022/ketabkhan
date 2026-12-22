@@ -216,6 +216,31 @@ fn delay(fails: u32) -> u64 {
 mod tests {
     use super::*;
 
+    // the hashes here are written by hand (no crate): checked against values from another implementation (Python's
+    // hashlib and hmac), with lengths on both sides of the padding and block boundaries
+    #[test]
+    fn hashes_match_known_values() {
+        for (data, want) in [
+            (Vec::new(), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+            (b"abc".to_vec(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+            (vec![b'a'; 55], "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318"),
+            (vec![b'a'; 56], "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a"),
+            (vec![b'a'; 64], "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"),
+            (vec![b'a'; 65], "635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0"),
+            (vec![b'a'; 200], "c2a908d98f5df987ade41b5fce213067efbcc21ef2240212a41e54b5e7c28ae5"),
+        ] {
+            assert_eq!(to_hex(&sha256(&data)), want, "sha256 of {} bytes", data.len());
+        }
+        assert_eq!(to_hex(&hmac_sha256(b"key", b"The quick brown fox jumps over the lazy dog")), "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8");
+        assert_eq!(to_hex(&hmac_sha256(&[b'k'; 100], b"message")), "1c28735416d320163f56f81bdbb83d651eed508d184e6b8b03662740a533293e");
+        let mut out = [0u8; 32];
+        pbkdf2_sha256(b"password", b"salt", 2, &mut out);
+        assert_eq!(to_hex(&out), "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43");
+        let mut out = [0u8; 40];
+        pbkdf2_sha256(b"passwordPASSWORDpassword", b"saltSALTsaltSALTsaltSALTsaltSALTsalt", 4096, &mut out);
+        assert_eq!(to_hex(&out), "348c89dbcbd32b2f32d814b8116e84cf2b17347ebc1800181c4e2a1fb8dd53e1c635518c7dac47e9");
+    }
+
     #[test]
     fn new_password_requires_eight_characters_and_accepts_eight() {
         let temp = crate::private_fs::TempDir::new().unwrap();
