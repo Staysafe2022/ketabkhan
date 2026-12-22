@@ -3023,6 +3023,30 @@ pub fn drop_running_paragraphs(paras: &mut Vec<String>, running: &[String]) {
     }
 }
 
+/// A typist's contact lines at the end of a text taken from the web («آدرس پستی: XX, UK۳ N۱BM …, London WC», «ایمل:»,
+/// «آدرس اینترنتی کتابخانه:»): the web addresses are never read, so what is left is a label, or a postal code spelled out
+/// letter by letter in the wrong language
+pub fn is_contact_line(p: &str) -> bool {
+    fullmatch(r"\s*(?:(?:آدرس\s+اینترنتی(?:\s+کتابخانه)?|آدرس\s+پستی|ای\u200c?میل|ایمیل|ایمل)\s*[:：]\s*)+[A-Za-z0-9۰-۹٠-٩,.\-/\s]*", p)
+}
+
+/// The paragraphs of a page without its contact lines (and the boxes with them, when they are kept paragraph by paragraph)
+pub fn drop_contact_lines(paras: &mut Vec<String>, boxes: &mut Vec<Vec<[f64; 5]>>) {
+    // (looked at as they will be read: the web addresses and the PDF's letter forms are gone by then; only a short
+    // paragraph with a colon can be one, so the rest are not cleaned twice)
+    let is_one = |p: &String| p.chars().count() < 260 && p.contains(':') && is_contact_line(&repair_default(p));
+    if !paras.iter().any(|p| is_one(p)) {
+        return;
+    }
+    let keep: Vec<bool> = paras.iter().map(|p| !is_one(p)).collect();
+    let mut k = keep.iter();
+    if boxes.len() == paras.len() {
+        let mut j = keep.iter();
+        boxes.retain(|_| *j.next().unwrap_or(&true));
+    }
+    paras.retain(|_| *k.next().unwrap_or(&true));
+}
+
 pub fn paragraphs_from_lines(lines: &[LLine]) -> Vec<String> {
     paragraphs_with_boxes(lines).0
 }
@@ -3465,6 +3489,21 @@ mod tests {
         assert_eq!(lone_yeh_to_its_word("گفت قصه ي من و دوست تازه ی من"), "گفت قصه\u{200c}ی من و دوست تازه\u{200c}ی من");
         assert_eq!(lone_yeh_to_its_word("به یمن رفت"), "به یمن رفت");
         assert_eq!(lone_yeh_to_its_word("\u{fed7}\u{febc}\u{feea} \u{64a} \u{fee3}\u{fee6}"), "\u{fed7}\u{febc}\u{feea}\u{200c}ی \u{fee3}\u{fee6}");
+    }
+
+    #[test]
+    fn a_typists_contact_lines_are_not_read() {
+        for t in ["آدرس اینترنتی کتابخانه: آدرس پستی: XX, UK۳ N۱BM IWSN, London WC", "ایمل:", "آدرس اینترنتی کتابخانه:", "ایمیل: ", "آدرس پستی: XX, UK۳ N۱BM Kargar, London WC"] {
+            assert!(is_contact_line(t), "{t}");
+        }
+        for t in ["بازنویس: یاشار آذری", "آدرس خانه‌ی او را پرسید.", "منبع: انتشارات روزبهان", "ایمل گفت: نه."] {
+            assert!(!is_contact_line(t), "{t}");
+        }
+        let mut paras: Vec<String> = ["متن", "ایمل:", "پایان"].iter().map(|s| s.to_string()).collect();
+        let mut boxes = vec![vec![[0.0; 5]], vec![[1.0; 5]], vec![[2.0; 5]]];
+        drop_contact_lines(&mut paras, &mut boxes);
+        assert_eq!(paras, ["متن", "پایان"]);
+        assert_eq!(boxes, vec![vec![[0.0; 5]], vec![[2.0; 5]]]);
     }
 
     #[test]

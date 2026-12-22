@@ -1191,7 +1191,8 @@ pub fn open_document_layout(name: &str, mut pages: Vec<(Vec<LayoutItem>, f64, f6
     let mut paras: Vec<Vec<String>> = Vec::with_capacity(lines.len());
     let mut boxes: Vec<Vec<Vec<[f64; 5]>>> = Vec::with_capacity(lines.len());
     for (l, _) in &lines {
-        let (p, b) = paragraphs_with_boxes(l);
+        let (mut p, mut b) = paragraphs_with_boxes(l);
+        crate::text::drop_contact_lines(&mut p, &mut b);
         paras.push(p);
         boxes.push(b);
     }
