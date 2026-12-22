@@ -1681,8 +1681,11 @@ $("moreTools").addEventListener('keydown', e => {
 $("helpBtn").onclick = $("welcomeHelp").onclick = () => openPanel("helpPanel");
 // The guide, heard: for someone who cannot see it, or would rather listen. Its cards are opened as a text in the
 // reader, so the usual buttons work on it (pause, back 15 seconds, next sentence). One card, or the whole guide.
+// (the key said in hints: «کامند» on a Mac, «کنترل» on Windows and on a phone's keyboard)
+const cmdWord = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) && !isAndroidShell() ? "کامند" : "کنترل";
 const keyNames = { "fn": "اف ان", "F2": "اف دو", "⌘⇧V": "کامند و شیفت و وی", "⌘⇧F": "کامند و شیفت و اف", "⌘I": "کامند و آی", "V": "وی", "I": "آی", "Option": "آپشن", "Space": "کلید فاصله", "Esc": "کلید اسکیپ", "Shift": "شیفت", "Ctrl": "کنترل", "⌘": "کامند", "←": "فلش چپ", "→": "فلش راست", "↑": "فلش بالا", "↓": "فلش پایین", "F1": "اف یک", "O": "او", "F": "اف" };
-const keySaid = k => k.replace(/⌘(?=\S)/, "⌘+").split("+").map(x => keyNames[x.trim()] || x.trim()).join(" و ");
+Object.assign(keyNames, { "⇧": "شیفت", "D": "دی", "L": "اِل", "G": "جی", "Enter": "اینتر", "Tab": "تب" });
+const keySaid = k => keyNames[k.trim()] || k.replace(/[⌘⇧](?=\S)/g, "$&+").split("+").map(x => keyNames[x.trim()] || x.trim()).filter(Boolean).join(" و ");
 function guideCardText(card) {
   const c = card.cloneNode(true);
   c.querySelectorAll(".guide-listen").forEach(b => b.remove());
@@ -2389,7 +2392,7 @@ async function addMark(p, text, at = null) {
   marks.list.sort((a, b) => a.page - b.page || a.p - b.p);
   await saveMarks();
   showMarks();
-  toast(`نشانه گذاشته شد، صفحه‌ی ${fa(page)}. برای دیدن نشانه‌ها و نوشتن یادداشت، اینجا یا کامند و شیفت و دی را بزنید.`, () => $("bookmarkBtn").click());
+  toast(`نشانه گذاشته شد، صفحه‌ی ${fa(page)}. برای دیدن نشانه‌ها و نوشتن یادداشت، اینجا یا ${cmdWord()} و شیفت و دی را بزنید.`, () => $("bookmarkBtn").click());
 }
 // a bookmark for the sentence being read now (or the top of the page shown): the button, ⌘D, the menu
 async function markHereNow() {
@@ -2409,7 +2412,7 @@ async function openMarks() {
   await $("bookmarkBtn").onclick();
   if (!$("bookmarkPanel").hidden) {
     const n = marks.list.length, first = $("marksList").querySelector(".mark-go");
-    announce(n ? `${fa(n)} نشانه. با کلید تب یا فلش‌ها میان آن‌ها بروید و برای خواندن از آنجا اینتر را بزنید.` : "هنوز نشانه‌ای نگذاشته‌اید. هنگام خواندن، کامند و دی نشانه می‌گذارد.");
+    announce(n ? `${fa(n)} نشانه. با کلید تب یا فلش‌ها میان آن‌ها بروید و برای خواندن از آنجا اینتر را بزنید.` : `هنوز نشانه‌ای نگذاشته‌اید. هنگام خواندن، ${cmdWord()} و دی نشانه می‌گذارد.`);
     if (first) { uiSpeech.quiet = first; first.focus(); } else $("markHere").focus();
   }
 }
@@ -3415,7 +3418,7 @@ function setSpeakUi(on) {
   setSetting("speakUi", !!on);
   if ($("speakUi")) $("speakUi").checked = !!on;
   ensureAudio();
-  if (on) sayUi("گفتن دکمه‌ها روشن شد. با کلید تب میان دکمه‌ها بروید و با کلید فاصله یا اینتر بزنید. کامند و آی می‌گوید کجا هستید. کامند و شیفت و وی گفتن دکمه‌ها را خاموش می‌کند.", { now: true, force: true });
+  if (on) sayUi(`گفتن دکمه‌ها روشن شد. با کلید تب میان دکمه‌ها بروید و با کلید فاصله یا اینتر بزنید. ${cmdWord()} و آی می‌گوید کجا هستید. ${cmdWord()} و شیفت و وی گفتن دکمه‌ها را خاموش می‌کند.`, { now: true, force: true });
   else { stopUiSpeech(); sayUi("گفتن دکمه‌ها خاموش شد.", { now: true, force: true }); }
 }
 // sound may start only from a key press or a click: the first one after the app opens wakes the spoken buttons' sound
@@ -3501,7 +3504,8 @@ function turnSoundFor(piece) {
   if (toneAt.doc === S.doc && toneAt.page === piece.page) return;
   const first = toneAt.doc !== S.doc;
   toneAt = { doc: S.doc, page: piece.page };
-  if (first) return;  // (the page reading starts on is not a turn)
+  // (the page reading starts on is not a turn; the chapters are looked up then, so a chapter's sound is known later)
+  if (first) { if (bookChapters.doc !== S.doc.id) loadChapters().catch(() => {}); return; }
   const chapter = bookChapters.doc === S.doc.id && bookChapters.list.some(c => (c.page | 0) === piece.page && c.title !== "آغاز کتاب");
   const nodes = turnTone(chapter, piece.t0 - (chapter ? 0.5 : 0.25), actx);
   nodes.forEach(n => { reader.sources.push(n); n.onended = () => { const k = reader.sources.indexOf(n); if (k >= 0) reader.sources.splice(k, 1); }; });
@@ -4096,7 +4100,7 @@ window.skipSentence = async function (dir) {
 function noteHeard(piece) {
   if (!S.doc || piece.p < 0) return;
   for (let k = heard.length - 1; k >= 0; k--) if (heard[k].doc !== S.doc || textOrder(heard[k], piece) >= 0) heard.splice(k, 1);
-  heard.push({ doc: S.doc, page: piece.page, p: piece.p, start: piece.start, t0: piece.t0, t1: piece.t1, chars: (String(piece.text || "").match(/[\p{L}\p{N}]/gu) || []).length });
+  heard.push({ doc: S.doc, run: reader.run, page: piece.page, p: piece.p, start: piece.start, t0: piece.t0, t1: piece.t1, chars: (String(piece.text || "").match(/[\p{L}\p{N}]/gu) || []).length });
   turnSoundFor(piece);
   if (heard.length > 120) heard.splice(0, heard.length - 120);
 }
@@ -4109,11 +4113,11 @@ function pieceNow() {
   const native = reader.nativePosition;
   if (native && native.para >= 0) return { page: native.page, p: native.para, start: native.start, end: native.end };
   const now = actx ? actx.currentTime : 0;
-  // (a reading just started, not yet heard: where it starts; what was heard before it is somewhere else)
+  // (a reading just started, not yet heard: where it starts; what was heard before it, in an earlier run, is elsewhere)
   const first = reader.playing[0];
-  return reader.playing.find(u => now >= u.t0 && now < u.t1) || (first && now < first.t0 ? first : null)
-    || (!reader.playing.length && reader.active && reader.queue[0] && !heard.some(h => h.doc === S.doc && h.t1 > now - 1) ? reader.queue[0] : null)
-    || heard.filter(h => h.doc === S.doc && h.t0 <= now).pop() || reader.queue[Math.max(0, reader.next - 1)] || null;
+  const mine = heard.filter(h => h.doc === S.doc && h.run === reader.run && h.t0 <= now).pop();
+  return reader.playing.find(u => now >= u.t0 && now < u.t1) || (first && now < first.t0 ? first : null) || mine
+    || (reader.active ? reader.queue[0] : null) || heard.filter(h => h.doc === S.doc && h.t0 <= now).pop() || null;
 }
 async function readAt(page, para, start, reason) {
   if (!S.doc) return;
@@ -4171,11 +4175,29 @@ window.stepBack = async function () {
   skipping = true;
   try {
     const now = actx ? actx.currentTime : 0, step = skipUnit();
-    const list = heard.filter(h => h.doc === S.doc && h.t0 <= now);
-    if (!list.length) return;
-    let k = list.length - 1, left = step - Math.max(0, Math.min(now, list[k].t1) - list[k].t0);
+    const list = heard.filter(h => h.doc === S.doc && h.run === reader.run && h.t0 <= now);
+    const piece = list.length ? list[list.length - 1] : pieceNow();
+    if (!piece || piece.p < 0) return;
+    let k = list.length - 1, left = step - (list.length ? Math.max(0, Math.min(now, piece.t1) - piece.t0) : 0);
     while (left > 0 && k > 0) { k--; left -= list[k].t1 - list[k].t0; }
-    const at = list[k];
+    let at = list.length ? list[Math.max(0, k)] : piece;
+    if (left > 0) {
+      // (more than was heard here: on back through the text, sentence by sentence, at this book's reading speed)
+      const done = heard.filter(h => h.doc === S.doc && h.t1 <= now && h.chars);
+      const secs = done.reduce((a, h) => a + (h.t1 - h.t0), 0), chars = done.reduce((a, h) => a + h.chars, 0);
+      const rate = secs > 4 && chars > 20 ? chars / secs : 13 * (Number(S.settings.speed) || 1);
+      let page = at.page, p = at.p, before = at.start;
+      for (let guard = 0; guard < 400 && left > 0; guard++) {
+        const paras = await parasOfPage(page);
+        if (p >= paras.length) p = paras.length - 1;
+        for (; p >= 0 && left > 0; p--, before = Infinity) {
+          const ss = spokenSentences(paras[p] || "").filter(s => /[\p{L}\p{N}]/u.test(s.text) && s.start < before).reverse();
+          for (const s of ss) { left -= (s.text.match(/[\p{L}\p{N}]/gu) || []).length / rate + 0.35; at = { page, p, start: s.start }; if (left <= 0) break; }
+        }
+        if (left <= 0 || page <= 1) break;
+        page--; p = Infinity; before = Infinity;
+      }
+    }
     const paras = reader.pageParas && reader.pageParas[at.page] || (at.page === S.page ? S.paras : await getParas(at.page));
     if (reader.run === undefined || !reader.active) return;
     if (at.page !== S.page) showPage(at.page, paras, true);
@@ -4221,8 +4243,7 @@ $("stepFwd").onclick = () => window.stepFwd();
 // the paragraph being read, again from its first word
 window.replayParagraph = async function () {
   if (!S.doc || !reader.active || skipping) return;
-  const now = actx ? actx.currentTime : 0;
-  const piece = reader.playing.find(u => now >= u.t0 && now < u.t1) || heard.filter(h => h.doc === S.doc && h.t0 <= now).pop() || reader.queue[Math.max(0, reader.next - 1)];
+  const piece = pieceNow();
   if (!piece || piece.p < 0) return;
   skipping = true;
   try {

@@ -346,13 +346,15 @@ pub fn unreadable_pages(pages: &[Vec<LayoutItem>]) -> Vec<bool> {
         let parts = w.split(['-', '’', '\'', '.']).all(|p| p.chars().skip(1).all(|c| !c.is_uppercase()) || p.chars().all(|c| !c.is_lowercase()));
         cs.iter().all(letter) && (small || parts)
     };
-    let share: Vec<Option<f64>> = pages
+    // (each page: how many pieces, and the share of them that are no word)
+    let counted: Vec<(usize, f64)> = pages
         .iter()
         .map(|p| {
             let seen: Vec<bool> = p.iter().flat_map(|i| split_ws(&i.s).into_iter().map(wordlike).collect::<Vec<_>>()).collect();
-            (seen.len() >= 30).then(|| seen.iter().filter(|g| !**g).count() as f64 / seen.len() as f64)
+            (seen.len(), if seen.is_empty() { 0.0 } else { seen.iter().filter(|g| !**g).count() as f64 / seen.len() as f64 })
         })
         .collect();
+    let share: Vec<Option<f64>> = counted.iter().map(|&(len, s)| (len >= 30).then_some(s)).collect();
     let (of, n) = (share.iter().flatten().count(), share.iter().flatten().filter(|s| **s >= 0.4).count());
     // A page whose letters the PDF gives only as «unknown» (�): its font has no table of letters, and nothing can be read
     // from it but the picture
@@ -361,7 +363,15 @@ pub fn unreadable_pages(pages: &[Vec<LayoutItem>]) -> Vec<bool> {
         let (all, bad) = cs.fold((0usize, 0usize), |(a, b), c| (a + 1, b + usize::from(c == '\u{fffd}' || c.is_control())));
         all >= 30 && bad * 2 > all
     });
-    share.into_iter().zip(unknown).map(|(s, u)| u || (n * 2 > of && s.is_some_and(|s| s >= 0.25))).collect()
+    // (in such a book a short page, a title page, has the same false letters: too few to weigh alone, so most of its
+    // pieces must be no word)
+    let bad_book = n * 2 > of;
+    share
+        .into_iter()
+        .zip(unknown)
+        .zip(counted)
+        .map(|((s, u), (len, short))| u || (bad_book && (s.is_some_and(|s| s >= 0.25) || ((3..30).contains(&len) && short >= 0.5))))
+        .collect()
 }
 
 #[cfg(test)]
@@ -370,6 +380,19 @@ mod tests {
 
     fn items(s: &str) -> Vec<LayoutItem> {
         s.split('|').enumerate().map(|(k, w)| LayoutItem { s: w.to_string(), x0: 10.0 * k as f64, top: 10.0, x1: 10.0 * k as f64 + 9.0, bot: 20.0, size: 10.0, rtl: false }).collect()
+    }
+
+    #[test]
+    fn the_title_page_of_a_book_of_false_letters_goes_to_the_ocr_too() {
+        // (a Persian scan read as English: «شش مقاله درباره‌ی شناخت و تاریخ» came out so)
+        let junk = "&X.rc.a oatc J o;o-:U gtoqlti\" .rK1,r;Lqe: r ;l^Ll^L;rl,tii; *il; :le{.ta d*r: , tf \"-* ;ta;l 6iy \"r\"-rl .r.,, lr.rK.l.^ ^\"Ct+ utr . srF o[Jt ts'l-r ur-l il dl,- ef I Olr<t olrao.r";
+        let page = items(&junk.split(' ').collect::<Vec<_>>().join("|"));
+        let title = items("4rU^|U;l,i;:|el_JU|9|\\.^e\"|Li^S|6oltl.lc");
+        let english_title = items("Six|Essays|on|Knowledge|and|History");
+        assert_eq!(unreadable_pages(&[title.clone(), page.clone(), page.clone(), english_title.clone()]), [true, true, true, false]);
+        // (a book of real words keeps its short pages as they are)
+        let good = items(&["knowledge"; 40].join("|"));
+        assert_eq!(unreadable_pages(&[title, good.clone(), good]), [false, false, false]);
     }
 
     #[test]

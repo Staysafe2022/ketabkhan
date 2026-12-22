@@ -1458,6 +1458,10 @@ const OCR_SCANNED_WORDS: &[(&str, &str)] = &[
     ("راست می‌کوبی", "راست می\u{200c}گویی"),
     ("فوج علی", "قوچ\u{200c}علی"),
     ("و فنی", "وقتی"),
+    // (the title page of «شش مقاله درباره‌ی شناخت و تاریخ»: the pen name «بهرنگ» in a hand-drawn letter, and «شش»)
+    ("یهونکک", "بهرنگ"),
+    ("بهونکک", "بهرنگ"),
+    ("شت مقاله", "شش مقاله"),
 ];
 
 /// The words above, one or two at a time, by whole words only; punctuation may hang on either side

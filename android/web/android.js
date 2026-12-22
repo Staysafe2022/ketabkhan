@@ -237,6 +237,14 @@ if (window.KHANA_NO_MIC) {
       if (!S.doc || pos.doc !== S.doc.id) { stopReading(false); return; }
       lastPosition = pos;
       reader.nativePosition = pos;
+      // the sound at a new page or chapter («turnSounds»): the phone reads, so the page hears it from here
+      if (S.settings && S.settings.turnSounds && pos.para >= 0 && typeof turnTone === 'function') {
+        if (pageTone.doc !== S.doc) { pageTone = { doc: S.doc, page: pos.page }; if (bookChapters.doc !== S.doc.id) loadChapters().catch(() => {}); }
+        else if (pos.page !== pageTone.page) {
+          pageTone.page = pos.page;
+          turnTone(bookChapters.doc === S.doc.id && bookChapters.list.some(c => (c.page | 0) === pos.page && c.title !== 'آغاز کتاب'));
+        }
+      }
       if (pos.needPicturePage && pos.needPicturePage !== window._khanaGivingPic && typeof givePicture === 'function') {
         const picPage = pos.needPicturePage;
         window._khanaGivingPic = picPage;
@@ -274,6 +282,7 @@ if (window.KHANA_NO_MIC) {
     finally { polling = false; }
     if (reader.run === run && reader.active) timer = setTimeout(() => poll(run), 220);
   }
+  let pageTone = { doc: null, page: 0 };
   readFrom = async function (para, offset = 0, opts = {}) {
     // (finishing: a new voice or speed: the phone ends the sentence being heard by itself, so it is not stopped here)
     const exact = finishing; finishing = false;
@@ -282,6 +291,7 @@ if (window.KHANA_NO_MIC) {
     if (!S.doc) return;
     const run = reader.run, doc = S.doc, settings = { ...S.settings }, first = S.page;
     startAt = { page: first, para, start: offset, end: offset };
+    pageTone = { doc: null, page: 0 };  // (where reading starts, or was moved to, is not a page turn)
     reader.active = true; reader.paused = false; setPlayButton();
     const initReason = opts.reason || 'در حال آماده‌سازی صدا…';
     if (window.setReadingWait) window.setReadingWait(initReason);
