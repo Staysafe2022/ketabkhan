@@ -158,10 +158,9 @@ fn ocr_candidate_better(native: &[String], ocr: &[String]) -> bool {
     let ocr_words = word_count(ocr);
     // A text layer that is not Persian at all (a font whose letters map to the wrong ones: «آگبٛی ْ ک ٚ»): its broken
     // letters count as many words, so OCR's real words are not held to that count, only to being clearly better
-    if let (Some(a), Some(b)) = (known_ratio(native), known_ratio(ocr)) {
-        if a < UNREADABLE_BELOW && ocr_words >= 30 && b >= a + 0.3 {
-            return true;
-        }
+    if let (Some(a), Some(b)) = (known_ratio(native), known_ratio(ocr))
+        && a < UNREADABLE_BELOW && ocr_words >= 30 && b >= a + 0.3 {
+        return true;
     }
     if ocr_words < 8 || ocr_words * 10 < native_words * 7 {
         return false;
@@ -555,8 +554,8 @@ impl Document {
                 if let Some(r) = st.translated.get(&n) {
                     return r.clone();
                 }
-                if !st.partial.contains_key(&n) {
-                    st.partial.insert(n, Vec::new());
+                if let std::collections::hash_map::Entry::Vacant(e) = st.partial.entry(n) {
+                    e.insert(Vec::new());
                     break;
                 }
             }
@@ -758,12 +757,11 @@ pub fn docx_paragraphs(data: &[u8]) -> Result<Vec<String>, String> {
         return Err("این فایل Word خیلی بزرگ یا غیرعادی است.".into());
     }
     let mut main = "word/document.xml".to_string();
-    if let Some(rels) = zip_read(&mut z, "_rels/.rels") {
-        if let Ok(x) = roxmltree::Document::parse_with_options(&rels, crate::ebook::xml_options(false)) {
-            for r in x.descendants().filter(|n| n.tag_name().name() == "Relationship") {
-                if r.attribute("Type").unwrap_or("").ends_with("/officeDocument") {
-                    main = r.attribute("Target").unwrap_or("").trim_start_matches('/').to_string();
-                }
+    if let Some(rels) = zip_read(&mut z, "_rels/.rels")
+        && let Ok(x) = roxmltree::Document::parse_with_options(&rels, crate::ebook::xml_options(false)) {
+        for r in x.descendants().filter(|n| n.tag_name().name() == "Relationship") {
+            if r.attribute("Type").unwrap_or("").ends_with("/officeDocument") {
+                main = r.attribute("Target").unwrap_or("").trim_start_matches('/').to_string();
             }
         }
     }
@@ -887,7 +885,7 @@ pub fn pptx_pages(data: &[u8]) -> Result<Vec<Vec<String>>, String> {
             let cells: Vec<String> = tr
                 .children()
                 .filter(|c| is(c, "tc"))
-                .map(|c| strip(&c.descendants().filter(|p| is(p, "p")).map(|p| ptext(p)).collect::<Vec<_>>().join(" ")).to_string())
+                .map(|c| strip(&c.descendants().filter(|p| is(p, "p")).map(&ptext).collect::<Vec<_>>().join(" ")).to_string())
                 .collect();
             if cells.iter().any(|c| !c.is_empty()) {
                 rows.push(cells.iter().filter(|c| !c.is_empty()).cloned().collect::<Vec<_>>().join(" | "));
@@ -919,6 +917,10 @@ pub fn pptx_pages(data: &[u8]) -> Result<Vec<Vec<String>>, String> {
         body.extend(rows);
         pages.push(body);
     }
+    // (a book of no pages: the window asked for page 1 and showed «wrong page number»)
+    if pages.is_empty() {
+        return Err("در این فایل پاورپوینت اسلایدی پیدا نشد.".into());
+    }
     Ok(pages)
 }
 
@@ -927,38 +929,37 @@ fn decode_html_entities(s: &str) -> String {
     let b = s.as_bytes();
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'&' {
-            if let Some(semi) = b[i + 1..b.len().min(i + 16)].iter().position(|&c| c == b';') {
-                let ent = &s[i + 1..i + 1 + semi];
-                let rep: Option<char> = match ent {
-                    "amp" => Some('&'),
-                    "lt" => Some('<'),
-                    "gt" => Some('>'),
-                    "quot" => Some('"'),
-                    "apos" | "#39" => Some('\''),
-                    "nbsp" => Some(' '),
-                    "zwnj" => Some('\u{200c}'),
-                    "zwj" => Some('\u{200d}'),
-                    "laquo" => Some('«'),
-                    "raquo" => Some('»'),
-                    "ndash" => Some('–'),
-                    "mdash" => Some('—'),
-                    "hellip" => Some('…'),
-                    "lsquo" => Some('‘'),
-                    "rsquo" => Some('’'),
-                    "ldquo" => Some('“'),
-                    "rdquo" => Some('”'),
-                    _ if ent.starts_with("#x") || ent.starts_with("#X") => {
-                        u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
-                    }
-                    _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
-                    _ => None,
-                };
-                if let Some(ch) = rep {
-                    out.push(ch);
-                    i += semi + 2;
-                    continue;
+        if b[i] == b'&'
+            && let Some(semi) = b[i + 1..b.len().min(i + 16)].iter().position(|&c| c == b';') {
+            let ent = &s[i + 1..i + 1 + semi];
+            let rep: Option<char> = match ent {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" | "#39" => Some('\''),
+                "nbsp" => Some(' '),
+                "zwnj" => Some('\u{200c}'),
+                "zwj" => Some('\u{200d}'),
+                "laquo" => Some('«'),
+                "raquo" => Some('»'),
+                "ndash" => Some('–'),
+                "mdash" => Some('—'),
+                "hellip" => Some('…'),
+                "lsquo" => Some('‘'),
+                "rsquo" => Some('’'),
+                "ldquo" => Some('“'),
+                "rdquo" => Some('”'),
+                _ if ent.starts_with("#x") || ent.starts_with("#X") => {
+                    u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
                 }
+                _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
+                _ => None,
+            };
+            if let Some(ch) = rep {
+                out.push(ch);
+                i += semi + 2;
+                continue;
             }
         }
         let ch = s[i..].chars().next().unwrap();
@@ -1142,6 +1143,15 @@ mod odt_tests {
     }
 
     #[test]
+    fn a_powerpoint_without_slides_says_so() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("ppt/presentation.xml", SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"<p/>").unwrap();
+        let data = zip.finish().unwrap().into_inner();
+        assert!(pptx_pages(&data).is_err());
+    }
+
+    #[test]
     fn odt_preserves_inline_text_and_extracts_nested_paragraph_once() {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         zip.start_file("content.xml", SimpleFileOptions::default()).unwrap();
@@ -1185,7 +1195,8 @@ pub fn textutil_paragraphs(data: &[u8], ext: &str) -> Result<Vec<String>, String
     let tmp = crate::private_fs::TempDir::new().map_err(|e| e.to_string())?;
     let src = tmp.join(format!("input{ext}"));
     let dst = tmp.join("output.txt");
-    let res = (|| {
+    
+    (|| {
         std::fs::write(&src, data).map_err(|e| e.to_string())?;
         let st = std::process::Command::new("/usr/bin/textutil")
             .args(["-format", fmt, "-convert", "txt", "-encoding", "UTF-8", "-output"])
@@ -1198,8 +1209,7 @@ pub fn textutil_paragraphs(data: &[u8], ext: &str) -> Result<Vec<String>, String
         }
         let b = std::fs::read(&dst).map_err(|e| e.to_string())?;
         Ok(split_paragraphs(&String::from_utf8_lossy(&b)))
-    })();
-    res
+    })()
 }
 
 pub fn open_document_layout(name: &str, mut pages: Vec<(Vec<LayoutItem>, f64, f64, bool)>, engines: Arc<Engines>) -> Arc<Document> {
@@ -1305,7 +1315,7 @@ pub fn open_document_layout(name: &str, mut pages: Vec<(Vec<LayoutItem>, f64, f6
     let native_fallbacks: Vec<(usize, Vec<String>)> = hybrid_ocr_pages
         .iter()
         .enumerate()
-        .filter_map(|(n, suspect)| suspect.then(|| (n + 1, paras[n].clone())))
+        .filter(|&(_n, suspect)| *suspect).map(|(n, _suspect)| (n + 1, paras[n].clone()))
         .collect();
     let para_boxes: Vec<(f64, f64, Vec<Vec<[f64; 5]>>)> = dims.into_iter().zip(boxes).map(|((w, h), b)| (w, h, b)).collect();
     let mut doc = Document::new(name, paras, fix, marks, engines, Some(scan_images));

@@ -398,7 +398,7 @@ impl Speech {
         eng.g2p.set_lexicon(&pairs);
         eng.natural.store(settings.get("naturalTone").and_then(|v| v.as_bool()).unwrap_or(true), Ordering::Relaxed);
         tts::set_comma_pause(settings.get("commaPause").and_then(|v| v.as_str()).unwrap_or("short"));
-        let recent = self.last_play.lock().unwrap().map_or(false, |t| t.elapsed() < Duration::from_secs(30));
+        let recent = self.last_play.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(30));
         let workers = if cfg!(shell) { tts::export_slots() } else if recent { 3 } else { 5 };
         let workers = std::env::var("KHANA_WORKERS").ok().and_then(|v| v.parse::<usize>().ok()).filter(|n| (1..=8).contains(n)).unwrap_or(workers);
         let mut a = if poetry {
@@ -466,7 +466,7 @@ impl Speech {
         let batch_limit = if cfg!(shell) { Turn::room().max(mobile_slots) } else { Turn::room() };
         let _turn = Turn::take(&self.busy, batch_limit, Some(&self.reading), cancel)?;
         let started = Instant::now();
-        let recent = self.last_play.lock().unwrap().map_or(false, |t| t.elapsed() < Duration::from_secs(30));
+        let recent = self.last_play.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(30));
         let workers = if cfg!(shell) { mobile_slots } else if recent { 4 } else { 6 };
         let workers = std::env::var("KHANA_WORKERS").ok().and_then(|v| v.parse::<usize>().ok()).filter(|n| (1..=8).contains(n)).unwrap_or(workers);
         let mut a = eng.synthesize_planned(sentences, id, wav, eff_speed, workers, false, false, None, Some(export), cancel)?;
@@ -499,7 +499,7 @@ impl<'a> Turn<'a> {
             if cancel() {
                 return Err("cancelled".to_string());
             }
-            if *n < limit && yield_to.map_or(true, |r| r.load(Ordering::SeqCst) == 0) {
+            if *n < limit && yield_to.is_none_or(|r| r.load(Ordering::SeqCst) == 0) {
                 break;
             }
             let (guard, _) = gate.1.wait_timeout(n, Duration::from_millis(60)).unwrap_or_else(|e| e.into_inner());
@@ -804,9 +804,8 @@ fn vowels_heard(word: &str, pcm: &[i16]) -> Result<Value, String> {
 static BOOK_CHAPTERS: Mutex<Option<(String, Arc<Vec<crate::chapters::Chapter>>)>> = Mutex::new(None);
 
 fn book_chapters(d: &Arc<Document>) -> Arc<Vec<crate::chapters::Chapter>> {
-    if let Some((id, ch)) = BOOK_CHAPTERS.lock().unwrap().as_ref() {
-        if *id == d.id { return ch.clone(); }
-    }
+    if let Some((id, ch)) = BOOK_CHAPTERS.lock().unwrap().as_ref()
+        && *id == d.id { return ch.clone(); }
     // A scanned book would need every page read by OCR to find its chapters
     let ch = if d.had_scans || d.is_typed.load(Ordering::Relaxed) || d.n_pages < 6 {
         Vec::new()
@@ -874,6 +873,19 @@ impl Drop for ListenAgain {
     }
 }
 
+/// A job whose thread dies of a programming error still ends: the window shows that it failed instead of a bar that
+/// waits for ever. Made first in each job, so that it is dropped last.
+struct EndsOnPanic(Arc<Job>);
+
+impl Drop for EndsOnPanic {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            *self.0.error.lock().unwrap_or_else(|e| e.into_inner()) = "خطای داخلی برنامه. دوباره امتحان کنید.".into();
+            *self.0.status.lock().unwrap_or_else(|e| e.into_inner()) = "error".into();
+        }
+    }
+}
+
 /// Whether a paragraph ends a sentence (so the next page starts a new one), going by its last mark.
 fn ends_sentence(p: &str) -> bool {
     let p = p.trim_end_matches(|c: char| c.is_whitespace() || "»\"'”’)]".contains(c));
@@ -914,6 +926,7 @@ fn export_step_groups(paras: &[String], rotate: bool) -> Vec<(usize, String)> {
 }
 
 fn run_job(job: Arc<Job>, r: Mp3Req) {
+    let _ends = EndsOnPanic(job.clone());
     JOBS_RUNNING.fetch_add(1, Ordering::SeqCst);
     let _listen = ListenAgain;
     tts::LISTEN.store(false, Ordering::Relaxed);
@@ -934,10 +947,9 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
         if !r.voices.is_empty() {
             let available = voices();
             for vid in &r.voices {
-                if let Some(spec) = Speech::export_voice(vid, r.speed, &available) {
-                    if !voice_specs.iter().any(|existing| existing.0 == spec.0) {
-                        voice_specs.push(spec);
-                    }
+                if let Some(spec) = Speech::export_voice(vid, r.speed, &available)
+                    && !voice_specs.iter().any(|existing| existing.0 == spec.0) {
+                    voice_specs.push(spec);
                 }
             }
         }
@@ -1162,7 +1174,7 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
                                     }
                                 };
                                 if cancel_ref() || abort_ref.load(Ordering::Relaxed) { return Ok(true); }
-                                if gap_scale != 1.0 { pcm = audio::scale_pauses(pcm, rate as usize, gap_scale); }
+                                if gap_scale != 1.0 { pcm = audio::scale_pauses(pcm, rate, gap_scale); }
                                 if !pcm.is_empty() {
                                     let speed = *vspeed;
                                     pcm.extend(std::iter::repeat_n(0f32, ((rate as f64 * 0.45 * pause_scale) / speed) as usize));
@@ -1357,6 +1369,7 @@ static VAZIRMATN: &[u8] = include_bytes!("../web/Vazirmatn.woff2");
 
 fn run_pdf_job(job: Arc<Job>, doc: Arc<Document>, first: usize, last: usize, opts: Opts) {
     use crate::ffi::typeset::Block;
+    let _ends = EndsOnPanic(job.clone());
     let _awake = crate::platform::awake(c"Ketab Khan is saving a translated PDF");
     let res = (|| -> Result<(), String> {
         *job.total_chars.lock().unwrap() = last + 1 - first;
@@ -1408,6 +1421,7 @@ fn run_pdf_job(job: Arc<Job>, doc: Arc<Document>, first: usize, last: usize, opt
 }
 
 fn run_epub_job(job: Arc<Job>, doc: Arc<Document>, first: usize, last: usize, opts: Opts) {
+    let _ends = EndsOnPanic(job.clone());
     let _awake = crate::platform::awake(c"Ketab Khan is saving an EPUB");
     let res = (|| -> Result<(), String> {
         *job.total_chars.lock().unwrap() = last + 1 - first;
@@ -1537,12 +1551,11 @@ fn pct_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
+        if b[i] == b'%' && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
+            out.push(v);
+            i += 3;
+            continue;
         }
         out.push(if b[i] == b'+' { b' ' } else { b[i] });
         i += 1;
@@ -1717,7 +1730,7 @@ impl App {
         if !path.starts_with("/api/") || !authed {
             return Reply { status: if path.starts_with("/api/") { 403 } else { 404 }, ctype: "text/plain", body: Vec::new(), headers: Vec::new() };
         }
-        let route = format!("{}_{}", &path[5..].replace('/', "_"), method.to_lowercase());
+        let route = format!("{}_{}", path[5..].replace('/', "_"), method.to_lowercase());
         self.lock.tick(crate::lock::now());
         if self.lock.is_locked() && !LOCK_OK.contains(&route.as_str()) {
             return Reply { status: 423, ..reply_json(&json!({"error": "برنامه قفل است.", "locked": true})) };
@@ -1899,14 +1912,13 @@ impl App {
                 crate::private_fs::wipe_and_remove(&my_voice());
                 crate::private_fs::wipe_and_remove(&settings_file());
                 wipe_recent_books();
-                if let Some(dir) = library_dir() {
-                    if let Ok(d) = std::fs::read_dir(&dir) {
-                        for e in d.flatten() {
-                            let fname = e.file_name().to_string_lossy().into_owned();
-                            let is_saved_pdf = !fname.starts_with('.') && fname.ends_with(".pdf") && e.path().is_file();
-                            if library_file(&fname).is_some() || is_saved_pdf {
-                                crate::private_fs::wipe_and_remove(&e.path());
-                            }
+                if let Some(dir) = library_dir()
+                    && let Ok(d) = std::fs::read_dir(&dir) {
+                    for e in d.flatten() {
+                        let fname = e.file_name().to_string_lossy().into_owned();
+                        let is_saved_pdf = !fname.starts_with('.') && fname.ends_with(".pdf") && e.path().is_file();
+                        if library_file(&fname).is_some() || is_saved_pdf {
+                            crate::private_fs::wipe_and_remove(&e.path());
                         }
                     }
                 }
@@ -2124,7 +2136,7 @@ impl App {
                 if !crate::asr::ready() {
                     return Err(bad("تشخیص گفتار در این نسخه نیست."));
                 }
-                if body.len() < 3200 || body.len() > 60 * 16000 * 2 || body.len() % 2 != 0 {
+                if body.len() < 3200 || body.len() > 60 * 16000 * 2 || !body.len().is_multiple_of(2) {
                     return Err(bad("صدای ضبط‌شده درست نیست."));
                 }
                 let pcm: Vec<i16> = body.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
@@ -2183,7 +2195,7 @@ impl App {
                     _ => None,
                 };
                 let mut text = crate::asr::transcribe16(&pcm, grammar.as_deref());
-                if matches!(mode, "cmd" | "yes") && !text.replace("[unk]", "").trim().is_empty() == false {
+                if matches!(mode, "cmd" | "yes") && text.replace("[unk]", "").trim().is_empty() {
                     text = crate::asr::transcribe16(&pcm, None);
                 } else if mode == "cmd" && crate::voice::command_word(&text).is_none() {
                     let free = crate::asr::transcribe16(&pcm, None);
@@ -2219,7 +2231,7 @@ impl App {
                     return Err(bad("زبان درست نیست."));
                 }
                 let audio: Vec<f32> = if q.get("pcm").is_some() {
-                    if body.len() < 3200 || body.len() > 2 * 3600 * 16000 * 2 || body.len() % 2 != 0 {
+                    if body.len() < 3200 || body.len() > 2 * 3600 * 16000 * 2 || !body.len().is_multiple_of(2) {
                         return Err(bad("صدای ضبط‌شده درست نیست."));
                     }
                     body.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect()
@@ -2574,10 +2586,9 @@ impl App {
                         if edits.len() >= 2000 { break; }
                         let name = entry.file_name().to_string_lossy().into_owned();
                         if !valid_edit_filename(&name) || !entry.path().is_file() { continue; }
-                        if let Ok(raw) = crate::vault::read_bytes(&entry.path()) {
-                            if let Ok(text) = String::from_utf8(raw) {
-                                edits.insert(name, Value::String(text));
-                            }
+                        if let Ok(raw) = crate::vault::read_bytes(&entry.path())
+                            && let Ok(text) = String::from_utf8(raw) {
+                            edits.insert(name, Value::String(text));
                         }
                     }
                 }
@@ -2667,6 +2678,20 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::{ends_sentence, export_step_groups, VOICES};
+
+    #[test]
+    fn a_job_that_crashes_ends_as_failed() {
+        let job = std::sync::Arc::new(super::Job::new("a.mp3".into(), "d".into(), 1, 1));
+        let inside = job.clone();
+        let r = std::thread::spawn(move || {
+            let _ends = super::EndsOnPanic(inside);
+            panic!("test");
+        })
+        .join();
+        assert!(r.is_err());
+        assert_eq!(*job.status.lock().unwrap(), "error");
+        assert!(!job.error.lock().unwrap().is_empty());
+    }
     use crate::asr;
     use crate::tts::{self, Engine};
     use crate::vocab::models_dir;
@@ -2796,10 +2821,9 @@ mod tests {
                     assert!(dur >= 2.2, "[{tag}] {} produced suspiciously short audio ({dur:.2}s) for: {s}", v.id);
                     total_audio_sec += dur;
                     let (score, probs) = asr::heard_score(&ph_joined, &pcm, tts::RATE);
-                    if let Some(sc) = score {
-                        if sc < min_score {
-                            min_score = sc;
-                        }
+                    if let Some(sc) = score
+                        && sc < min_score {
+                        min_score = sc;
                     }
                     for p in probs {
                         if p.starts_with('-') {

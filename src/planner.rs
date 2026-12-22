@@ -128,7 +128,7 @@ pub fn plan_phrases(sentence: &str, g2p: &LexiconG2P, tok: &SentencePiece) -> Re
             return *v;
         }
         let want = match normalize_for_model(&transliterate_text(tp)) {
-            Ok(n) => letter_words(&n.replace('؟', "").replace('?', "").replace(':', "")).len(),
+            Ok(n) => letter_words(&n.replace(['؟', '?', ':'], "")).len(),
             Err(e) => {
                 err.get_or_insert(e);
                 0
@@ -165,7 +165,7 @@ pub fn plan_phrases(sentence: &str, g2p: &LexiconG2P, tok: &SentencePiece) -> Re
                 continue;
             }
             let ph = number_rhythm(&ph);
-            let strong = prev_tp.as_deref().map_or(false, strong_end);
+            let strong = prev_tp.as_deref().is_some_and(strong_end);
             out.push((ph, if strong { STRONG_GAP } else { PHRASE_GAP }));
             prev_tp = Some(q);
         }
@@ -245,30 +245,26 @@ fn canonical_number_ph(w: &str) -> String {
 pub fn number_rhythm(ph: &str) -> String {
     let mut w: Vec<String> = split_ws(ph).iter().map(|s| canonical_number_ph(s)).collect();
     for i in 0..w.len() {
-        if let Some(base) = w[i].strip_suffix("e1") {
-            if number_word(base) {
-                w[i] = base.to_string();
-                continue;
-            }
+        if let Some(base) = w[i].strip_suffix("e1")
+            && number_word(base) {
+            w[i] = base.to_string();
+            continue;
         }
         let after_number = i >= 2 && (w[i - 1] == "?o" || w[i - 1] == "va") && number_word(&w[i - 2]);
         let before_number = (i + 2 < w.len() && (w[i + 1] == "?o" || w[i + 1] == "va") && number_rank_ez(&w[i + 2]).is_some())
             || (i + 1 < w.len() && number_rank(&w[i + 1]).is_some_and(|r| r >= 4));
-        if let Some(base) = number_with_e(&w[i]) {
-            if after_number || before_number {
-                w[i] = base.to_string();
-            }
+        if let Some(base) = number_with_e(&w[i])
+            && (after_number || before_number) {
+            w[i] = base.to_string();
         }
     }
     for i in 1..w.len() {
-        if w[i] == "va" {
-            if let (Some(r_prev), Some(r_next)) = (number_rank(&w[i - 1]), w.get(i + 1).and_then(|n| number_rank_ez(n))) {
-                if r_prev > r_next && !(r_prev == 2 && r_next == 1 && w[i + 1].len() >= 5) {
+        if w[i] == "va"
+            && let (Some(r_prev), Some(r_next)) = (number_rank(&w[i - 1]), w.get(i + 1).and_then(|n| number_rank_ez(n)))
+                && r_prev > r_next && !(r_prev == 2 && r_next == 1 && w[i + 1].len() >= 5) {
                     w[i] = "?o".to_string();
                     continue;
                 }
-            }
-        }
         if w[i] == "?o" && number_word(&w[i - 1]) && !w.get(i + 1).is_some_and(|n| number_rank_ez(n).is_some()) {
             w[i] = "va".to_string();
         }
@@ -284,19 +280,16 @@ pub fn number_atoms(words: &[String]) -> Vec<String> {
     ];
     let advance_num = |mut j: usize| -> usize {
         while j < words.len() {
-            if j + 1 < words.len() && words[j] == "?o" {
-                if let (Some(rp), Some(rn)) = (number_rank(&words[j - 1]), number_rank(&words[j + 1])) {
-                    if rp > rn {
+            if j + 1 < words.len() && words[j] == "?o"
+                && let (Some(rp), Some(rn)) = (number_rank(&words[j - 1]), number_rank(&words[j + 1]))
+                    && rp > rn {
                         j += 2;
                         continue;
                     }
-                }
-            }
-            if let (Some(rp), Some(rn)) = (number_rank(&words[j - 1]), number_rank(&words[j])) {
-                if rn >= 4 && rp < rn {
-                    j += 1;
-                    continue;
-                }
+            if let (Some(rp), Some(rn)) = (number_rank(&words[j - 1]), number_rank(&words[j]))
+                && rn >= 4 && rp < rn {
+                j += 1;
+                continue;
             }
             break;
         }
@@ -402,13 +395,13 @@ impl Chunker<'_> {
             if prev.len() > min_words {
                 if last.ends_with('1') {
                     bad = true;
-                } else if !left_bound && first.map_or(false, |f| f.ends_with('1')) {
+                } else if !left_bound && first.is_some_and(|f| f.ends_with('1')) {
                     bad = true;
                 } else if !left_bound && function_word(last) {
                     bad = true;
-                } else if !left_bound && first.map_or(false, conjunction) {
+                } else if !left_bound && first.is_some_and(conjunction) {
                     bad = true;
-                } else if !left_bound && last.ends_with('e') && first.map_or(false, |f| f.starts_with('?')) {
+                } else if !left_bound && last.ends_with('e') && first.is_some_and(|f| f.starts_with('?')) {
                     bad = true;
                 }
             }
@@ -468,10 +461,9 @@ impl Chunker<'_> {
         }
         // «…این | دفعه که تور مرد ماهیگیر را | در می‌برید»: a piece that short is said badly, and the cuts are in the wrong places
         let poor = |c: &[String]| c.len() >= 2 && c.iter().any(|p| self.n(p) < MIN_CHUNK_TOKENS || p.rsplit(' ').next().is_some_and(determiner));
-        if poor(&chunks) {
-            if let Some(better) = self.best_cuts(&words).filter(|b| b.len() <= chunks.len() && !poor(b)) {
-                chunks = better;
-            }
+        if poor(&chunks)
+            && let Some(better) = self.best_cuts(&words).filter(|b| b.len() <= chunks.len() && !poor(b)) {
+            chunks = better;
         }
         chunks.into_iter().map(|c| spoken(&c)).collect()
     }

@@ -77,7 +77,7 @@ pub fn split_source_sentences(text: &str) -> Vec<String> {
         .collect();
     let mut out: Vec<String> = Vec::new();
     for p in parts {
-        if out.last().map_or(false, |l| search(ABBREV, l) || search(r"(?:(?:^|\s)[A-Z]|\.[A-Z][a-z]?)\.$", l)
+        if out.last().is_some_and(|l| search(ABBREV, l) || search(r"(?:(?:^|\s)[A-Z]|\.[A-Z][a-z]?)\.$", l)
             || (search(r"(?:^|\s)\d{1,2}\.$", l) && search(DATE_MONTH, &p))) {
             let l = out.last_mut().unwrap();
             l.push(' ');
@@ -214,7 +214,7 @@ fn collapse_echo(src: &str, fa: &str) -> String {
     }
     let toks = findall(r"[\x{0621}-\x{064A}\x{0671}-\x{06D3}\x{200c}]+", fa);
     let n = toks.len();
-    if n < 2 || n % 2 != 0 || n > 6 || toks[..n / 2] != toks[n / 2..] {
+    if n < 2 || !n.is_multiple_of(2) || n > 6 || toks[..n / 2] != toks[n / 2..] {
         return fa.to_string();
     }
     let mark = match src.trim_end().chars().last() {

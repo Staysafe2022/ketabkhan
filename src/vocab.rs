@@ -162,7 +162,7 @@ fn read_fst_symbols(path: &std::path::Path) -> Option<HashSet<String>> {
     for _ in 0..size {
         let n = i32_at(p)? as usize;
         let raw = d.get(p + 4..p + 4 + n)?;
-        let s = String::from_utf8_lossy(raw).replace('\u{fffd}', "").replace('\u{200c}', "");
+        let s = String::from_utf8_lossy(raw).replace(['\u{fffd}', '\u{200c}'], "");
         words.insert(s);
         p += 4 + n + 8;
     }
@@ -756,10 +756,9 @@ pub fn nllb_sp() -> Option<&'static SentencePiece> {
             models_dir().join("translate/sentencepiece.bpe.model"),
             models_dir().join("ocr/sentencepiece.bpe.model"),
         ] {
-            if p.is_file() {
-                if let Ok(sp) = SentencePiece::load(&p) {
-                    return Some(sp);
-                }
+            if p.is_file()
+                && let Ok(sp) = SentencePiece::load(&p) {
+                return Some(sp);
             }
         }
         None

@@ -180,11 +180,10 @@ impl SentencePiece {
                     break;
                 }
                 pos ^= offset(unit);
-                if has_leaf(unit) {
-                    if let Some(&leaf) = a.get(pos) {
-                        longest = i + 1;
-                        value = val(leaf);
-                    }
+                if has_leaf(unit)
+                    && let Some(&leaf) = a.get(pos) {
+                    longest = i + 1;
+                    value = val(leaf);
                 }
             }
         }

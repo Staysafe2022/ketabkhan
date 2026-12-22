@@ -185,7 +185,7 @@ fn to_hex(b: &[u8]) -> String {
 }
 
 fn from_hex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !s.len().is_multiple_of(2) || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
@@ -435,11 +435,10 @@ impl Lock {
             return;
         }
         let last = s.last;
-        if let Some(r) = &s.rec {
-            if r.timeout > 0 && (now < last || now - last >= r.timeout as u64) {
-                s.locked = true;
-                crate::vault::clear_key();
-            }
+        if let Some(r) = &s.rec
+            && r.timeout > 0 && (now < last || now - last >= r.timeout as u64) {
+            s.locked = true;
+            crate::vault::clear_key();
         }
     }
 
@@ -576,7 +575,7 @@ impl Lock {
         let timeout = self.st().rec.as_ref().map_or(DEFAULT_TIMEOUT, |r| r.timeout);
         let rec = Stored { v: 1, salt: to_hex(&salt), iter: ITERATIONS, hash: to_hex(&hash), timeout, fails: 0, until: 0 };
         wipe::bytes(&mut hash);
-        let save_record = || self.save(&rec).map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.message()));
+        let save_record = || self.save(&rec).map_err(|e| std::io::Error::other(e.message()));
         let migration = if let Some(dir) = self.path.parent() {
             crate::vault::migrate_to_key(dir, old_key.as_ref(), &new_key, save_record)
         } else {

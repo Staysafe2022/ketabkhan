@@ -106,7 +106,7 @@ impl Edits {
     }
 
     pub fn load(path: &Path) -> Edits {
-        if std::fs::metadata(path).map_or(false, |m| m.len() > MAX_FILE_BYTES) {
+        if std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_FILE_BYTES) {
             return Edits::default();
         }
         let v: Value = match crate::vault::read_bytes(path).ok().and_then(|mut b| {

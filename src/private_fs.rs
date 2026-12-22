@@ -40,9 +40,9 @@ impl Drop for TempDir {
 
 /// Zero-overwrites a regular file and syncs before deleting to limit forensic remnants.
 pub fn wipe_and_remove(path: &Path) {
-    if let Ok(meta) = std::fs::symlink_metadata(path) {
-        if meta.file_type().is_file() && meta.len() > 0 {
-            if let Ok(mut file) = std::fs::OpenOptions::new().write(true).open(path) {
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && meta.file_type().is_file() && meta.len() > 0
+            && let Ok(mut file) = std::fs::OpenOptions::new().write(true).open(path) {
                 let buf = [0u8; 4096];
                 let mut left = meta.len();
                 while left > 0 {
@@ -54,8 +54,6 @@ pub fn wipe_and_remove(path: &Path) {
                 }
                 let _ = file.sync_all();
             }
-        }
-    }
     let _ = std::fs::remove_file(path);
 }
 

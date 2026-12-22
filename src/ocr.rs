@@ -198,7 +198,7 @@ fn mend_lines(page: &Ink, mut boxes: Vec<Rect>, lh: f64) -> Vec<Rect> {
                     continue;
                 }
                 let d = vgap(t, l);
-                if d <= 0.6 * lh && overlap(t, l) >= 0.5 * (t.x1 - t.x0) as f64 && best.map_or(true, |b| d < b.2) {
+                if d <= 0.6 * lh && overlap(t, l) >= 0.5 * (t.x1 - t.x0) as f64 && best.is_none_or(|b| d < b.2) {
                     best = Some((i, j, d));
                 }
             }
@@ -604,7 +604,7 @@ fn read_line(gray: &[u8], h: usize, w: usize, stretch: f64, faint: f64) -> Strin
     for c in 0..3 {
         for y in 0..oh2 {
             for xx in 0..ow2 {
-                x[(c * oh2 + y) * ow2 + xx] = ((im[y * ow + xx] / 255.0 - 0.5) / 0.5) as f32;
+                x[(c * oh2 + y) * ow2 + xx] = (im[y * ow + xx] / 255.0 - 0.5) / 0.5;
             }
         }
     }
@@ -802,6 +802,15 @@ fn median(v: &mut Vec<f64>) -> f64 {
     crate::audio::median(v)
 }
 
+/// Whether a block at the foot of a scanned column begins as a note does: with a star or dagger before a word, or with
+/// a number while printed smaller than the text above (a numbered point of the text is in the text's own print)
+fn starts_like_note(block: &[Line], above: &[Line]) -> bool {
+    let first = block[0].t.trim_start();
+    let height = |v: &[Line]| median(&mut v.iter().map(|l| l.bot - l.top).collect());
+    is_match_start(r"(?:[*∗✱⁎†‡]{1,2})(?![*∗✱⁎])\s*[-–—ـ]?\s*[«(\[]?\p{L}", first)
+        || is_match_start(r"[\(\[]?[\d۰-۹٠-٩]{1,3}\s*[\)\]\.\-–—]", first) && height(block) < 0.85 * height(above)
+}
+
 pub fn drop_footnotes(col: &[Line]) -> Vec<Line> {
     let mut col = col.to_vec();
     col.sort_by(|a, b| a.top.partial_cmp(&b.top).unwrap_or(std::cmp::Ordering::Equal));
@@ -816,7 +825,10 @@ pub fn drop_footnotes(col: &[Line]) -> Vec<Line> {
         if rest > 22 || col[i].top < 0.45 {
             break;
         }
+        // (a wide gap alone is no sign of notes: a scene break, «✵✵✵», holds no word and leaves one too, and the story
+        // went unread from there on; the block below the gap must also begin as a note does)
         if gaps[i - 1] > 2.0 * usual && col[i].x1 - col[i].x0 >= 0.6 * width && i >= 5
+            && starts_like_note(&col[i..], &col[..i])
             && !col[i..].iter().any(|l| search(r"[\[\]]\s*[\d۰-۹٠-٩]{1,3}\s*[\[\]]", &l.t))
         {
             col.truncate(i);
@@ -978,12 +990,11 @@ pub fn ocr_cover_names(gray: &[u8], w: usize, h: usize, trace: &mut Trace) -> Op
 
     let mut rtl_rows = 0;
     let recognized: Vec<_> = lines.into_iter().zip(marks).filter_map(|(mut line, marks)| {
-        if !marks.is_empty() {
-            if let Some(text) = read_slash_line(gray, w, h, &line, &marks) {
-                rtl_rows += usize::from(marks.len() >= 3);
-                line.t = text;
-                return Some(line);
-            }
+        if !marks.is_empty()
+            && let Some(text) = read_slash_line(gray, w, h, &line, &marks) {
+            rtl_rows += usize::from(marks.len() >= 3);
+            line.t = text;
+            return Some(line);
         }
         let text = read_box(gray, w, h, &line);
         if text.is_empty() || fullmatch(r"[\d۰-۹٠-٩\s\-–.]+", &text) {
@@ -1107,7 +1118,7 @@ fn read_box_with_margin(gray: &[u8], w: usize, h: usize, l: &Line, include_neigh
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub fn ocr_gray_traced(gray: &[u8], w: usize, h: usize, tr: &mut Trace) -> Vec<String> {
-    let mut lines = vision_lines(&gray, w, h);
+    let mut lines = vision_lines(gray, w, h);
     for l in lines.iter_mut() {
         if rtl(&l.t) {
             let read = read_box(gray, w, h, l);
@@ -1134,7 +1145,8 @@ pub fn drop_note_block(mut lines: Vec<Line>) -> Vec<Line> {
         }
         let above = median(&mut gaps[..i - 1].to_vec());
         let closer = i + 1 == lines.len() || (gaps[i].min(*gaps.get(i + 1).unwrap_or(&gaps[i])) < 0.85 * above && median(&mut gaps[i..].to_vec()) < 0.85 * above);
-        let numbered = lines[i..].iter().any(|l| is_match_start(r"\s*[\d۰-۹٠-٩*]", &l.t));
+        // (a note starts with its mark: a date or a page number further down, under a signature, makes no note of it)
+        let numbered = is_match_start(r"\s*[-–—(\[]?\s*[\d۰-۹٠-٩*∗✱]", &lines[i].t);
         let height = |v: &[Line]| median(&mut v.iter().map(|l| l.bot - l.top).collect());
         let width = |v: &[Line]| v.iter().map(|l| l.x1).fold(f64::MIN, f64::max) - v.iter().map(|l| l.x0).fold(f64::MAX, f64::min);
         let small = i + 1 < lines.len() && height(&lines[i..]) < 0.9 * height(&lines[..i]) && width(&lines[i..]) >= 0.9 * width(&lines[..i]);
@@ -1155,6 +1167,9 @@ pub fn finish_page(lines: Vec<Line>, tr: &mut Trace) -> Vec<String> {
         lines
     };
     let fixed = |paras: Vec<String>| -> Vec<String> { paras.into_iter().map(|p| if rtl(&p) { fix_ocr_farsi(&p) } else { p }).collect() };
+    // (a page number at the foot is never read, and it must not make the line over it look like a note in small print)
+    let mut lines = lines;
+    lines.retain(|l| !(l.top > 0.85 && fullmatch(r"[\d۰-۹٠-٩\s\-–—.]{1,8}", &l.t)));
     let all = clean(lines.clone());
     let lines = clean(drop_note_block(lines));
     tr.lines = lines.iter().map(|l| l.t.clone()).collect();
@@ -1206,7 +1221,7 @@ fn unlisted_word(w: &str) -> bool {
         !(w.ends_with("های") && word_cost(&best_swap(&format!("{h}ه"))) <= 12.0)
             && len(h) >= 3 && (known(h) || in_v(h)) && word_cost(&best_swap(h)) + 2.0 >= word_cost(h).min(18.0)
     });
-    (!in_v(w) || word_cost(w) >= 15.0) && (known(w) || ["ها", "های", "هایی", "هایش", "هاش", "هایم", "هایت"].iter().any(|s| plural(&s)))
+    (!in_v(w) || word_cost(w) >= 15.0) && (known(w) || ["ها", "های", "هایی", "هایش", "هاش", "هایم", "هایت"].iter().any(plural))
 }
 
 fn word_cost(w: &str) -> f32 {
@@ -1237,7 +1252,7 @@ fn min_rank(items: &[String], core: &str) -> Option<String> {
     let mut best: Option<(&String, (bool, f64, bool))> = None;
     for it in items {
         let r = rank(it, core);
-        if best.as_ref().map_or(true, |(_, br)| rank_lt(&r, br)) {
+        if best.as_ref().is_none_or(|(_, br)| rank_lt(&r, br)) {
             best = Some((it, r));
         }
     }
@@ -1367,24 +1382,21 @@ fn mend_word(w: &str) -> String {
     let common = |x: &str, most: f32| x.chars().count() >= 3 && cost(x) <= most;
     if whole >= 15.0 && !known {
         for head in ["م", "فی"] {
-            if let Some(rest) = w.strip_prefix(head) {
-                if search(r"(?:د|ند|م|یم)$", rest) && cost(&format!("می{rest}")).min(cost(rest)) <= 13.0 && rest.chars().count() >= 2 {
-                    return format!("می\u{200c}{rest}");
-                }
+            if let Some(rest) = w.strip_prefix(head)
+                && search(r"(?:د|ند|م|یم)$", rest) && cost(&format!("می{rest}")).min(cost(rest)) <= 13.0 && rest.chars().count() >= 2 {
+                return format!("می\u{200c}{rest}");
             }
         }
     }
-    if let Some(head) = w.strip_suffix('ی').filter(|h| !sounded_heh(h)) {
-        if head.ends_with('ه') && head.chars().count() >= 4 && whole >= 15.0 {
-            return format!("{}\u{200c}ی", mend_word(head));
-        }
+    if let Some(head) = w.strip_suffix('ی').filter(|h| !sounded_heh(h))
+        && head.ends_with('ه') && head.chars().count() >= 4 && whole >= 15.0 {
+        return format!("{}\u{200c}ی", mend_word(head));
     }
     if whole >= 15.0 && !known {
         for tail in OCR_GLUED_TAILS {
-            if let Some(head) = w.strip_suffix(tail) {
-                if common(head, 13.5) {
-                    return format!("{head}\u{200c}{tail}");
-                }
+            if let Some(head) = w.strip_suffix(tail)
+                && common(head, 13.5) {
+                return format!("{head}\u{200c}{tail}");
             }
         }
     }
@@ -1399,15 +1411,13 @@ fn mend_word(w: &str) -> String {
             }
         }
     }
-    if let Some(head) = w.strip_suffix("ترین") {
-        if common(head, 13.0) {
-            return format!("{head}\u{200c}ترین");
-        }
+    if let Some(head) = w.strip_suffix("ترین")
+        && common(head, 13.0) {
+        return format!("{head}\u{200c}ترین");
     }
-    if let Some(rest) = w.strip_prefix('و') {
-        if whole >= 15.0 && !known && common(rest, 13.0) {
-            return format!("و {rest}");
-        }
+    if let Some(rest) = w.strip_prefix('و')
+        && whole >= 15.0 && !known && common(rest, 13.0) {
+        return format!("و {rest}");
     }
     for tail in ["هایشان", "هایش", "هایی", "های", "ها"] {
         if let Some(head) = w.strip_suffix(tail) {
@@ -1419,34 +1429,29 @@ fn mend_word(w: &str) -> String {
             }
         }
     }
-    if let Some(head) = w.strip_suffix('ی').filter(|h| !sounded_heh(h)) {
-        if head.ends_with('ه') && common(head, 13.0) && whole >= 11.0 {
-            return format!("{head}\u{200c}ی");
-        }
+    if let Some(head) = w.strip_suffix('ی').filter(|h| !sounded_heh(h))
+        && head.ends_with('ه') && common(head, 13.0) && whole >= 11.0 {
+        return format!("{head}\u{200c}ی");
     }
     if whole >= 11.5 {
         for tail in OCR_TAILS {
-            if let Some(head) = w.strip_suffix(tail) {
-                if common(head, 13.0) {
-                    return format!("{head}\u{200c}{tail}");
-                }
+            if let Some(head) = w.strip_suffix(tail)
+                && common(head, 13.0) {
+                return format!("{head}\u{200c}{tail}");
             }
         }
     }
-    if let Some(head) = w.strip_suffix("هشده") {
-        if common(&format!("{head}ه"), 13.0) {
-            return format!("{head}ه\u{200c}شده");
-        }
+    if let Some(head) = w.strip_suffix("هشده")
+        && common(&format!("{head}ه"), 13.0) {
+        return format!("{head}ه\u{200c}شده");
     }
-    if let Some(rest) = w.strip_prefix("به") {
-        if !OCR_NOT_BE.contains(&w) && whole >= 11.4 && common(rest, 13.0) {
-            return format!("به\u{200c}{rest}");
-        }
+    if let Some(rest) = w.strip_prefix("به")
+        && !OCR_NOT_BE.contains(&w) && whole >= 11.4 && common(rest, 13.0) {
+        return format!("به\u{200c}{rest}");
     }
-    if let Some(rest) = w.strip_prefix("بی") {
-        if whole >= 13.5 && common(rest, 12.0) {
-            return format!("بی\u{200c}{rest}");
-        }
+    if let Some(rest) = w.strip_prefix("بی")
+        && whole >= 13.5 && common(rest, 12.0) {
+        return format!("بی\u{200c}{rest}");
     }
     w.to_string()
 }
@@ -1841,13 +1846,12 @@ fn join_split_words(t: &str) -> String {
     while i < words.len() {
         let a = words[i].trim_start_matches(MARKS);
         let b = words.get(i + 1).map(|b| b.trim_end_matches(MARKS)).unwrap_or("");
-        if i + 1 < words.len() && plain(a) && plain(b) {
-            if let Some(j) = join_halves(a, b, NOT_HALF) {
-                let (lead, tail) = (&words[i][..words[i].len() - a.len()], &words[i + 1][b.len()..]);
-                out.push(format!("{lead}{j}{tail}"));
-                i += 2;
-                continue;
-            }
+        if i + 1 < words.len() && plain(a) && plain(b)
+            && let Some(j) = join_halves(a, b, NOT_HALF) {
+            let (lead, tail) = (&words[i][..words[i].len() - a.len()], &words[i + 1][b.len()..]);
+            out.push(format!("{lead}{j}{tail}"));
+            i += 2;
+            continue;
         }
         out.push(words[i].to_string());
         i += 1;
@@ -2354,10 +2358,9 @@ fn fix_ocr_farsi_first(text: &str) -> String {
             core = rest;
         }
         let mut m2 = fullmatch_groups(r"(.+ه)(ای|است)", &core);
-        if let Some(g) = &m2 {
-            if !silent(g[1].as_deref().unwrap()) {
-                m2 = None;
-            }
+        if let Some(g) = &m2
+            && !silent(g[1].as_deref().unwrap()) {
+            m2 = None;
         }
         let plural = fullmatch_groups(r"(.+ها)(ی|ست)", &core);
         if let (Some(g2), Some(p)) = (&m2, &plural) {
@@ -2492,6 +2495,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_scene_break_low_on_a_scanned_page_does_not_end_it() {
+        // eleven lines of a tale, a hole where «✵✵✵» stood, then the next scene
+        let at = |t: &str, top: f64, h: f64| Line { t: t.into(), x0: 0.1, x1: 0.9, top, bot: top + h };
+        let page: Vec<Line> = (0..11).map(|k| at("این سطری از متن کتاب است که ادامه دارد", 0.08 + 0.05 * k as f64, 0.03)).collect();
+        let ends = |foot: Line| {
+            let mut lines = page.clone();
+            lines.push(foot);
+            drop_footnotes(&lines).len()
+        };
+        assert_eq!(ends(at("نباید خیال کرد که طبیبان یکباره نابود شدند", 0.72, 0.03)), 12);
+        assert_eq!(ends(at("۲- وزیر از چهره‌های منفی افسانه‌هاست", 0.72, 0.03)), 12);
+        assert_eq!(ends(at("*** من عاشق کوه‌ها پر سوگ است", 0.72, 0.03)), 12);
+        assert_eq!(ends(at("* سیر حکمت در اروپا، جلد ۲", 0.72, 0.03)), 11);
+        assert_eq!(ends(at("*- یا «گلیروخ» در لهجه‌های مختلف", 0.72, 0.03)), 11);
+        assert_eq!(ends(at("۱- سیر حکمت در اروپا، جلد ۲", 0.72, 0.02)), 11);
+    }
+
+    #[test]
+    fn a_page_number_under_the_last_line_takes_nothing_with_it() {
+        let at = |t: &str, x0: f64, top: f64, h: f64| Line { t: t.into(), x0, x1: 0.9, top, bot: top + h };
+        let mut page: Vec<Line> = (0..9).map(|k| at("این سطری از متن کتاب است که ادامه دارد", 0.1, 0.08 + 0.05 * k as f64, 0.03)).collect();
+        page.push(at("مجموعه‌ی مقاله‌ها تیر ۱۳۴۸", 0.1, 0.88, 0.028));
+        page.push(at("۱۰۷", 0.8, 0.915, 0.012));
+        let paras = finish_page(page, &mut Trace::default()).join(" ");
+        assert!(paras.contains("مقاله‌ها") && !paras.contains("۱۰۷"), "{paras}");
+    }
+
+    #[test]
+    fn a_signature_with_a_date_is_not_a_note() {
+        let at = |t: &str, x0: f64, top: f64| Line { t: t.into(), x0, x1: 0.9, top, bot: top + 0.022 };
+        let mut page: Vec<Line> = (0..9).map(|k| at("این سطری از متن کتاب است که ادامه دارد", 0.1, 0.08 + 0.05 * k as f64)).collect();
+        let signed = |mut page: Vec<Line>, foot: [&str; 3]| {
+            page.extend(foot.iter().enumerate().map(|(k, t)| at(t, 0.7, 0.60 + 0.025 * k as f64)));
+            drop_note_block(page).len()
+        };
+        assert_eq!(signed(page.clone(), ["بابک بهرامی", "مهد آزادی", "۱۹ مهر ۱۳۴۳"]), 12);
+        assert_eq!(signed(page.clone(), ["۱- «دئیدوخ» بر وزن می‌نوش.", "۲- «دئیدی» بر وزن مهری.", "و مانند این‌ها."]), 9);
+        page.truncate(9);
+        assert_eq!(signed(page, ["* نگاه کنید به کتاب", "تاریخ آزاد فکری", "صفحه‌ی ۱۰۷"]), 9);
+    }
+
+    #[test]
     fn sentence_running_from_right_page_to_left_page_is_one_paragraph() {
         // A two-page scan: right page read first; its last sentence goes on at the top of the left page
         let mut lines = Vec::new();
@@ -2527,7 +2572,7 @@ mod tests {
             return;
         }
         for s in ["سکه را باهاش خریدم و خوابم برد", "از تونل گذشت و درخت را برید", "هی داد زد و هی خندید", "خبر های تازه رسید", "او خواهد آمد و ما نخواهیم رفت", "کفترها را دید", "دانش آموز کار می‌کند"] {
-            let got = fix_ocr_farsi(s).replace('\u{200c}', "").replace(' ', "");
+            let got = fix_ocr_farsi(s).replace(['\u{200c}', ' '], "");
             assert_eq!(got, s.replace(['\u{200c}', ' '], ""), "{s}");
         }
     }

@@ -153,6 +153,24 @@ fn sounds(ph: &str) -> String {
     s
 }
 
+/// Old print joins «به» to the next word, and the model then reads one strange word («باو» bAv, not «به او»). Only
+/// these whole words: many ordinary words begin the same way («باور», «بابا»)
+const JOINED_POINTING: &[(&str, &str)] = &[
+    ("باو", "be?u"), ("بآن", "be?An"), ("بآنها", "be?AnhA"), ("باین", "be?in"), ("باینها", "be?inhA"), ("بایشان", "be?iSAn"),
+    ("بآنجا", "be?AnjA"), ("باینجا", "be?injA"), ("بآنسو", "be?Ansu"), ("باینسو", "be?insu"), ("بآنسوی", "be?Ansuye1"),
+    ("باینسوی", "be?insuye1"),
+];
+/// The same with a noun, which may still carry the «-e» that joins it to the next word
+const JOINED_NOUNS: &[(&str, &str)] = &[("بآب", "be?Ab"), ("بابرو", "be?abru"), ("بنابودی", "benAbudi"), ("بخانه", "bexAne"), ("بکوه", "bekuh")];
+
+fn joined(key: &str, cur: &str) -> Option<String> {
+    let key = key.replace('\u{200c}', "");
+    let find = |t: &[(&str, &'static str)]| t.iter().find(|x| x.0 == key).map(|x| x.1);
+    // (no «-e» after «او», «آن», «این»: the model put one after its strange word)
+    let p = find(JOINED_POINTING).map(|p| p.to_string()).or_else(|| find(JOINED_NOUNS).map(|p| keep_ezafe(cur, p)))?;
+    (p != cur).then_some(p)
+}
+
 fn listed(key: &str, cur: &str) -> Option<String> {
     type Map = std::collections::HashMap<String, &'static str>;
     static MAP: std::sync::OnceLock<Map> = std::sync::OnceLock::new();
@@ -446,7 +464,7 @@ pub fn mend(words: &[String], ph: String) -> String {
         if words[i].chars().any(|c| ('\u{064b}'..='\u{0652}').contains(&c) && c != '\u{0650}') || !related(&key, &pw[j], least) {
             continue;
         }
-        if let Some(p) = in_context(words, i, &pw[j]).or_else(|| listed(&key, &pw[j])).or_else(|| ending(&key, &pw[j])) {
+        if let Some(p) = joined(&key, &pw[j]).or_else(|| in_context(words, i, &pw[j])).or_else(|| listed(&key, &pw[j])).or_else(|| ending(&key, &pw[j])) {
             changed |= p != pw[j];
             pw[j] = p;
         }
@@ -466,6 +484,20 @@ mod tests {
 
     fn read(text: &str, ph: &str) -> String {
         mend(&text.split(' ').map(|s| s.to_string()).collect::<Vec<_>>(), ph.to_string())
+    }
+
+    #[test]
+    fn the_be_that_old_print_joins_to_a_word_is_said() {
+        assert_eq!(read("خم بابرو نیاورد", "xam bAbaru nayAvard"), "xam be?abru nayAvard");
+        assert_eq!(read("گفت باو", "goft bAv"), "goft be?u");
+        assert_eq!(read("باینسوی رود", "bAynsuye1 rud"), "be?insuye1 rud");
+        assert_eq!(read("بآنها گفت", "bAnhA goft"), "be?AnhA goft");
+        assert_eq!(read("بخانه رفت", "baxAne raft"), "bexAne raft");
+        assert_eq!(read("بآن سو", "bAne1 su"), "be?An su");
+        assert_eq!(read("بنابودی فرهنگ", "banAbudiye1 farhang"), "benAbudiye1 farhang");
+        // words that only look like it are left alone
+        assert_eq!(read("باور کرد", "bAvar kard"), "bAvar kard");
+        assert_eq!(read("بابا آمد", "bAbA ?Amad"), "bAbA ?Amad");
     }
 
     #[test]

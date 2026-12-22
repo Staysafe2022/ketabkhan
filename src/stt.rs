@@ -347,7 +347,7 @@ fn model() -> Result<&'static Mutex<Whisper>, String> {
 fn run(audio: &[f32], lang: &str) -> Result<(), String> {
     let vocab: Vec<String> = serde_json::from_slice(&std::fs::read(model_dir().join("vocabulary.json")).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let tag = format!("<|{lang}|>");
-    if !vocab.iter().any(|t| *t == tag) {
+    if !vocab.contains(&tag) {
         return Err("این زبان پشتیبانی نمی‌شود.".into());
     }
     let start = format!("<|startoftranscript|> {tag} <|transcribe|> <|notimestamps|>");

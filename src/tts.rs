@@ -772,29 +772,26 @@ impl Engine {
                     for (dst, init) in st.iter_mut().zip(&self.dec_init) {
                         match init {
                             Arr::F32(_, v) => {
-                                if let Ok((_, d)) = dst.try_extract_raw_tensor_mut::<f32>() {
-                                    if d.len() == v.len() {
-                                        d.copy_from_slice(v);
-                                        continue;
-                                    }
+                                if let Ok((_, d)) = dst.try_extract_raw_tensor_mut::<f32>()
+                                    && d.len() == v.len() {
+                                    d.copy_from_slice(v);
+                                    continue;
                                 }
                                 *dst = value_of(init);
                             }
                             Arr::Bool(_, v) => {
-                                if let Ok((_, d)) = dst.try_extract_raw_tensor_mut::<bool>() {
-                                    if d.len() == v.len() {
-                                        d.copy_from_slice(v);
-                                        continue;
-                                    }
+                                if let Ok((_, d)) = dst.try_extract_raw_tensor_mut::<bool>()
+                                    && d.len() == v.len() {
+                                    d.copy_from_slice(v);
+                                    continue;
                                 }
                                 *dst = value_of(init);
                             }
                             Arr::I64(_, v) => {
-                                if let Ok((_, d)) = dst.try_extract_raw_tensor_mut::<i64>() {
-                                    if d.len() == v.len() {
-                                        d.copy_from_slice(v);
-                                        continue;
-                                    }
+                                if let Ok((_, d)) = dst.try_extract_raw_tensor_mut::<i64>()
+                                    && d.len() == v.len() {
+                                    d.copy_from_slice(v);
+                                    continue;
                                 }
                                 *dst = value_of(init);
                             }
@@ -1127,11 +1124,10 @@ impl Engine {
         }
         let mut merged: Vec<(usize, usize)> = Vec::new();
         for (s, e) in out {
-            if let Some(m) = merged.last_mut() {
-                if s <= m.1 {
-                    m.1 = m.1.max(e);
-                    continue;
-                }
+            if let Some(m) = merged.last_mut()
+                && s <= m.1 {
+                m.1 = m.1.max(e);
+                continue;
             }
             merged.push((s, e));
         }
@@ -1233,7 +1229,7 @@ impl Engine {
                 }
             }
             if gap > 0.0 {
-                out.extend(std::iter::repeat(0f32).take((gap * RATE as f64) as usize));
+                out.extend(std::iter::repeat_n(0f32, (gap * RATE as f64) as usize));
             }
             out.extend(p);
         }
@@ -1430,7 +1426,7 @@ impl Engine {
             let intra_voice_ok = match (pitch_start, pitch_tail) {
                 (Some(ps), Some(pt)) => {
                     let shift_ok = (pt / ps).log2().abs() < 0.45;
-                    let usual_ok = usual.map_or(true, |u| {
+                    let usual_ok = usual.is_none_or(|u| {
                         (ps / u).log2().abs() < tail_tol && (pt / u).log2().abs() < tail_tol
                     });
                     shift_ok && usual_ok
@@ -1526,15 +1522,14 @@ impl Engine {
                         v.drain(..drop_n);
                     }
                 }
-                if let Some(pi) = pitch {
-                    if dur > 1.0 {
-                        let mut p = self.pitch.lock().unwrap();
-                        let v = p.entry(voice.id.to_string()).or_default();
-                        v.push(pi);
-                        if v.len() > 40 {
-                            let drop_n = v.len() - 40;
-                            v.drain(..drop_n);
-                        }
+                if let Some(pi) = pitch
+                    && dur > 1.0 {
+                    let mut p = self.pitch.lock().unwrap();
+                    let v = p.entry(voice.id.to_string()).or_default();
+                    v.push(pi);
+                    if v.len() > 40 {
+                        let drop_n = v.len() - 40;
+                        v.drain(..drop_n);
                     }
                 }
                 if let Some((memo, prompt)) = cache {
@@ -1561,7 +1556,7 @@ impl Engine {
             let b = |x: bool| if x { 1.0 } else { 0.0 };
             let key = [b(voiced_ok), b(same_voice), b(complete), b(hit_eos), b(words_ok), b(dur_ok), b(pace_ok), -(missing.len() as f64), heard.unwrap_or(1.0),
                        -(1.0 - ratio).abs(), if dead <= 0.35 { 0.0 } else { -dead }];
-            if best_key.map_or(true, |bk| key.partial_cmp(&bk) == Some(std::cmp::Ordering::Greater)) {
+            if best_key.is_none_or(|bk| key.partial_cmp(&bk) == Some(std::cmp::Ordering::Greater)) {
                 best = Some(speech.clone());
                 best_key = Some(key);
                 best_voiced = voiced_ok;
@@ -1589,20 +1584,19 @@ impl Engine {
                         v.drain(..n - 60);
                     }
                 }
-                if let Some(pi) = pitch {
-                    if dur > 1.0 {
-                        let mut p = self.pitch.lock().unwrap();
-                        let v = p.entry(voice.id.to_string()).or_default();
-                        v.push(pi);
-                        let n = v.len();
-                        if n > 40 {
-                            v.drain(..n - 40);
-                        }
+                if let Some(pi) = pitch
+                    && dur > 1.0 {
+                    let mut p = self.pitch.lock().unwrap();
+                    let v = p.entry(voice.id.to_string()).or_default();
+                    v.push(pi);
+                    let n = v.len();
+                    if n > 40 {
+                        v.drain(..n - 40);
                     }
                 }
                 return Ok(best.unwrap());
             }
-            if missing.len() == 1 && missing[0].ends_with('$') && heard.map_or(false, |h| h >= 0.85) {
+            if missing.len() == 1 && missing[0].ends_with('$') && heard.is_some_and(|h| h >= 0.85) {
                 cut_short += 1;
             }
             if cut_short >= 2 && best_voiced {
@@ -1614,20 +1608,17 @@ impl Engine {
             let repeats = last_wrong.as_ref() == Some(&wrong_now) && voiced_ok && same_voice;
             last_wrong = Some(wrong_now);
             if repeats && take >= 1 && best_voiced && best_complete {
-                if let Some((h, m)) = &best_heard {
-                    if !asr::heard_bad(*h, m) {
-                        return Ok(best.unwrap());
-                    }
+                if let Some((h, m)) = &best_heard
+                    && !asr::heard_bad(*h, m) {
+                    return Ok(best.unwrap());
                 }
                 break;
             }
-            if take >= 2 && best_voiced && best_same_voice && best_complete {
-                if let Some((h, m)) = &best_heard {
-                    if !asr::heard_bad(*h, m) {
+            if take >= 2 && best_voiced && best_same_voice && best_complete
+                && let Some((h, m)) = &best_heard
+                    && !asr::heard_bad(*h, m) {
                         return Ok(best.unwrap());
                     }
-                }
-            }
         }
         let words = split_ws(chunk);
         let split_headroom = if cfg!(shell) { 2.40 } else { 1.25 };
@@ -1643,19 +1634,18 @@ impl Engine {
                     return Ok(joined);
                 }
             }
-            if let Some((h, m)) = &best_heard {
-                if h.is_some() && asr::heard_bad(*h, m) && words.len() >= 2 && depth == 0 {
-                    let half = words.len() / 2;
-                    let a = self.generate_checked(voice, &words[..half].join(" "), rng, 1, None, cancel)?;
-                    let b = self.generate_checked(voice, &words[half..].join(" "), rng, 1, None, cancel)?;
-                    if !a.is_empty() && !b.is_empty() {
-                        let mut joined = a;
-                        joined.extend(std::iter::repeat_n(0f32, (RATE as f64 * 0.06) as usize));
-                        joined.extend(b);
-                        let (heard, missing) = asr::heard_score(chunk, &joined, RATE);
-                        if heard.is_some() && missing.len() <= m.len() {
-                            return Ok(joined);
-                        }
+            if let Some((h, m)) = &best_heard
+                && h.is_some() && asr::heard_bad(*h, m) && words.len() >= 2 && depth == 0 {
+                let half = words.len() / 2;
+                let a = self.generate_checked(voice, &words[..half].join(" "), rng, 1, None, cancel)?;
+                let b = self.generate_checked(voice, &words[half..].join(" "), rng, 1, None, cancel)?;
+                if !a.is_empty() && !b.is_empty() {
+                    let mut joined = a;
+                    joined.extend(std::iter::repeat_n(0f32, (RATE as f64 * 0.06) as usize));
+                    joined.extend(b);
+                    let (heard, missing) = asr::heard_score(chunk, &joined, RATE);
+                    if heard.is_some() && missing.len() <= m.len() {
+                        return Ok(joined);
                     }
                 }
             }

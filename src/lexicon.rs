@@ -19,7 +19,7 @@ pub fn collapse_loops(ph: &str) -> String {
         while i < words.len() {
             let unit: Vec<String> = words[i..(i + n).min(words.len())].to_vec();
             let mut k = 1;
-            while unit.len() == n && words.get(i + k * n..(i + (k + 1) * n).min(words.len())).map_or(false, |s| s == unit.as_slice()) {
+            while unit.len() == n && (words.get(i + k * n..(i + (k + 1) * n).min(words.len())) == Some(unit.as_slice())) {
                 k += 1;
             }
             if k >= 3 && unit.len() == n {
@@ -1601,10 +1601,9 @@ fn kaamel_dict() -> &'static HashMap<String, String> {
         use std::io::Read;
         let bytes = include_bytes!("kaamel_dict.zip");
         let mut text = String::new();
-        if let Ok(mut arc) = zip::ZipArchive::new(std::io::Cursor::new(&bytes[..])) {
-            if let Ok(mut f) = arc.by_index(0) {
-                let _ = f.read_to_string(&mut text);
-            }
+        if let Ok(mut arc) = zip::ZipArchive::new(std::io::Cursor::new(&bytes[..]))
+            && let Ok(mut f) = arc.by_index(0) {
+            let _ = f.read_to_string(&mut text);
         }
         let mut m = HashMap::with_capacity(115_000);
         for line in text.lines() {
@@ -1970,13 +1969,11 @@ impl LexiconG2P {
             |c| {
                 let (a_s, b_s) = (&c[1], &c[2]);
                 let bce = g(c, 3).unwrap_or("");
-                if bce.is_empty() && a_s.chars().count() == 4 && b_s.chars().count() == 4 {
-                    if let (Some(a), Some(b)) = (parse_digits(a_s), parse_digits(b_s)) {
-                        if (1000..=2100).contains(&a) && (1000..=2100).contains(&b) && a > b {
+                if bce.is_empty() && a_s.chars().count() == 4 && b_s.chars().count() == 4
+                    && let (Some(a), Some(b)) = (parse_digits(a_s), parse_digits(b_s))
+                        && (1000..=2100).contains(&a) && (1000..=2100).contains(&b) && a > b {
                             return format!("{b_s} تا {a_s}");
                         }
-                    }
-                }
                 format!("{a_s} تا {b_s}{bce}")
             },
         );
@@ -1986,7 +1983,7 @@ impl LexiconG2P {
             if let Some(re) = lex.1 {
                 for c in re.captures_iter(text.as_str()).flatten() {
                     let m = c.get(0).unwrap();
-                    let ph = lex.0.iter().find(|x| x.0 == &c[1]).map(|x| x.1.clone()).unwrap_or_default();
+                    let ph = lex.0.iter().find(|x| x.0 == c[1]).map(|x| x.1.clone()).unwrap_or_default();
                     // «ترس برش داشت», «خرد کردن»: another word than the list's, and `readings` knows it by its neighbours
                     if &c[1] == "برش" && ph == "boreS" && search(r"((ترس|فکر|خیال|شک|زود|دور و|سر و) برش$)", &text[..m.end()])
                         || &c[1] == "برش" && ph == "boreS" && search(r"^برش (گرد|برگرد|برمی|داشت|دار|می.?دار|می.?داشت|نگرد)", &text[m.start()..])
@@ -2015,10 +2012,9 @@ impl LexiconG2P {
                 "trans" => Some("terans".to_string()),
                 _ => latin_phonemes(m.as_str()),
             };
-            if let Some(ph) = ph_opt {
-                if !found.iter().any(|(a, b, _)| *a < m.end() && m.start() < *b) {
-                    found.push((m.start(), m.end(), ph));
-                }
+            if let Some(ph) = ph_opt
+                && !found.iter().any(|(a, b, _)| *a < m.end() && m.start() < *b) {
+                found.push((m.start(), m.end(), ph));
             }
         }
         if found.is_empty() {
@@ -2152,10 +2148,9 @@ impl LexiconG2P {
         // A very short word alone is sometimes guessed wrong («گل» → ole, «گر» → gorg); after «این» it is read right
         if words.len() == 1 && search(&format!("[{FA_LETTER}]"), text) && !consonants_ok(words[0], &ph) {
             let carried = self.base.phonemise(&format!("این {text}"), true)?;
-            if let [_, w] = split_ws(&carried)[..] {
-                if consonants_ok(words[0], w) {
-                    ph = w.to_string();
-                }
+            if let [_, w] = split_ws(&carried)[..]
+                && consonants_ok(words[0], w) {
+                ph = w.to_string();
             }
         }
         if words.len() >= 2 && words.len() <= 4 && split_ws(&ph).len() < words.len() && words.iter().all(|w| *w == words[0]) {
@@ -2314,7 +2309,7 @@ impl LexiconG2P {
             for (i, j) in align_words(&words, &phw) {
                 if EZAFE_PRONE.contains(&core(&words[i]).as_str()) && !phw[j].ends_with('1') && !phw[j].ends_with('e') {
                     let punct_after = sub(r"[^\w\u200c]+$", "", &words[i]) != words[i];
-                    let next_ok = words.get(i + 1).map_or(false, |n| !EZAFE_STOP.contains(&core(n).as_str()) && !core(n).is_empty());
+                    let next_ok = words.get(i + 1).is_some_and(|n| !EZAFE_STOP.contains(&core(n).as_str()) && !core(n).is_empty());
                     if !punct_after && next_ok {
                         phw[j] = format!("{}e1", phw[j]);
                     }

@@ -65,9 +65,8 @@ pub fn parse_entries(text: &str) -> Vec<(String, usize)> {
 fn clean_title(s: &str) -> String {
     let mut t = s.trim().to_string();
     // A section heading before the first entry of its section: «بخش سوم: گفت‌وگو - رضا نوری …»
-    if let Some(colon) = t.find(':') {
-        if let Some(dash) = t[colon..].find('-') { t = t[colon + dash..].to_string(); }
-    }
+    if let Some(colon) = t.find(':')
+        && let Some(dash) = t[colon..].find('-') { t = t[colon + dash..].to_string(); }
     let t = t.trim_matches(|c: char| c.is_whitespace() || "-–—/.…_·:".contains(c));
     let parts: Vec<&str> = t.split('/').map(str::trim).filter(|p| !p.is_empty()).collect();
     let t = parts.join(" - ");

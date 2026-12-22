@@ -189,10 +189,9 @@ fn pron_fix(w: &str) -> String {
         return v.to_string();
     }
     let bare = w.strip_suffix("ye1").filter(|b| b.ends_with(['A', 'u', 'i', 'o', 'e'])).or_else(|| w.strip_suffix("e1"));
-    if let Some(v) = bare.and_then(|b| lookup(G2P_PRON_FIX, b)) {
-        if !v.contains(' ') && !v.ends_with('1') {
-            return format!("{v}{}", if v.ends_with(['A', 'u', 'i', 'o', 'e']) { "ye1" } else { "e1" });
-        }
+    if let Some(v) = bare.and_then(|b| lookup(G2P_PRON_FIX, b))
+        && !v.contains(' ') && !v.ends_with('1') {
+        return format!("{v}{}", if v.ends_with(['A', 'u', 'i', 'o', 'e']) { "ye1" } else { "e1" });
     }
     w.to_string()
 }
@@ -305,12 +304,11 @@ impl OnnxG2P {
 
     fn decode_window(&self, w: &str) -> String {
         let out = self.decode_greedy(w);
-        if repeated_short(w, &out) {
-            if let Some(bare) = without_final_marks(w) {
-                let again = self.decode_greedy(bare);
-                if split_ws(&again).len() < split_ws(&out).len() {
-                    return again;
-                }
+        if repeated_short(w, &out)
+            && let Some(bare) = without_final_marks(w) {
+            let again = self.decode_greedy(bare);
+            if split_ws(&again).len() < split_ws(&out).len() {
+                return again;
             }
         }
         out
@@ -319,7 +317,7 @@ impl OnnxG2P {
     pub fn phonemise(&self, text: &str, keep_ezafe: bool) -> Result<String, String> {
         let t = transliterate_text(text);
         let t = normalize_for_model(&t)?;
-        let t = t.replace('؟', "").replace('?', "").replace(':', "");
+        let t = t.replace(['؟', '?', ':'], "");
         if let Some(cached) = self.memo.lock().unwrap().get(&t).cloned() {
             return Ok(if keep_ezafe { cached } else { cached.replace('1', "") });
         }

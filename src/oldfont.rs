@@ -447,7 +447,7 @@ mod tests {
     #[test]
     fn only_letters_without_names_go_to_the_ocr() {
         let bad = items(&"B_I|OJZ¿|ÏÃBIjÈ¿|fÄÍÌö|Ë|".repeat(12));
-        assert_eq!(unreadable_pages(&[bad.clone()]), [true]);
+        assert_eq!(unreadable_pages(std::slice::from_ref(&bad)), [true]);
         for good in ["Die|Geschichte|der|Müller-Lüdenscheidt|AG,|S.|12|", "The|U.S.|workers’|councils|(1936)|", "اثر|لنین|در|"] {
             assert_eq!(unreadable_pages(&[items(&good.repeat(12))]), [false], "{good}");
         }

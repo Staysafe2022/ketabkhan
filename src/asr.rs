@@ -134,10 +134,9 @@ pub fn heard_score(phonemes: &str, speech: &[f32], rate: usize) -> (Option<f64>,
             problems.push(format!("~{w}"));
         }
     }
-    if let Some((w0, unchecked)) = pairs.first() {
-        if !*unchecked && len(w0) == 1 && !hit[0] && !problems.iter().any(|p| p.ends_with('^')) {
-            problems.push(format!("-{w0}^"));
-        }
+    if let Some((w0, unchecked)) = pairs.first()
+        && !*unchecked && len(w0) == 1 && !hit[0] && !problems.iter().any(|p| p.ends_with('^')) {
+        problems.push(format!("-{w0}^"));
     }
     let extra: usize = sm.get_opcodes().iter().filter(|o| o.0 == Op::Insert).map(|o| o.4 - o.3).sum();
     if extra >= 4 {

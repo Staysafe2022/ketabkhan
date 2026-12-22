@@ -488,7 +488,7 @@ impl Judge<'_> {
 
     fn dp_segment(&self, chars: &[char], kc: &[char]) -> Option<Vec<String>> {
         let n = kc.len();
-        if n < 5 || n > 48 {
+        if !(5..=48).contains(&n) {
             return None;
         }
         let mut dp = vec![f32::INFINITY; n + 1];
@@ -1179,11 +1179,10 @@ fn caption_block(page: &[String], foot: bool) -> Option<usize> {
             k += 1;
             continue;
         }
-        if k > 0 {
-            if let Some(d) = (k..(k + 2).min(n)).find(|&d| is_caption(&page[at(d)])) {
-                k = d + 1;
-                continue;
-            }
+        if k > 0
+            && let Some(d) = (k..(k + 2).min(n)).find(|&d| is_caption(&page[at(d)])) {
+            k = d + 1;
+            continue;
         }
         return Some(at(k));
     }
@@ -1322,7 +1321,7 @@ pub fn decode_text(data: &[u8]) -> String {
     if let Ok(s) = std::str::from_utf8(d) {
         return s.to_string();
     }
-    if data.len() % 2 == 0 {
+    if data.len().is_multiple_of(2) {
         let (le, body) = if data.starts_with(b"\xff\xfe") {
             (true, &data[2..])
         } else if data.starts_with(b"\xfe\xff") {
@@ -1511,7 +1510,7 @@ pub fn fix_font_symbols(pages: Vec<Vec<String>>) -> (Vec<Vec<String>>, Vec<(char
                 continue;
             }
             let k = (common(r), hits(r));
-            if best.map_or(true, |(_, c, hh)| (k.0, k.1).partial_cmp(&(c, hh)) == Some(std::cmp::Ordering::Greater)) {
+            if best.is_none_or(|(_, c, hh)| (k.0, k.1).partial_cmp(&(c, hh)) == Some(std::cmp::Ordering::Greater)) {
                 best = Some((r, k.0, k.1));
             }
         }
@@ -1527,7 +1526,7 @@ pub fn fix_font_symbols(pages: Vec<Vec<String>>) -> (Vec<Vec<String>>, Vec<(char
         return (pages, fix);
     }
     let lig = rx(LIG_FA);
-    let is_fa = |s: &str| s.chars().next().map_or(false, |c| lig.is_match(&c.to_string()).unwrap_or(false));
+    let is_fa = |s: &str| s.chars().next().is_some_and(|c| lig.is_match(&c.to_string()).unwrap_or(false));
     let subp = |p: &str| -> String {
         let cs: Vec<char> = p.chars().collect();
         let mut out = String::new();
@@ -1599,10 +1598,9 @@ pub fn detect_language(pages: &[Vec<String>]) -> &'static str {
     let en = score(EN_WORDS);
     let nl = score(NL_WORDS);
     let other = OTHER_WORDS.iter().map(|(l, list)| (*l, score(list))).max_by_key(|x| x.1);
-    if let Some((l, n)) = other {
-        if n >= 4 && n * 2 > en * 3 && n > nl {
-            return l;
-        }
+    if let Some((l, n)) = other
+        && n >= 4 && n * 2 > en * 3 && n > nl {
+        return l;
     }
     if nl > en { "nl" } else { "en" }
 }
@@ -1851,6 +1849,8 @@ pub struct LLine {
     x0: f64,
     x1: f64,
     size: f64,
+    /// The raised footnote numbers taken out of this line's text
+    raised: Vec<u32>,
 }
 
 const CONNECTING_FORMS: &[(char, char)] = &[
@@ -2033,7 +2033,7 @@ fn is_number_piece(s: &str) -> bool {
 }
 
 pub fn drop_vertical_text(items: &mut Vec<LayoutItem>) -> usize {
-    let short = |i: &LayoutItem| { let n = i.s.trim().chars().count(); n >= 1 && n <= 4 && (i.x1 - i.x0) <= 1.6 * i.size };
+    let short = |i: &LayoutItem| { let n = i.s.trim().chars().count(); (1..=4).contains(&n) && (i.x1 - i.x0) <= 1.6 * i.size };
     let mut by_top: Vec<usize> = (0..items.len()).filter(|&k| !items[k].s.trim().is_empty()).collect();
     by_top.sort_by(|&a, &b| items[a].top.partial_cmp(&items[b].top).unwrap_or(std::cmp::Ordering::Equal));
     let tops: Vec<f64> = by_top.iter().map(|&k| items[k].top).collect();
@@ -2108,14 +2108,13 @@ pub fn mend_reversed_numbers(pages: &mut [Vec<LayoutItem>]) -> usize {
     let year = |d: &str| d.parse::<u32>().is_ok_and(|y| (1300..=1499).contains(&y) || (1800..=2099).contains(&y));
     let (mut back, mut fwd) = (0, 0);
     for it in pages.iter().flatten() {
-        if let Some((d, _)) = digits_of(&it.s) {
-            if d.len() == 4 {
-                let r: String = d.chars().rev().collect();
-                match (year(&d), year(&r)) {
-                    (false, true) => back += 1,
-                    (true, false) => fwd += 1,
-                    _ => {}
-                }
+        if let Some((d, _)) = digits_of(&it.s)
+            && d.len() == 4 {
+            let r: String = d.chars().rev().collect();
+            match (year(&d), year(&r)) {
+                (false, true) => back += 1,
+                (true, false) => fwd += 1,
+                _ => {}
             }
         }
     }
@@ -2449,8 +2448,13 @@ pub fn layout_lines(items: &[LayoutItem], page_h: f64) -> Vec<LLine> {
     let mut items: Vec<&LayoutItem> = items.iter().filter(|i| !strip(&i.s).is_empty() && i.bot > i.top).collect();
     let numbers = items.iter().filter(|i| i.s.chars().count() <= 6 && i.s.trim().chars().all(|c| c.is_numeric())).count();
     let marks: Vec<usize> = if numbers > 2000 { Vec::new() } else { (0..items.len()).filter(|&k| is_note_mark(items[k], &items)).collect() };
+    // (a raised footnote number is left out of the text, but its line remembers it: see cites_note)
+    let mut raised: Vec<(f64, f64, u32)> = Vec::new();
     for k in marks.into_iter().rev() {
-        items.remove(k);
+        let m = items.remove(k);
+        if let Some(n) = digits_value(strip(&m.s)) {
+            raised.push((m.top, m.bot, n));
+        }
     }
     items.sort_by(|a, b| a.top.partial_cmp(&b.top).unwrap_or(std::cmp::Ordering::Equal));
     let mut groups: Vec<Vec<&LayoutItem>> = Vec::new();
@@ -2733,6 +2737,7 @@ pub fn layout_lines(items: &[LayoutItem], page_h: f64) -> Vec<LLine> {
             x0: g.iter().map(|x| x.x0).fold(f64::MAX, f64::min),
             x1: g.iter().map(|x| x.x1).fold(f64::MIN, f64::max),
             size: sizes[sizes.len() / 2],
+            raised: raised.iter().filter(|r| r.0 < bot && r.1 > top).map(|r| r.2).collect(),
         });
     }
     order_side_columns(lines)
@@ -2797,7 +2802,7 @@ fn order_column_run(mut run: Vec<LLine>, rtl_page: bool, out: &mut Vec<LLine>) {
             let min_r = run.iter().filter(|m| m.x0 >= g - 1.0).map(|m| m.x0).fold(f64::MAX, f64::min);
             let gutter = min_r - max_l;
             let ok = (a >= 2 && b >= 2) || (run.len() >= 4 && gutter >= 1.5 * med_size);
-            if ok && best.map_or(true, |(_, bg)| gutter > bg) {
+            if ok && best.is_none_or(|(_, bg)| gutter > bg) {
                 best = Some((g, gutter));
             }
         }
@@ -2885,8 +2890,10 @@ fn is_footnote_cue(line: &str) -> bool {
     if note_number(line).is_some() {
         return true;
     }
+    // (the words of a note also begin ordinary sentences: «همان طور که», «نکته», «رک و راست», and a line of dialogue
+    // «ـ مادر». So each counts only in the form a note has: «همان، ص ۵», «ر.ک», «نک به», «ـ م.»)
     is_match_start(
-        r"\s*(?:\*{1,3}|†|‡|[\(\[]\s*[\d۰-۹٠-٩]{1,3}\s*[\)\]]|پانویس|پاورقی|همانجا|همان\s*جا|همان\b|ر\.?\s*ک\.?|نک\.?|مترجم\s*[:\-]|ـ\s*م\.?)",
+        r"\s*(?:\*{1,3}|†|‡|[\(\[]\s*[\d۰-۹٠-٩]{1,3}\s*[\)\]]|پانویس|پاورقی|همان(?:[\s\u{200c}]*جا|\s+(?:کتاب|منبع|مأخذ|ماخذ|اثر))?(?=\s*(?:[،,\.:;؛]|$|[\d۰-۹٠-٩]|صص?\.?\s*[\d۰-۹٠-٩]|صفحه))|ر\.\s*ک\.?|رک\s*[\.:]|نک(?:[\.:]|\s+به(?!\p{L}))|مترجم\s*[:\-]|ـ\s*م(?![\p{L}\u{200c}])\.?)",
         line,
     )
 }
@@ -2918,10 +2925,11 @@ pub fn drop_footnote_lines(lines: &mut Vec<LLine>, page_h: f64) -> Vec<u32> {
             && lines[..k].iter().filter(|l| !is_rule_line(&l.text)).count() >= 2
     }) {
         let below_lines = &lines[rule_idx + 1..];
+        // (a line drawn between two parts of a story is not a footnote line, however low: what is under it must look
+        // like a note)
         let looks_like_notes = !below_lines.is_empty()
             && below_lines.len() <= 18
-            && (below_lines.iter().any(|l| is_footnote_cue(&l.text) || l.size < body * 0.98)
-                || lines[rule_idx].top > 0.52 * page_h);
+            && below_lines.iter().any(|l| is_footnote_cue(&l.text) || l.size < body * 0.98);
         if looks_like_notes {
             numbers.extend(below_lines.iter().filter_map(|l| note_number(&l.text)));
             lines.truncate(rule_idx);
@@ -2974,6 +2982,9 @@ pub fn drop_footnote_lines(lines: &mut Vec<LLine>, page_h: f64) -> Vec<u32> {
         l.top > 0.55 * page_h
             && l.top - lines[idx - 1].bot >= 0.85 * body
             && is_footnote_cue(&l.text)
+            // Running text numbers its points too («۲- وزیر…»), and where paragraphs stand well apart they looked
+            // like notes and were never read: a numbered line starts notes only if the text above cites that number
+            && note_number(&l.text).is_none_or(|n| cites_note(&lines[..idx], n))
             && lines[idx..].len() <= 14
             && lines[idx..].iter().all(|u| u.size <= body * 1.02)
     }) {
@@ -2982,6 +2993,19 @@ pub fn drop_footnote_lines(lines: &mut Vec<LLine>, page_h: f64) -> Vec<u32> {
     }
     numbers.append(&mut mid_marks);
     numbers
+}
+
+/// Whether the text refers to footnote `n`: a raised number, a number set against a word («کلمه۱»), or one in
+/// brackets after a word («کلمه (۱)»)
+fn cites_note(lines: &[LLine], n: u32) -> bool {
+    lines.iter().any(|l| {
+        l.raised.contains(&n)
+            || drop_note_marks(&l.text, &[n]) != l.text
+            || rx(r#"\p{L}[»"”'’\)\]\.,،؛:]?([\d۰-۹٠-٩]{1,3})(?![\d۰-۹٠-٩\p{L}])|\S\s?[\(\)\[\]]\s*([\d۰-۹٠-٩]{1,3})\s*[\(\)\[\]]"#)
+                .captures_iter(&l.text)
+                .flatten()
+                .any(|c| c.get(1).or_else(|| c.get(2)).and_then(|d| digits_value(d.as_str())) == Some(n))
+    })
 }
 
 fn note_number(line: &str) -> Option<u32> {
@@ -3098,7 +3122,7 @@ pub fn drop_contact_lines(paras: &mut Vec<String>, boxes: &mut Vec<Vec<[f64; 5]>
     // (looked at as they will be read: the web addresses and the PDF's letter forms are gone by then; only a short
     // paragraph with a colon can be one, so the rest are not cleaned twice)
     let is_one = |p: &String| p.chars().count() < 260 && p.contains(':') && is_contact_line(&repair_default(p));
-    if !paras.iter().any(|p| is_one(p)) {
+    if !paras.iter().any(&is_one) {
         return;
     }
     let keep: Vec<bool> = paras.iter().map(|p| !is_one(p)).collect();
@@ -3676,6 +3700,62 @@ mod tests {
         assert_eq!(lines.len(), 4);
         assert!(lines[3].text.contains("آفتاب"));
         assert!(is_ornament_line("✵✵✵") && !is_ornament_line("* پانویس"));
+    }
+
+    #[test]
+    fn numbered_points_at_the_foot_of_a_page_are_read() {
+        // paragraphs set well apart, the second half of the page a numbered list: nothing above cites the numbers
+        let mut lines: Vec<LLine> = [("کتاب خوبی است و خواندنی.", 100.0), ("اما باید چند نکته گفت:", 118.0), ("۱- نخست این که فهرست ندارد.", 380.0),
+            ("و این کار را سخت می‌کند.", 398.0), ("۲- دوم این که چاپ آن بد است.", 440.0)].iter().map(|(t, y)| line(t, *y)).collect();
+        assert!(drop_footnote_lines(&mut lines, 600.0).is_empty());
+        assert_eq!(lines.len(), 5);
+    }
+
+    #[test]
+    fn a_numbered_note_the_text_cites_is_not_read() {
+        for cited in ["این واژه۱ را بعضی نمی‌دانند.", "این واژه (۱) را بعضی نمی‌دانند.", "این واژه ۱ را بعضی نمی‌دانند."] {
+            let mut lines: Vec<LLine> = [("کتاب خوبی است و خواندنی.", 100.0), (cited, 118.0), ("۱- واژه‌ای ترکی است.", 400.0)].iter().map(|(t, y)| line(t, *y)).collect();
+            assert_eq!(drop_footnote_lines(&mut lines, 600.0), vec![1], "{cited}");
+            assert_eq!(lines.len(), 2, "{cited}");
+        }
+        // the same with a raised number, which is not in the line's text by then; and a starred note needs no number
+        let item = |s: &str, x0: f64, x1: f64, top: f64, size: f64| LayoutItem { s: s.into(), x0, top, x1, bot: top + size, size, rtl: true };
+        let mut lines = layout_lines(&[item("کتاب خوبی است و خواندنی.", 50.0, 350.0, 100.0, 12.0), item("بعضی نمی‌دانند این واژه", 62.0, 350.0, 118.0, 12.0),
+            item("۱", 56.0, 61.0, 116.0, 8.0), item("۱- واژه‌ای ترکی است.", 50.0, 350.0, 400.0, 12.0)], 600.0);
+        assert_eq!(lines.len(), 3);
+        assert!(!lines[1].text.contains('۱'));
+        drop_footnote_lines(&mut lines, 600.0);
+        assert_eq!(lines.len(), 2);
+        let mut starred: Vec<LLine> = [("کتاب خوبی است و خواندنی.", 100.0), ("اما باید چند نکته گفت:", 118.0), ("* قلیچ: شمشیر", 400.0)].iter().map(|(t, y)| line(t, *y)).collect();
+        drop_footnote_lines(&mut starred, 600.0);
+        assert_eq!(starred.len(), 2);
+    }
+
+    #[test]
+    fn a_drawn_line_is_a_footnote_line_only_with_a_note_under_it() {
+        let after = |under: &str| {
+            let mut lines: Vec<LLine> = [("کتاب خوبی است و خواندنی.", 100.0), ("اما باید چند چیز گفت.", 118.0), ("_____", 380.0), (under, 400.0)].iter().map(|(t, y)| line(t, *y)).collect();
+            drop_footnote_lines(&mut lines, 600.0);
+            lines.len()
+        };
+        assert_eq!(after("فصل تازه‌ای از قصه آغاز شد."), 3);
+        assert_eq!(after("* نگاه کنید به کتاب."), 2);
+        assert_eq!(after("۱) تاریخ مشروطه، ص ۵."), 2);
+    }
+
+    #[test]
+    fn words_that_only_look_like_note_marks_are_read() {
+        let after = |foot: &str| {
+            let mut lines: Vec<LLine> = [("کتاب خوبی است و خواندنی.", 100.0), ("اما باید چند چیز گفت.", 118.0), (foot, 400.0)].iter().map(|(t, y)| line(t, *y)).collect();
+            drop_footnote_lines(&mut lines, 600.0);
+            lines.len()
+        };
+        for said in ["همان طور که گفتم کار آسان نیست.", "همانجا نشست و گریه کرد.", "نکته‌ی دیگر این است.", "رک و راست بگویم.", "ـ مادر، کجایی؟", "همان صمد است."] {
+            assert_eq!(after(said), 3, "{said}");
+        }
+        for note in ["همان، ص ۱۲.", "همانجا، ص ۴.", "همان ص ۱۲", "ر.ک. تاریخ مشروطه، ص ۵.", "نک به همان کتاب.", "ـ م.", "* نگاه کنید به کتاب."] {
+            assert_eq!(after(note), 2, "{note}");
+        }
     }
 
     #[test]

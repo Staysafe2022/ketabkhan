@@ -193,9 +193,8 @@ impl Drop for MigrationFile {
 fn rollback(files: &[MigrationFile], committed: usize) -> io::Result<()> {
     let mut first_error = None;
     for file in files[..committed].iter().rev() {
-        if let Err(error) = crate::private_fs::atomic_write(&file.path, &file.original) {
-            if first_error.is_none() { first_error = Some(error); }
-        }
+        if let Err(error) = crate::private_fs::atomic_write(&file.path, &file.original)
+            && first_error.is_none() { first_error = Some(error); }
     }
     match first_error {
         Some(error) => Err(io::Error::new(error.kind(), format!("migration failed and rollback failed: {error}"))),

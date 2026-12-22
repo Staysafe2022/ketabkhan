@@ -94,7 +94,7 @@ pub fn resample_poly(x: &[f32], up: usize, down: usize) -> Vec<f32> {
         return x.to_vec();
     }
     let n_in = x.len();
-    let n_out = n_in * up / down + usize::from(n_in * up % down != 0);
+    let n_out = n_in * up / down + usize::from(!(n_in * up).is_multiple_of(down));
     let max_rate = up.max(down);
     let half_len = 10 * max_rate;
     let mut h = firwin_kaiser(2 * half_len + 1, 1.0 / max_rate as f64, 5.0);
@@ -110,7 +110,7 @@ pub fn resample_poly(x: &[f32], up: usize, down: usize) -> Vec<f32> {
     }
     let mut hp = vec![0.0f64; n_pre_pad];
     hp.extend_from_slice(&h);
-    hp.extend(std::iter::repeat(0.0).take(n_post_pad));
+    hp.extend(std::iter::repeat_n(0.0, n_post_pad));
     let mut y = Vec::with_capacity(n_out);
     for k in n_pre_remove..n_pre_remove + n_out {
         let n = k * down;
@@ -276,10 +276,7 @@ pub fn is_digital_noise(x: &[f32], rate: usize) -> bool {
     }
     // Active-sample zero-crossing rate: speech ~0.04..0.24; broadband noise/metallic buzz >0.38
     let zcr = zc as f64 / active as f64;
-    if zcr > 0.38 {
-        return true;
-    }
-    false
+    zcr > 0.38
 }
 
 pub fn median(v: &mut [f64]) -> f64 {
