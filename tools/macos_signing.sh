@@ -7,14 +7,24 @@ MACOS_NOTARY_PROFILE="${MACOS_NOTARY_PROFILE:-}"
 macos_sign_code() {
   local path="$1"
   local entitlements="${2:-}"
-  local args=(--force --sign "$MACOS_SIGN_IDENTITY")
+  local args=(--force --sign "$MACOS_SIGN_IDENTITY" --options runtime)
+  local adhoc_entitlements="" status=0
   if [[ "$MACOS_SIGN_IDENTITY" != "-" ]]; then
-    args+=(--options runtime --timestamp)
+    args+=(--timestamp)
+  elif [[ -n "$entitlements" ]]; then
+    # An ad hoc signature has no Team ID, so library validation refuses even the app's own
+    # libraries. It is switched off for ad hoc builds only; Developer ID builds keep it.
+    adhoc_entitlements="$(mktemp)"
+    cp "$entitlements" "$adhoc_entitlements"
+    /usr/libexec/PlistBuddy -c "Add :com.apple.security.cs.disable-library-validation bool true" "$adhoc_entitlements"
+    entitlements="$adhoc_entitlements"
   fi
   if [[ -n "$entitlements" ]]; then
     args+=(--entitlements "$entitlements")
   fi
-  codesign "${args[@]}" "$path"
+  codesign "${args[@]}" "$path" || status=$?
+  [[ -z "$adhoc_entitlements" ]] || rm -f "$adhoc_entitlements"
+  return $status
 }
 
 macos_sign_dmg() {
