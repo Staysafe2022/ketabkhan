@@ -45,6 +45,13 @@ fi
 
 # 1. CTranslate2 (once)
 [ -f "$OUT/ct2/libctranslate2.a" ] || "$HERE/build_ct2.sh"
+# and the engine of the Hy-MT3 translator (compiled again only where its source changed); the Lite app has no translator
+rm -f "$OUT/jniLibs/arm64-v8a/"libkhana_llm_*.so
+if [ -z "${KHANA_LITE:-}" ]; then
+  bash "$ROOT/tools/build_llm.sh" android
+  mkdir -p "$OUT/jniLibs/arm64-v8a"
+  cp "$OUT/llm/"libkhana_llm_*.so "$OUT/jniLibs/arm64-v8a/"
+fi
 
 # 2. the Rust core
 export CC_aarch64_linux_android="$NDKB/aarch64-linux-android$API-clang"
@@ -107,6 +114,12 @@ find "$A" -name '.DS_Store' -delete
 # (as tools/make_app.sh: not the model's Python helper nor Vosk's own example)
 rm -f "$A/app/models/parsigo/model/normalize_fa.py"
 rm -rf "$A/app/models/translate/nllb-200-3.3B"
+# (Hy-MT3 in place of the small NLLB, whose list of word pieces it keeps: the reading of scanned pages asks it how words are built)
+if [ -f "$A/app/models/translate/hy-mt3-1.8b/model.gguf" ]; then
+  rm -rf "$A/app/models/translate/nllb-200-600M"
+  # (it is read inside the installed app, never copied out: Assets.kt. Named .so because zipalign puts only such files on a page of memory)
+  mv "$A/app/models/translate/hy-mt3-1.8b/model.gguf" "$A/app/models/translate/hy-mt3-1.8b/model.gguf.so"
+fi
 # (KHANA_PUBLIC=1: the public download, without the voices whose source is unknown)
 if [ -n "${KHANA_PUBLIC:-}" ]; then rm -rf "$A/app/models/voices"; fi
 rm -rf "$A/app/models/translate/nllb-200-1.3B"  # (the Mac's larger model: too heavy for a phone, 3.4 GB at its peak)
@@ -144,7 +157,7 @@ if [ -n "${KHANA_PUBLIC:-}" ] && [ -n "${KHANA_LITE:-}" ] && [ -n "${KHANA_NO_MI
 fi
 # (the models are compressed inside the APK: about a quarter less to download, where every megabyte costs; the app unpacks them
 # on its first start as before. resources.arsc stays uncompressed, as Android 11 and newer require)
-"$BT/aapt2" link -o "$OUT/unsigned.apk" --manifest "$MANIFEST" -I "$JAR" -A "$A" -0 .arsc \
+"$BT/aapt2" link -o "$OUT/unsigned.apk" --manifest "$MANIFEST" -I "$JAR" -A "$A" -0 .arsc -0 .so \
   --proguard "$OUT/aapt-rules.pro" "$OUT/res.zip"
 # R8: the shell shrunk and its names shortened (release), keeping what the manifest and JNI name; non-dev builds
 # also strip every log call (proguard-public.pro) so default production builds never leak logs.
@@ -182,5 +195,14 @@ if [ -n "${KHANA_DEV:-}" ] && [ -z "${KHANA_PUBLIC:-}" ]; then APK=KetabKhan-dev
 if "$BT/aapt2" dump badging "$OUT/$APK" 2>/dev/null | grep -q "application-debuggable"; then echo "APK IS DEBUGGABLE"; rm -f "$OUT/$APK"; exit 1; fi
 # (and no folder name of this computer inside the program: the user's own name is in it)
 if LC_ALL=C grep -q -a "$HOME" "$OUT/jniLibs/arm64-v8a/libkhana.so" "$OUT/dex/classes.dex"; then echo "A PATH OF THIS COMPUTER IS IN THE APP"; rm -f "$OUT/$APK"; exit 1; fi
+# (the translation model, as the phone will read it: uncompressed, on a page of memory, whole)
+python3 -I - "$OUT/$APK" <<'PY'
+import struct, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1]); f = open(sys.argv[1], "rb")
+for i in z.infolist():
+    if i.filename.endswith(".gguf.so"):
+        f.seek(i.header_offset); h = f.read(30); at = i.header_offset + 30 + sum(struct.unpack("<HH", h[26:30])); f.seek(at)
+        if i.compress_type or at % 16384 or f.read(4) != b"GGUF": sys.exit(f"THE MODEL CANNOT BE READ INSIDE THE APP: {i.filename} at {at}")
+PY
 rm -f "$OUT/unsigned.apk" "$OUT/aligned.apk"
 ls -la "$OUT/$APK"

@@ -2963,9 +2963,11 @@ function paraHtml(p, i, re, found) {
     });
     return (index ? "<br>" : "") + html;
   }).join("");
-  return `<p dir="auto" data-i="${i}" tabindex="${i === 0 ? 0 : -1}" aria-keyshortcuts="Enter" title="کلیک یا Enter: خواندن از این بند">${h}</p>`;
+  return `<p dir="auto" data-i="${i}" tabindex="${i === 0 ? 0 : -1}" aria-keyshortcuts="Enter" ${paraHint()}>${h}</p>`;
 }
 const moreNote = () => S.pageDone === false ? '<p class="empty" id="trMore">در حال ترجمه‌ی ادامه‌ی این صفحه…</p>' : "";
+// (TalkBack reads a `title` in place of the paragraph's own words)
+const paraHint = () => `${isAndroidShell() ? "aria-description" : "title"}="کلیک یا Enter: خواندن از این بند"`;
 // paragraphs from `from` on were added (a page still being translated): add them, keep the rest
 function appendText(from) {
   $("play").disabled = !S.paras.length;
@@ -5650,6 +5652,7 @@ async function init() {
     }
     S.library = !!r.library; $("libBtn").hidden = !S.library;
     $("aboutVersion").textContent = r.version || "";
+    $("trQualityBox").hidden = !!r.oneQuality;
     $("keepRecentBox").checked = S.settings.recentCopies === true;
     // (off: no copy of any book stays in the app)
     if (S.settings.recentCopies !== true) {

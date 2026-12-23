@@ -100,33 +100,29 @@ pub fn asr_dir() -> PathBuf {
     models_dir().join("asr/vosk-model-small-fa-0.5")
 }
 
+/// Hy-MT3, the better translator a phone can carry
+pub const HY_MT: &str = "hy-mt3-1.8b";
+
+fn has_translator(dir: &std::path::Path) -> bool {
+    dir.join("model.bin").is_file() || crate::ffi::llm::usable(dir)
+}
+
 fn resolve_translate_in_dirs(dirs: &[PathBuf]) -> PathBuf {
-    if let Ok(name) = std::env::var("KHANA_TRANSLATE_MODEL") {
+    let asked = std::env::var("KHANA_TRANSLATE_MODEL").ok();
+    let names: Vec<&str> = match &asked {
+        Some(name) => vec![name],
+        None if cfg!(shell) => vec![HY_MT, "nllb-200-600M"],
+        None => vec!["nllb-200-3.3B", "nllb-200-1.3B", HY_MT, "nllb-200-600M"],
+    };
+    for name in &names {
         for dir in dirs {
-            let cand = dir.join(&name);
-            if cand.join("model.bin").is_file() {
+            let cand = dir.join(name);
+            if has_translator(&cand) {
                 return cand;
             }
         }
-        return dirs.first().cloned().unwrap_or_default().join(name);
     }
-    if cfg!(not(shell)) {
-        for name in ["nllb-200-3.3B", "nllb-200-1.3B"] {
-            for dir in dirs {
-                let cand = dir.join(name);
-                if cand.join("model.bin").is_file() {
-                    return cand;
-                }
-            }
-        }
-    }
-    for dir in dirs {
-        let cand = dir.join("nllb-200-600M");
-        if cand.join("model.bin").is_file() {
-            return cand;
-        }
-    }
-    dirs.first().cloned().unwrap_or_default().join("nllb-200-600M")
+    dirs.first().cloned().unwrap_or_default().join(names[names.len() - 1])
 }
 
 pub fn translate_dir() -> PathBuf {
@@ -745,7 +741,7 @@ pub fn farsi_onset(ph: &str) -> String {
 
 
 pub fn translator_ready() -> bool {
-    translate_dir().join("model.bin").is_file()
+    has_translator(&translate_dir())
 }
 
 pub fn nllb_sp() -> Option<&'static SentencePiece> {
@@ -814,6 +810,12 @@ mod tests {
         std::fs::write(shared.join("nllb-200-3.3B/model.bin"), b"test").unwrap();
         let resolved_big = resolve_translate_in_dirs(&[primary, shared.clone()]);
         assert_eq!(resolved_big, shared.join("nllb-200-3.3B"));
+
+        // Hy-MT3's model counts only where its engine is
+        let hy = shared.join(HY_MT);
+        std::fs::create_dir_all(&hy).unwrap();
+        std::fs::write(hy.join("model.gguf"), b"test").unwrap();
+        assert_eq!(has_translator(&hy), crate::ffi::llm::usable(&hy));
 
         let _ = std::fs::remove_dir_all(&base);
     }

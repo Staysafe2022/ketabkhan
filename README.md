@@ -151,7 +151,7 @@ Everything runs on your device; nothing is sent anywhere.
 flowchart LR
   A["Book, PDF or scanned page"] --> B["Rust engine"]
   B --> C["Lines, paragraphs and word repair"]
-  B --> D["Translation (NLLB, CTranslate2)"]
+  B --> D["Translation (Hy-MT3 with llama.cpp, NLLB with CTranslate2)"]
   B --> E["Speech (ONNX Runtime)"]
   B --> F["Scanned pages (PaddleOCR)"]
   C --> G["Reading page in the system web view"]
@@ -178,7 +178,9 @@ GrapheneOS: the safety design of the PDF handling follows the [GrapheneOS PDF Vi
 - **The engine is written in Rust.** It works out a page's lines and paragraphs, decides what is body text, repairs words the PDF
   broke, translates, and makes the speech. All of it is safe Rust except one folder, `src/ffi`, where each call into a native
   library is wrapped once; the compiler refuses `unsafe` anywhere else.
-- **Translation:** Meta's NLLB-200, run with CTranslate2 (the 3.3-billion-parameter model in the full Mac app, the 600-million one elsewhere).
+- **Translation:** on Android Tencent's Hy-MT3-1.8B, run with llama.cpp's core (no network code is compiled in), with a list of words it
+  does not know well (`src/hy_words.tsv`). On the Mac and Windows Meta's NLLB-200, run with CTranslate2 (3.3 billion parameters in the
+  full Mac app, 600 million elsewhere).
 - **Speech:** a Farsi text-to-speech model (pocket-tts-farsi-v2), run with ONNX Runtime (a version without Microsoft's usage
   reporting; the build stops if an engine has such code), with rules for numbers, names and pauses.
 - **Scanned pages:** a PaddleOCR recogniser, and on the Mac also Apple's Vision. **Dictation** (Mac, full): OpenAI's Whisper, on the device.
@@ -414,7 +416,7 @@ so that people can tell the two apps apart, and keep the credits and the non-com
 | Pronunciation | `src/g2p.rs`, `src/lexicon.rs`, `src/phon.rs` | The rules and word list that turn written words into sounds. A language whose spelling shows all vowels needs far less here than Persian. |
 | Voice | `models/voices`, `src/tts.rs`, `src/voice.rs` | A text-to-speech model trained on your language, and its voice samples. |
 | Listening check | `models/asr`, `src/asr.rs` | A [Vosk](https://alphacephei.com/vosk/models) model for your language, used to catch a misread sentence. |
-| Translation | `models/translate`, `src/translate.rs` | NLLB-200 already covers about 200 languages; set your language's code. |
+| Translation | `models/translate`, `src/translate.rs` | NLLB-200 already covers about 200 languages; set your language's code. Hy-MT3 is asked in words (`hy_words`), and needs its own word list (`src/hy_words.tsv`). |
 | Scanned pages | `models/ocr`, `src/ocr.rs` | A PaddleOCR recogniser for your script. |
 
 ### A developer build

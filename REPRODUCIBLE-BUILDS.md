@@ -31,6 +31,9 @@ export KHANA_ANDROID_SIGNING_DIR="/path/to/test-or-release-keystore"
 KHANA_PUBLIC=1 bash android/build.sh
 ```
 
+The full Android app translates with Hy-MT3, whose engine is built from [llama.cpp](https://github.com/ggml-org/llama.cpp) v1.2.0:
+unpack its source as `vendor/llama.cpp` (`tools/build_llm.sh`, started by `android/build.sh`, compiles only the parts named in it).
+
 Because only the release maintainer holds the private release signing key (`khana.jks`), third-party verifiers building with their own test keystore can compare the unsigned payload (`classes.dex`, `lib/arm64-v8a/libkhana.so`, `assets/`, `resources.arsc`) byte-for-byte against the published APK using `unzip -l` / `apksigner` / `diff`.
 
 ## 4. Shared Desktop Model Pack (Smaller App Updates)

@@ -211,6 +211,13 @@ window.runScreenTests = async function (options = {}) {
     const said = [el("note"), el("toast")].filter(e => shown(e) && e.textContent.trim());
     check(said.length, "nothing is said"); check(said.some(e => !reach(e)), "it is said where nobody sees it: " + said.map(e => nameOf(e) + ": " + reach(e)).join("; "));
   });
+  test("a screen reader hears a paragraph's own words, and the hint only beside them", async () => {
+    await book();
+    const p = el("textView").querySelector("p[data-i]"), android = document.documentElement.classList.contains("android-reader");
+    check(p.textContent.trim().length > 3, "the paragraph is empty"); check(!p.hasAttribute("aria-label"), "a label hides the words");
+    check(p.getAttribute(android ? "aria-description" : "title"), "the hint is gone");
+    check(!android || !p.hasAttribute("title"), "TalkBack reads a title in place of the words");
+  });
   test("the page tools turn the pages", async () => {
     await book();
     const last = S.doc.pages, on = n => until(() => S.page === n && S.paras.length && latinDigits(el("pageInput").value) === String(n), "page " + n);

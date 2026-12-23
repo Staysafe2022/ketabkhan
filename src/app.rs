@@ -24,7 +24,7 @@ pub struct VoiceInfo {
 }
 
 /// The version shown in «درباره‌ی کتاب‌خوان». Keep it equal to android/AndroidManifest.xml (versionName) when a release is made.
-pub const APP_VERSION: &str = "1.97";
+pub const APP_VERSION: &str = "1.98";
 
 /// The first voice is the default for a new install. The list holds the reader's own voice (14: a 5-second clip of the
 /// owner, dedicated to the public domain under CC0) and three CC0 donated voices from Kyutai (`donated_andrea.wav`,
@@ -1777,6 +1777,8 @@ impl App {
                 let mut v = json!({"settings": load_settings(), "voices": voices, "canListen": crate::asr::ready(), "canWrite": crate::stt::available()});
                 v["library"] = json!(library_dir().is_some());
                 v["version"] = json!(APP_VERSION);
+                // (Hy-MT3 has one way of translating, with nothing to choose)
+                v["oneQuality"] = json!(crate::ffi::llm::usable(&crate::vocab::translate_dir()));
                 // A file being made (the page may have been closed by the system and opened again): the page picks the work up again.
                 let running = self.jobs.lock().unwrap().values().find(|j| *j.status.lock().unwrap() == "running").map(|j| j.info());
                 if let Some(job) = running { v["job"] = job; }

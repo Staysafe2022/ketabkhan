@@ -43,6 +43,7 @@ cp -cRL models "$APP/Contents/Resources/models"
 rm -f "$APP/Contents/Resources/models/parsigo/model/normalize_fa.py"
 rm -rf "$APP/Contents/Resources/models/translate/nllb-200-1.3B"
 rm -rf "$APP/Contents/Resources/models/translate/nllb-200-600M"  # (the Mac uses the larger model; the phone this one)
+rm -rf "$APP/Contents/Resources/models/translate/hy-mt3-1.8b"  # (the phone's translator)
 rm -rf "$APP/Contents/Resources/models/asr/vosk-model-small-fa-0.5/test"  # (the model's own Python example)
 bash tools/check_engines.sh vendor/lib/*.dylib
 for l in libvosk libctranslate2 libonnxruntime; do

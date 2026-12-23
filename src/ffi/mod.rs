@@ -4,7 +4,8 @@
 //!
 //! What is still native, and why (none of it can reach the network):
 //! - LAME, the MP3 encoder (vendor/lame);
-//! - CTranslate2 (translation) through native/ct2_shim.cpp, and ONNX Runtime (the voice, OCR);
+//! - CTranslate2 (translation, dictation) through native/ct2_shim.cpp, llama.cpp's core (the Hy-MT3 translator) through
+//!   native/llm_shim.cpp, and ONNX Runtime (the voice, OCR);
 //! - Apple Vision (OCR) through native/vision.m, IOKit (keeping the Mac awake) and CoreText (the
 //!   translated PDF, native/typeset.c): Apple's own system frameworks, with no Rust versions.
 //! (PDFs are read by pdf.js in the window's sandboxed frame, not here.)
@@ -30,6 +31,7 @@ pub mod lame;
 #[cfg(windows)]
 #[path = "lame_stub.rs"]
 pub mod lame;
+pub mod llm;
 #[cfg(target_os = "macos")]
 pub mod network_guard;
 #[cfg(target_os = "macos")]

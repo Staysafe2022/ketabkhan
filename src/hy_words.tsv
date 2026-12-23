@@ -1,0 +1,387 @@
+# Words Hy-MT3 does not know well, with their Persian: given to the model along with a sentence that has them (src/translate.rs).
+# language <TAB> the word, or its forms with | (English plurals are found by themselves) <TAB> Persian <TAB> n: only as a noun («a swallow», not «to swallow»)
+# Only words with one meaning belong here: the model is told to use exactly this one. A word is written as inside a sentence; names with their capital.
+en	swallow	پرستو	n
+en	nightingale	بلبل
+en	heron	حواصیل
+en	duckling	جوجه‌اردک
+en	rooster	خروس
+en	seagull	مرغ دریایی
+en	quail	بلدرچین	n
+en	magpie	زاغی
+en	vulture	کرکس
+en	hedgehog	جوجه‌تیغی
+en	badger	گورکن	n
+en	beaver	سگ آبی	n
+en	lamb	بره
+en	foal	کره‌اسب
+en	jackal	شغال
+en	tadpole	بچه‌قورباغه
+en	beetle	سوسک
+en	grasshopper	ملخ
+en	ladybug	کفشدوزک
+en	louse|lice	شپش
+en	trout	قزل‌آلا
+en	miller	آسیابان	n
+en	gravedigger	گورکن
+en	bricklayer	بنا
+en	coachman|coachmen	درشکه‌چی
+en	executioner	جلاد
+en	sharecropper	زارع سهم‌بر
+en	tanner	دباغ
+en	stoker	آتش‌کار
+en	stepmother	نامادری
+en	godmother	مادرخوانده
+en	ladder	نردبان
+en	spade	بیل	n
+en	rake	شن‌کش	n
+en	scythe	داس
+en	plough	گاوآهن	n
+en	pliers	انبردست
+en	anvil	سندان	n
+en	chisel	اسکنه	n
+en	thimble	انگشتانه
+en	spindle	دوک
+en	apron	پیش‌بند
+en	stirrup	رکاب
+en	wheelbarrow	فرغون
+en	sleigh	سورتمه
+en	oar	پارو
+en	rudder	سکان
+en	wick	فتیله
+en	cauldron	دیگ
+en	frying pan	ماهیتابه
+en	saucer	نعلبکی
+en	pitcher	پارچ
+en	sieve	الک	n
+en	hinge	لولا	n
+en	hedge	پرچین	n
+en	trough	آبشخور
+en	henhouse	مرغدانی
+en	windmill	آسیاب بادی
+en	flute	فلوت
+en	spinning top	فرفره
+en	pea	نخودفرنگی
+en	radish	تربچه
+en	pumpkin	کدو تنبل
+en	parsley	جعفری
+en	acorn	بلوط
+en	pomegranate	انار
+en	apricot	زردآلو
+en	raisin	کشمش
+en	rye	چاودار
+en	millet	ارزن
+en	honeycomb	شانه عسل
+en	buttermilk	دوغ
+en	porridge	فرنی
+en	fern	سرخس
+en	clover	شبدر
+en	daisy|daisies	گل مروارید
+en	tulip	لاله
+en	poplar	سپیدار
+en	birch	غان
+en	fir	صنوبر
+en	plane tree	چنار
+en	blizzard	کولاک
+en	crescent	هلال ماه
+en	shin	ساق پا
+en	wage labour	کار مزدی
+en	productive forces	نیروهای مولد
+en	petty-bourgeois	خرده‌بورژوایی
+en	materialism	ماتریالیسم
+en	wildcat strike	اعتصاب خودجوش
+en	picket line	صف اعتصاب
+en	revisionism	رویزیونیسم
+en	Communist Manifesto	مانیفست کمونیست
+en	Supreme Leader	رهبر
+en	Revolutionary Guard	سپاه پاسداران
+en	Evin	اوین
+en	Pannekoek	پانه‌کوک
+en	Kautsky	کائوتسکی
+en	Feuerbach	فویرباخ
+en	Second International	بین‌الملل دوم
+en	sparrow	گنجشک
+en	stork	لک‌لک
+en	goose|geese	غاز
+en	turkey	بوقلمون
+en	woodpecker	دارکوب
+en	partridge	کبک
+en	lark	چکاوک
+en	weasel	راسو
+en	otter	سمور آبی
+en	hare	خرگوش صحرایی
+en	mule	قاطر
+en	hyena	کفتار
+en	toad	وزغ
+en	moth	شب‌پره
+en	dragonfly|dragonflies	سنجاقک
+en	flea	کک
+en	eel	مارماهی
+en	carp	ماهی کپور	n
+en	woodcutter	هیزم‌شکن
+en	locksmith	قفل‌ساز
+en	goldsmith	زرگر
+en	plumber	لوله‌کش
+en	innkeeper	مهمانخانه‌دار
+en	peddler	دوره‌گرد
+en	porter	باربر
+en	hangman	جلاد
+en	serf	سرف
+en	ploughman|ploughmen	شخم‌زن
+en	typesetter	حروف‌چین
+en	stepfather	ناپدری
+en	kite	بادبادک
+en	shovel	بیل	n
+en	pitchfork	چنگک
+en	sickle	داس
+en	hoe	کج‌بیل	n
+en	bellows	دَم آهنگری
+en	loom	دستگاه بافندگی	n
+en	buckle	سگک	n
+en	shawl	شال
+en	slipper	دمپایی
+en	bridle	افسار
+en	whip	شلاق	n
+en	cart	گاری	n
+en	sledge	سورتمه	n
+en	raft	کلک
+en	kettle	کتری
+en	ladle	ملاقه	n
+en	jug	پارچ
+en	barrel	بشکه	n
+en	quilt	لحاف	n
+en	cradle	گهواره	n
+en	attic	اتاق زیرشیروانی
+en	latch	چفت	n
+en	haystack	کومه علف
+en	manger	آخور
+en	watermill	آسیاب آبی
+en	fiddle	ویولن
+en	slingshot	تیرکمان
+en	chalk	گچ
+en	inkwell	دوات
+en	lentil	عدس
+en	turnip	شلغم
+en	beet	چغندر
+en	leek	تره‌فرنگی
+en	hazelnut	فندق
+en	chestnut	شاه‌بلوط
+en	mulberry|mulberries	توت
+en	plum	آلو
+en	barley	جو
+en	oats	جو دوسر
+en	lard	چربی خوک
+en	broth	آبگوشت
+en	puddle	چاله‌آب
+en	nettle	گزنه
+en	poppy|poppies	شقایق
+en	elm	نارون
+en	icicle	قندیل یخ
+en	drizzle	نم‌نم باران	n
+en	ankle	قوزک پا
+en	rib	دنده
+en	whooping cough	سیاه‌سرفه
+en	stretcher	برانکار
+en	shroud	کفن	n
+en	workers' council	شورای کارگری
+en	wage slavery	بردگی مزدی
+en	petty bourgeoisie	خرده‌بورژوازی
+en	historical materialism	ماتریالیسم تاریخی
+en	mass strike	اعتصاب توده‌ای
+en	strikebreaker	اعتصاب‌شکن
+en	reformism	رفرمیسم
+en	reactionary	ارتجاعی
+en	opium	تریاک
+en	Revolutionary Guards	سپاه پاسداران
+en	Evin Prison	زندان اوین
+en	Rosa Luxemburg	رزا لوکزامبورگ
+en	Liebknecht	لیبکنشت
+en	Star-Spangled Banner	پرچم پرستاره آمریکا
+en	Third International	بین‌الملل سوم
+en	Bolshevik	بلشویک
+en	ox|oxen	گاو نر
+en	labour movement|labor movement	جنبش کارگری
+en	social democracy	سوسیال‌دموکراسی
+en	Social Democracy	سوسیال‌دموکراسی
+en	beggar	گدا
+en	opportunism	اپورتونیسم
+en	grocer	بقال
+en	landlord|landlady|landladies	صاحبخانه
+en	mosquito|mosquitoes	پشه
+en	bourgeois state	دولت بورژوایی
+nl	burgerlijk|burgerlijke	بورژوایی
+nl	maatschappij	جامعه
+nl	maatschappijen	جوامع
+nl	arbeidersraad	شورای کارگری
+nl	arbeidersraden	شوراهای کارگری
+nl	doodgraver|doodgravers	گورکن
+nl	productieverhoudingen	مناسبات تولید
+nl	loonarbeid	کار مزدی
+nl	Communistisch Manifest	مانیفست کمونیست
+nl	manifest	مانیفست
+nl	zwaluw|zwaluwen	پرستو
+nl	bakker|bakkers	نانوا
+nl	lepel|lepels	قاشق
+de	Arbeiterrat	شورای کارگری
+de	Arbeiterräte|Arbeiterräten	شوراهای کارگری
+de	Lohnarbeit	کار مزدی
+de	Mehrwert|Mehrwerts	ارزش اضافی
+de	Produktionsverhältnisse|Produktionsverhältnissen	مناسبات تولید
+de	Löffel|Löffeln	قاشق
+de	Schwalbe|Schwalben	پرستو
+de	Spatz|Spatzen	گنجشک
+de	Totengräber	گورکن
+fr	hirondelle	پرستو
+fr	moineau|moineaux	گنجشک
+fr	fossoyeur	گورکن
+fr	conseil ouvrier|conseils ouvriers	شورای کارگری
+fr	travail salarié	کار مزدی
+fr	plus-value	ارزش اضافی
+es	golondrina	پرستو
+es	gorrión|gorriones	گنجشک
+es	consejo obrero|consejos obreros	شورای کارگری
+it	rondine|rondini	پرستو
+it	luna	ماه
+tr	karga	کلاغ
+tr	kırlangıç	پرستو
+pl	kowal	آهنگر
+pl	podkowa|podkowę|podkowy	نعل
+pl	jaskółka|jaskółki	پرستو
+en	pigeon	کبوتر
+en	dove	کبوتر
+en	crow	کلاغ	n
+en	owl	جغد
+en	eagle	عقاب
+en	hawk	شاهین	n
+en	falcon	شاهین
+en	hen	مرغ
+en	peacock	طاووس
+en	parrot	طوطی
+en	squirrel	سنجاب
+en	goat	بز
+en	camel	شتر
+en	wolf|wolves	گرگ
+en	fox|foxes	روباه	n
+en	leopard	پلنگ
+en	monkey	میمون	n
+en	frog	قورباغه
+en	lizard	مارمولک
+en	snake	مار	n
+en	turtle	لاک‌پشت
+en	tortoise	لاک‌پشت
+en	crab	خرچنگ	n
+en	snail	حلزون
+en	ant	مورچه
+en	wasp	زنبور
+en	cockroach|cockroaches	سوسک
+en	butterfly|butterflies	پروانه
+en	spider	عنکبوت
+en	locust	ملخ
+en	scorpion	عقرب
+en	pelican	پلیکان
+en	swan	قو
+en	shoemaker	کفاش
+en	blacksmith	آهنگر
+en	carpenter	نجار
+en	baker	نانوا	n
+en	butcher	قصاب	n
+en	tailor	خیاط	n
+en	weaver	بافنده	n
+en	potter	سفالگر	n
+en	shepherd	چوپان	n
+en	fisherman|fishermen	ماهیگیر
+en	watchmaker	ساعت‌ساز
+en	tenant	مستأجر
+en	midwife|midwives	ماما
+en	nun	راهبه
+en	monk	راهب
+en	jailer	زندانبان
+en	smuggler	قاچاقچی
+en	miner	معدنچی
+en	stonemason	سنگ‌تراش
+en	beekeeper	زنبوردار
+en	orphan	یتیم
+en	widow	بیوه	n
+en	axe	تبر	n
+en	hammer	چکش	n
+en	screwdriver	پیچ‌گوشتی
+en	needle	سوزن	n
+en	scissors	قیچی
+en	button	دکمه	n
+en	sleeve	آستین
+en	collar	یقه	n
+en	glove	دستکش	n
+en	stocking	جوراب	n
+en	boot	چکمه	n
+en	horseshoe	نعل
+en	saddle	زین	n
+en	anchor	لنگر	n
+en	lighthouse	فانوس دریایی
+en	lantern	فانوس
+en	candlestick	شمعدان
+en	saucepan	قابلمه
+en	spoon	قاشق
+en	fork	چنگال	n
+en	bucket	سطل
+en	pail	سطل
+en	broom	جارو	n
+en	pillow	بالش
+en	mattress	تشک
+en	stove	اجاق
+en	chimney	دودکش
+en	cellar	زیرزمین
+en	threshold	آستانه
+en	padlock	قفل
+en	fence	حصار	n
+en	stable	اصطبل	n
+en	drum	طبل	n
+en	blackboard	تخته سیاه
+en	chickpea	نخود
+en	cabbage	کلم
+en	cucumber	خیار
+en	eggplant	بادمجان
+en	garlic	سیر
+en	walnut	گردو
+en	almond	بادام
+en	cherry|cherries	گیلاس
+en	quince	به
+en	watermelon	هندوانه
+en	flour	آرد
+en	yeast	مخمر
+en	dough	خمیر
+en	butter	کره	n
+en	vinegar	سرکه
+en	pond	برکه
+en	swamp	باتلاق
+en	brook	جویبار
+en	waterfall	آبشار
+en	reed	نی	n
+en	moss	خزه
+en	thorn	خار
+en	willow	بید
+en	oak	بلوط
+en	thunder	رعد	n
+en	rainbow	رنگین‌کمان
+en	dew	شبنم
+en	elbow	آرنج	n
+en	wrist	مچ دست
+en	thumb	انگشت شست	n
+en	eyebrow	ابرو
+en	eyelid	پلک
+en	cheek	گونه	n
+en	chin	چانه	n
+en	heel	پاشنه	n
+en	thigh	ران
+en	spine	ستون فقرات
+en	kidney	کلیه
+en	liver	کبد
+en	measles	سرخک
+en	smallpox	آبله
+en	cholera	وبا
+en	typhus	تیفوس
+en	plague	طاعون	n
+en	tuberculosis	سل
+en	crutch	عصا
+en	coffin	تابوت
+en	tombstone	سنگ قبر
+en	bat	خفاش	n

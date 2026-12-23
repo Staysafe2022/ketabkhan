@@ -13,6 +13,7 @@ password.txt
 /models
 /vendor/lib
 /vendor/crates
+/vendor/llama.cpp
 /android/prebuilt
 /android/toolchain
 

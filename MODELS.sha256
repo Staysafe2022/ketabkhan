@@ -60,3 +60,5 @@ de217c5c895572e733a5546382ae27b6ff5ec46c5586cdfcc423460adadfe895  vendor/lib/lib
 092b82dd32b034a2c912af8c7282b8203f31e454f64601ca512dec90d2378944  vendor/lib/libvosk.dylib
 a0d39efdbd6c845c46dec9974014eeaae78605ebe4de2435364e458437c0bee5  models/ocr/parisaocr-fa/parisaocr-fa-0.2.onnx
 090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f  models/ocr/parisaocr-fa/ppocrv6-det-small.onnx
+bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942  models/translate/hy-mt3-1.8b/model.gguf
+14bb8dfb35c0ffdea7bc01e56cea38b9e3d5efcdcb9c251d6b40538e1aab555a  models/translate/hy-mt3-1.8b/sentencepiece.bpe.model
