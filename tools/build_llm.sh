@@ -4,6 +4,8 @@
 #   tools/build_llm.sh mac       -> vendor/lib/libkhana_llm.dylib
 #   tools/build_llm.sh android   -> android/build/llm/libkhana_llm_base.so (any arm64 phone) and libkhana_llm_dot.so (for processors
 #                                   with the dot-product instructions, about 2018 on: faster). The app picks one when it starts.
+#   tools/build_llm.sh windows   -> target/llm/windows/khana_llm_base.dll (any 64-bit PC since about 2009) and khana_llm_avx2.dll (since
+#                                   about 2013-2017: much faster). In Git Bash with LLVM and Microsoft's C++ tools (GitHub's computers).
 # Source: https://github.com/ggml-org/llama.cpp, tag v1.2.0 (MIT), unpacked in vendor/llama.cpp or named by KHANA_LLAMA_SRC.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -12,13 +14,14 @@ L="${KHANA_LLAMA_SRC:-$ROOT/vendor/llama.cpp}"
 BUILD="$ROOT/target/llm"
 GEN="$BUILD/gen"
 mkdir -p "$GEN"
+ARCH=arm; [ "${1:-}" = windows ] && ARCH=x86
 v() { grep -m1 "set(GGML_VERSION_$1" "$L/ggml/CMakeLists.txt" | grep -o '[0-9]\+' | tail -1; }
 VER="$(v MAJOR).$(v MINOR).$(v PATCH)"
 sed -e "s/@GGML_VERSION_MAJOR@/$(v MAJOR)/g;s/@GGML_VERSION_MINOR@/$(v MINOR)/g;s/@GGML_VERSION_PATCH@/$(v PATCH)/g;s/@GGML_VERSION@/$VER/g;s/@GGML_BUILD_COMMIT@/release/g;s/@GGML_COMMIT@/release/g;s/@[A-Z_]*@/0/g" "$L/ggml/src/ggml-version.h.in" > "$GEN/ggml-version.h"
 sed -e "s/@LLAMA_VERSION@/1.2.0/g;s/@[A-Z_]*@/0/g" "$L/src/llama-version.h.in" > "$GEN/llama-version.h"
 FILES=$(cd "$L" && ls ggml/src/{ggml.c,ggml.cpp,ggml-alloc.c,ggml-backend.cpp,ggml-backend-meta.cpp,ggml-opt.cpp,ggml-threading.cpp,ggml-quants.c,gguf.cpp,ggml-backend-dl.cpp,ggml-backend-reg.cpp} \
   ggml/src/ggml-cpu/*.c ggml/src/ggml-cpu/*.cpp ggml/src/ggml-cpu/amx/*.cpp ggml/src/ggml-cpu/tiled/*.cpp ggml/src/ggml-cpu/llamafile/*.cpp \
-  ggml/src/ggml-cpu/arch/arm/quants.c ggml/src/ggml-cpu/arch/arm/repack.cpp src/*.cpp src/models/*.cpp)
+  ggml/src/ggml-cpu/arch/$ARCH/quants.c ggml/src/ggml-cpu/arch/$ARCH/repack.cpp src/*.cpp src/models/*.cpp)
 COMMON=(-O3 -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -fstack-protector-strong -D_FORTIFY_SOURCE=2 -w
   "-ffile-prefix-map=$L=/llama.cpp" "-ffile-prefix-map=$ROOT=/khana"
   -DNDEBUG -DGGML_USE_CPU -DGGML_USE_CPU_REPACK -DGGML_SCHED_MAX_COPIES=1 -DGGML_USE_LLAMAFILE -D_GNU_SOURCE -D_DARWIN_C_SOURCE
@@ -75,8 +78,34 @@ android)
     OUT+=("$so")
   done
   ;;
+windows)
+  # (no make there: one compiler for each file, as many at a time as the computer has processors; -fPIC and the like are not for Windows.
+  #  Git Bash must not take «/OPT:REF» for a file name.)
+  export MSYS2_ARG_CONV_EXCL="*"
+  P="$(cygpath -m "$ROOT")"; W="$(cygpath -m "$L")"; G="$(cygpath -m "$GEN")"
+  mkdir -p "$BUILD/windows"
+  for kind in base:x86-64-v2 avx2:x86-64-v3; do
+    n=${kind%%:*}
+    O="$BUILD/windows/$n"
+    mkdir -p "$O"
+    export O P W G MARCH="${kind#*:}"
+    one() {
+      local f="$1" std=c++17 cc=clang++ src
+      case "$f" in *.c) std=c11 cc=clang ;; esac
+      src="$W/$f"; [ "$f" = shim ] && src="$P/native/llm_shim.cpp"
+      "$cc" --target=x86_64-pc-windows-msvc -fms-runtime-lib=dll -std=$std "-march=$MARCH" -O3 -w -DNDEBUG -DGGML_USE_CPU -DGGML_USE_CPU_REPACK -DGGML_SCHED_MAX_COPIES=1 -DGGML_USE_LLAMAFILE \
+        -D_CRT_SECURE_NO_WARNINGS -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_USE_MATH_DEFINES -D_WIN32_WINNT=0x0A00 "-ffile-prefix-map=$W=/llama.cpp" "-ffile-prefix-map=$P=/khana" \
+        "-I$G" "-I$W/include" "-I$W/src" "-I$W/ggml/include" "-I$W/ggml/src" "-I$W/ggml/src/ggml-cpu" -c "$src" -o "$(cygpath -m "$O")/${f//\//_}.o"
+    }
+    export -f one
+    printf '%s\n' $FILES shim | xargs -P "$(nproc)" -I{} bash -c 'one "{}" || exit 255'
+    dll="$BUILD/windows/khana_llm_$n.dll"
+    clang++ --target=x86_64-pc-windows-msvc -fms-runtime-lib=dll -fuse-ld=lld -shared -Wl,/OPT:REF,/OPT:ICF,/DYNAMICBASE,/HIGHENTROPYVA "$(cygpath -m "$O")"/*.o -ladvapi32 -o "$(cygpath -m "$dll")"
+    OUT+=("$dll")
+  done
+  ;;
 *)
-  echo "usage: build_llm.sh mac | android" >&2
+  echo "usage: build_llm.sh mac | android | windows" >&2
   exit 2
   ;;
 esac

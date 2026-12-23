@@ -31,8 +31,9 @@ export KHANA_ANDROID_SIGNING_DIR="/path/to/test-or-release-keystore"
 KHANA_PUBLIC=1 bash android/build.sh
 ```
 
-The full Android app translates with Hy-MT3, whose engine is built from [llama.cpp](https://github.com/ggml-org/llama.cpp) v1.2.0:
-unpack its source as `vendor/llama.cpp` (`tools/build_llm.sh`, started by `android/build.sh`, compiles only the parts named in it).
+The full apps translate with Hy-MT3, whose engine is built from [llama.cpp](https://github.com/ggml-org/llama.cpp) v1.2.0 (commit
+`7b923e60af99239b876f33c192b736623ab573cf`): unpack its source as `vendor/llama.cpp`. `tools/build_llm.sh`, started by `android/build.sh`,
+`tools/make_app.sh` and the Windows build, compiles only the parts named in it.
 
 Because only the release maintainer holds the private release signing key (`khana.jks`), third-party verifiers building with their own test keystore can compare the unsigned payload (`classes.dex`, `lib/arm64-v8a/libkhana.so`, `assets/`, `resources.arsc`) byte-for-byte against the published APK using `unzip -l` / `apksigner` / `diff`.
 
@@ -43,4 +44,4 @@ On macOS and Windows, Ketab Khan checks these folders in order when locating `mo
 2. `models/` beside the executable (or `Contents/Resources/models/` inside `Ketab Khan.app`)
 3. Shared user data folder (`~/Library/Application Support/Khana Reader Rust/models` on macOS, `%LOCALAPPDATA%\Khana Reader Rust\models` on Windows)
 
-Desktop users can also drop translation models (`nllb-200-600M` or `nllb-200-3.3B`) into `shared_models_dir/translate/` so even a Lite build gains offline translation without re-downloading the full bundle.
+Desktop users can also drop a translation model (on the Mac `nllb-200-600M` or `nllb-200-3.3B`) into `shared_models_dir/translate/`, so that a Lite build gains offline translation without downloading the full bundle. When the app has Hy-MT3 as well, it uses that one.

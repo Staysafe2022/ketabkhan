@@ -41,12 +41,11 @@ mkdir -p models/ocr/parisaocr-fa
 cp ocr-models/parisaocr-fa/* models/ocr/parisaocr-fa/
 cp -cRL models "$APP/Contents/Resources/models"
 rm -f "$APP/Contents/Resources/models/parsigo/model/normalize_fa.py"
-rm -rf "$APP/Contents/Resources/models/translate/nllb-200-1.3B"
-rm -rf "$APP/Contents/Resources/models/translate/nllb-200-600M"  # (the Mac uses the larger model; the phone this one)
-rm -rf "$APP/Contents/Resources/models/translate/hy-mt3-1.8b"  # (the phone's translator)
+rm -rf "$APP/Contents/Resources/models/translate"/nllb-200-*  # (the translator is Hy-MT3; the older ones are kept here to compare with)
 rm -rf "$APP/Contents/Resources/models/asr/vosk-model-small-fa-0.5/test"  # (the model's own Python example)
+[ -f vendor/lib/libkhana_llm.dylib ] || bash tools/build_llm.sh mac
 bash tools/check_engines.sh vendor/lib/*.dylib
-for l in libvosk libctranslate2 libonnxruntime; do
+for l in libvosk libctranslate2 libonnxruntime libkhana_llm; do
   cp vendor/lib/$l.dylib "$APP/Contents/Frameworks/"
 done
 macos_sign_bundle "$APP"

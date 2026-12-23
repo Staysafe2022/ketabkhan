@@ -556,6 +556,24 @@ fn hard_words_in(s: &str, lang: &str) -> Vec<(&'static str, &'static str)> {
     found.into_iter().map(|f| (f.2, f.3)).take(12).collect()
 }
 
+/// The model now and then leaves an English ending on a Farsi word («موضوعs»)
+fn no_stuck_letters(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let farsi = |x: Option<&char>| x.is_some_and(|x| ('\u{0621}'..='\u{06cc}').contains(x) || *x == '\u{200c}');
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < c.len() {
+        let end = i + c[i..].iter().take_while(|x| x.is_ascii_lowercase()).count();
+        if (1..=2).contains(&(end - i)) && i > 0 && farsi(c.get(i - 1)) && !c.get(end).is_some_and(|x| x.is_alphanumeric()) {
+            i = end;
+            continue;
+        }
+        out.push(c[i]);
+        i += 1;
+    }
+    out
+}
+
 /// Whether the answer speaks of the word list instead of only using it
 fn list_leaked(src: &str, said: &str) -> bool {
     (said.contains("ترجمه می") || said.contains("translates to") || said.contains("ارجاع")) && !search(r"(?i)transl|refer|vertaa|vertal|übersetz|tradu|trad[uo]|çevir|przekł|tłumacz", src)
@@ -592,7 +610,7 @@ fn hy_words(sentences: &[String], lang: &str) -> Option<Vec<String>> {
                     Model::Hy(m) => m.ask(what, most),
                     Model::Nllb(_) => None,
                 })??;
-                Some(strip(&said.replace(['\n', '\r'], " ")).to_string())
+                Some(no_stuck_letters(strip(&said.replace(['\n', '\r'], " "))))
             };
             let said = if hard.is_empty() {
                 ask(&plain)?
@@ -816,6 +834,10 @@ mod tests {
         }
         assert!(list_leaked("The pond froze.", "به ترجمه‌های زیر ارجاع دهید: pond به برکه ترجمه می‌شود"));
         assert!(!list_leaked("He translated the book.", "او کتاب را ترجمه می‌کرد."));
+        assert_eq!(no_stuck_letters("این موضوعs مدت‌ها در برنامه بود."), "این موضوع مدت‌ها در برنامه بود.");
+        for s in ["نامه‌ی a و b", "ویتامینC", "سایت example.com", "x2", "کتاب iPhone"] {
+            assert_eq!(no_stuck_letters(s), s);
+        }
     }
 
     #[test]

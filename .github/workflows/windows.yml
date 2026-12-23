@@ -1,5 +1,5 @@
 # The Windows app (experimental, not tried on a real PC). Built on GitHub's own Windows computers, in two editions:
-#   lite: no translator (about 0.2 GB); full: with the translator (CTranslate2, built here, and the 600M translation model; about 0.75 GB).
+#   lite: no translator (about 0.2 GB); full: with the translator (llama.cpp, built here, and the model Hy-MT3; about 1.5 GB).
 # Both hold the program, ONNX Runtime 1.19.2 (Microsoft's published build) beside it, the page (web/) and the models (taken from the Android
 # downloads of the release, which hold the same files). A check of the core and of the window runs before a package is made.
 # Run by hand (Actions -> Windows -> Run workflow) or on a push to the branch windows-full.
@@ -29,8 +29,10 @@ env:
   ORT_VERSION: "1.28.0"
   # (SHA-512 of that NuGet package, as nuget.org's catalogue lists it: change it together with ORT_VERSION)
   ORT_SHA512: "2X2D0DH6dEzWfath6I3uzItsPBGxqYlRsPz3OFK7S9Tfk10McWdKGegNjT8KmOAtkSno3yTF9eo43mDvn9salw=="
-  CT2_VERSION: "4.9.4"
-  MODELS_RELEASE: v1.93
+  LLAMA_VERSION: "1.2.0"
+  LLAMA_COMMIT: "7b923e60af99239b876f33c192b736623ab573cf"
+  # (this release must stay on GitHub; its checksums are below)
+  MODELS_RELEASE: v1.98
 
 jobs:
   build:
@@ -69,7 +71,7 @@ jobs:
           $apk = if ("${{ matrix.edition }}" -eq "full") { "KetabKhan-Android.apk" } else { "KetabKhan-Android-lite.apk" }
           gh release download $env:MODELS_RELEASE --repo $env:GITHUB_REPOSITORY -p $apk -D apk
           if ($LASTEXITCODE -ne 0) { throw "Model package download failed" }
-          $expected = if ("${{ matrix.edition }}" -eq "full") { "e3f2f5c59c0268a618341781881cf47e164a7b141baef714ad40620637d5ee35" } else { "8c526f73c67a2016cf7621012a559156f9a43c32db7ff4889ceb2cc0bf43936a" }
+          $expected = if ("${{ matrix.edition }}" -eq "full") { "53a25f98e88eae73923fd1ac0a5f86cd8e5426214ed5a9aafc089b7e072bdaa3" } else { "cba863b0cd4c0bddde4d2e58c59c087846c7b1ed64a5ae5353e525b1e5b761d7" }
           if ((Get-FileHash "apk/$apk" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw "Model package checksum mismatch" }
           Move-Item "apk/$apk" apk/models.zip
           Expand-Archive apk/models.zip -DestinationPath apk/x
@@ -79,7 +81,9 @@ jobs:
           Copy-Item "apk/x/assets/app/models/LICENSE" "pack/models/" -ErrorAction SilentlyContinue
           if ("${{ matrix.edition }}" -eq "full") {
             New-Item -ItemType Directory -Force pack/models/translate | Out-Null
-            Copy-Item "apk/x/assets/app/models/translate/nllb-200-600M" "pack/models/translate/nllb-200-600M" -Recurse
+            Copy-Item "apk/x/assets/app/models/translate/hy-mt3-1.8b" "pack/models/translate/hy-mt3-1.8b" -Recurse
+            # (Android wants the name of a library for a file it is to leave uncompressed in place)
+            Move-Item pack/models/translate/hy-mt3-1.8b/model.gguf.so pack/models/translate/hy-mt3-1.8b/model.gguf
           }
           Remove-Item apk -Recurse -Force
           # (ParisaOCR, which reads scanned pages, comes from the repository too, so that an older models release has it)
@@ -87,30 +91,19 @@ jobs:
           Copy-Item ocr-models/parisaocr-fa/* pack/models/ocr/parisaocr-fa/
           Get-ChildItem pack/models | Select-Object Name
 
-      - name: CTranslate2 (cache)
-        if: matrix.edition == 'full' && !inputs.release
-        id: ct2cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ct2build
-          key: ct2-${{ env.CT2_VERSION }}-ruy-${{ hashFiles('.github/workflows/windows.yml') }}
-
-      - name: CTranslate2 for Windows
-        if: matrix.edition == 'full' && steps.ct2cache.outputs.cache-hit != 'true'
-        shell: pwsh
+      - name: Translation engine (the parts of llama.cpp named in tools/build_llm.sh)
+        if: matrix.edition == 'full'
+        shell: bash
         run: |
-          git clone --depth 1 --branch v$env:CT2_VERSION --recurse-submodules --shallow-submodules https://github.com/OpenNMT/CTranslate2.git ct2src
+          git clone -q --depth 1 --branch "v$LLAMA_VERSION" https://github.com/ggml-org/llama.cpp.git vendor/llama.cpp
           # (the tag must still be the commit it was when this was written: a tag can be moved, a commit cannot)
-          if ((git -C ct2src rev-parse HEAD) -ne "b2dc7a95117021d02025914bc5d98c4692e385e5") { throw "CTranslate2: the v$env:CT2_VERSION tag is not the expected commit" }
-          cmake -S ct2src -B ct2build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DWITH_MKL=OFF -DWITH_RUY=ON -DOPENMP_RUNTIME=COMP -DBUILD_CLI=OFF -DBUILD_TESTS=OFF "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
-          cmake --build ct2build --config Release --parallel 4
-          Get-ChildItem -Recurse ct2build -Include ctranslate2.dll, ctranslate2.lib | Select-Object FullName
+          if [ "$(git -C vendor/llama.cpp rev-parse HEAD)" != "$LLAMA_COMMIT" ]; then echo "llama.cpp: the v$LLAMA_VERSION tag is not the expected commit"; exit 1; fi
+          bash tools/build_llm.sh windows
 
       - name: Build
         shell: pwsh
         run: |
-          if ("${{ matrix.edition }}" -eq "full") { $env:KHANA_CT2_DIR = "${{ github.workspace }}\ct2build\Release" }
-          cargo build --locked --release --bin khana
+          cargo build --locked --release --bin khana --bin khana-cli
 
       - name: Package
         shell: pwsh
@@ -119,9 +112,9 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item target/release/khana.exe "$out/KetabKhan.exe"
           Get-ChildItem -Recurse ort -Filter onnxruntime*.dll | ForEach-Object { Copy-Item $_.FullName $out }
-          if ("${{ matrix.edition }}" -eq "full") { Copy-Item ct2build/Release/ctranslate2.dll $out }
+          if ("${{ matrix.edition }}" -eq "full") { Copy-Item target/llm/windows/khana_llm_*.dll $out }
           # (Microsoft's runtime libraries, so that a PC without them can still run the program)
-          foreach ($n in "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "vcomp140.dll") { if (Test-Path "C:\Windows\System32\$n") { Copy-Item "C:\Windows\System32\$n" $out } }
+          foreach ($n in "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll") { if (Test-Path "C:\Windows\System32\$n") { Copy-Item "C:\Windows\System32\$n" $out } }
           Copy-Item web "$out/web" -Recurse
           Copy-Item pack/models "$out/models" -Recurse
           Copy-Item LICENSE, THIRD_PARTY_NOTICES.md $out
@@ -147,6 +140,20 @@ jobs:
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           if (-not $ok) { throw "the window did not load the page" }
 
+      # (the packaged program's own folder, and both engines: the one for PCs since about 2013, then the one for older ones)
+      - name: Translation test
+        if: matrix.edition == 'full'
+        shell: bash
+        run: |
+          cp target/release/khana-cli.exe KetabKhan-Windows/
+          printf 'The book is on the table.\n\nMy friend reads a book every night.\n' > try.txt
+          for engine in avx2 base; do
+            if [ "$engine" = base ]; then rm KetabKhan-Windows/khana_llm_avx2.dll; fi
+            KetabKhan-Windows/khana-cli.exe tr try.txt 1 > said.json
+            cat said.json
+            if ! grep -q 'کتاب' said.json; then echo "no translation with the $engine engine"; exit 1; fi
+          done
+
       - name: Split full package for size-limited artifact transfers
         if: matrix.edition == 'full'
         shell: pwsh
@@ -168,7 +175,7 @@ jobs:
                 }
               } finally { $outputStream.Dispose() }
             }
-            if ($part -ne 2) { throw 'Unexpected transfer part count' }
+            if ($part -ne 4) { throw 'Unexpected transfer part count' }
           } finally { $inputStream.Dispose() }
           Get-FileHash KetabKhan-Windows-full-experimental.zip -Algorithm SHA256
 
@@ -185,6 +192,22 @@ jobs:
         with:
           name: Windows-full-transfer-2
           path: windows-full-part-2.bin
+          compression-level: 0
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.edition == 'full'
+        with:
+          name: Windows-full-transfer-3
+          path: windows-full-part-3.bin
+          compression-level: 0
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.edition == 'full'
+        with:
+          name: Windows-full-transfer-4
+          path: windows-full-part-4.bin
           compression-level: 0
           retention-days: 14
 

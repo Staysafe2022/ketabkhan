@@ -3,7 +3,6 @@
 
 use std::path::{Path, PathBuf};
 
-#[cfg(not(windows))]
 mod lib {
     use super::super::buffer_text;
     use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -35,7 +34,25 @@ mod lib {
         v
     }
 
-    #[cfg(not(target_os = "android"))]
+    /// Windows: beside the program. The faster one needs a processor with AVX2 (since about 2013); it would stop the app on an older one.
+    #[cfg(windows)]
+    fn names() -> Vec<String> {
+        #[cfg(target_arch = "x86_64")]
+        let new = std::is_x86_feature_detected!("avx2")
+            && std::is_x86_feature_detected!("fma")
+            && std::is_x86_feature_detected!("f16c")
+            && std::is_x86_feature_detected!("bmi1")
+            && std::is_x86_feature_detected!("bmi2")
+            && std::is_x86_feature_detected!("lzcnt");
+        #[cfg(not(target_arch = "x86_64"))]
+        let new = false;
+        let dirs = [std::env::current_exe().unwrap_or_default().parent().map(Path::to_path_buf).unwrap_or_default(), crate::vocab::dev_root().join("target/llm/windows")];
+        let kinds: &[&str] = if new { &["avx2", "base"] } else { &["base"] };
+        let all = dirs.iter().flat_map(|d| kinds.iter().map(move |k| d.join(format!("khana_llm_{k}.dll"))));
+        all.filter(|p| p.is_absolute() && p.is_file()).map(|p| p.to_string_lossy().into_owned()).collect()
+    }
+
+    #[cfg(not(any(target_os = "android", windows)))]
     fn names() -> Vec<String> {
         let mut v = Vec::new();
         if let Some(c) = std::env::current_exe().unwrap_or_default().parent().and_then(|p| p.parent()) {
@@ -50,16 +67,45 @@ mod lib {
         A.get_or_init(|| names().iter().find_map(|n| open(n))).as_ref()
     }
 
-    fn open(name: &str) -> Option<Api> {
+    /// The library, which is never closed again
+    #[cfg(not(windows))]
+    fn library(name: &str) -> Option<*mut c_void> {
         let name = CString::new(name).ok()?;
-        // SAFETY: the library is the app's own; it is never closed, so its functions stay valid. Each symbol is checked for null and
-        // has the type native/llm_shim.cpp gives it.
+        // SAFETY: the library is the app's own; the name lives through the call.
+        Some(unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) }).filter(|h| !h.is_null())
+    }
+    #[cfg(not(windows))]
+    fn symbol(h: *mut c_void, name: &CStr) -> Option<*mut c_void> {
+        // SAFETY: `h` is an open library.
+        Some(unsafe { libc::dlsym(h, name.as_ptr()) }).filter(|p| !p.is_null())
+    }
+
+    #[cfg(windows)]
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
+        fn GetProcAddress(library: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    #[cfg(windows)]
+    fn library(name: &str) -> Option<*mut c_void> {
+        let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        // (what it needs itself comes from its own folder or from Windows, never from the folder the program was started in)
+        const OWN_FOLDER_AND_SYSTEM: u32 = 0x100 | 0x1000;
+        // SAFETY: a whole path to the app's own library, ending in 0, that lives through the call.
+        Some(unsafe { LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), OWN_FOLDER_AND_SYSTEM) }).filter(|h| !h.is_null())
+    }
+    #[cfg(windows)]
+    fn symbol(h: *mut c_void, name: &CStr) -> Option<*mut c_void> {
+        // SAFETY: `h` is an open library.
+        Some(unsafe { GetProcAddress(h, name.as_ptr()) }).filter(|p| !p.is_null())
+    }
+
+    fn open(name: &str) -> Option<Api> {
+        let h = library(name)?;
+        let sym = |n: &CStr| symbol(h, n);
+        // SAFETY: the library is the app's own and stays open, so its functions stay valid. Each symbol is checked for null and has the
+        // type native/llm_shim.cpp gives it.
         unsafe {
-            let h = libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
-            if h.is_null() {
-                return None;
-            }
-            let sym = |n: &CStr| Some(libc::dlsym(h, n.as_ptr())).filter(|p| !p.is_null());
             Some(Api {
                 new: std::mem::transmute::<*mut c_void, New>(sym(c"khana_llm_new")?),
                 free: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void)>(sym(c"khana_llm_free")?),
@@ -106,23 +152,6 @@ mod lib {
         fn drop(&mut self) {
             // SAFETY: owned only by this value, freed exactly once.
             unsafe { (self.1.free)(self.0.as_ptr()) }
-        }
-    }
-}
-
-#[cfg(windows)]
-mod lib {
-    use std::path::Path;
-    pub struct Llm;
-    pub fn available() -> bool {
-        false
-    }
-    impl Llm {
-        pub fn load(_: &Path, _: usize, _: bool) -> Result<Llm, String> {
-            Err("not on Windows yet".into())
-        }
-        pub fn ask(&mut self, _: &str, _: usize) -> Option<String> {
-            None
         }
     }
 }

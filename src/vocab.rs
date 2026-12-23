@@ -100,7 +100,7 @@ pub fn asr_dir() -> PathBuf {
     models_dir().join("asr/vosk-model-small-fa-0.5")
 }
 
-/// Hy-MT3, the better translator a phone can carry
+/// Hy-MT3, the translator the full apps carry
 pub const HY_MT: &str = "hy-mt3-1.8b";
 
 fn has_translator(dir: &std::path::Path) -> bool {
@@ -111,8 +111,7 @@ fn resolve_translate_in_dirs(dirs: &[PathBuf]) -> PathBuf {
     let asked = std::env::var("KHANA_TRANSLATE_MODEL").ok();
     let names: Vec<&str> = match &asked {
         Some(name) => vec![name],
-        None if cfg!(shell) => vec![HY_MT, "nllb-200-600M"],
-        None => vec!["nllb-200-3.3B", "nllb-200-1.3B", HY_MT, "nllb-200-600M"],
+        None => vec![HY_MT, "nllb-200-3.3B", "nllb-200-1.3B", "nllb-200-600M"],
     };
     for name in &names {
         for dir in dirs {
@@ -808,7 +807,7 @@ mod tests {
 
         std::fs::create_dir_all(shared.join("nllb-200-3.3B")).unwrap();
         std::fs::write(shared.join("nllb-200-3.3B/model.bin"), b"test").unwrap();
-        let resolved_big = resolve_translate_in_dirs(&[primary, shared.clone()]);
+        let resolved_big = resolve_translate_in_dirs(&[primary.clone(), shared.clone()]);
         assert_eq!(resolved_big, shared.join("nllb-200-3.3B"));
 
         // Hy-MT3's model counts only where its engine is
@@ -816,6 +815,9 @@ mod tests {
         std::fs::create_dir_all(&hy).unwrap();
         std::fs::write(hy.join("model.gguf"), b"test").unwrap();
         assert_eq!(has_translator(&hy), crate::ffi::llm::usable(&hy));
+        // and is then taken before the older ones
+        let first = resolve_translate_in_dirs(&[primary, shared.clone()]);
+        assert_eq!(first, if has_translator(&hy) { hy } else { shared.join("nllb-200-3.3B") });
 
         let _ = std::fs::remove_dir_all(&base);
     }

@@ -38,9 +38,9 @@ The GrapheneOS PDF Viewer is under the MIT licence:
 
 | Component | Used for | By | Licence |
 |---|---|---|---|
-| [NLLB-200](https://huggingface.co/facebook/nllb-200-3.3B) 3.3B (Mac) and distilled 600M (Mac medium, Windows; of it the Android app has only the list of word pieces, `sentencepiece.bpe.model`) | Translation | Meta AI | CC BY-NC 4.0, **non-commercial** |
-| [Hy-MT3-1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF), Tencent's own 4-bit file (`Q4_K_M`, commit `0296962`) | Translation (Android) | Tencent, Copyright (C) 2026 | Apache 2.0, "does not impose any additional restrictions" |
-| [CTranslate2 conversion of NLLB 3.3B](https://huggingface.co/OpenNMT/nllb-200-3.3B-ct2-int8) | Translation model in the format the app reads | OpenNMT | CC BY-NC 4.0, **non-commercial** |
+| [NLLB-200](https://huggingface.co/facebook/nllb-200-3.3B) (of it the apps have only the list of word pieces, `sentencepiece.bpe.model`; the Mac apps up to 1.98 had the 3.3B or the 600M model) | Telling word pieces apart when text is repaired | Meta AI | CC BY-NC 4.0, **non-commercial** |
+| [Hy-MT3-1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF), Tencent's own 4-bit file (`Q4_K_M`, commit `0296962`) | Translation | Tencent, Copyright (C) 2026 | Apache 2.0, "does not impose any additional restrictions" |
+| [CTranslate2 conversion of NLLB 3.3B](https://huggingface.co/OpenNMT/nllb-200-3.3B-ct2-int8) | Not in the apps any more (the full Mac app up to 1.98) | OpenNMT | CC BY-NC 4.0, **non-commercial** |
 | [pocket-tts-farsi-v2](https://huggingface.co/mehdi-hf/pocket-tts-farsi-v2) | Farsi speech | mehdi-hf | CC BY-NC 4.0, **non-commercial** |
 | One voice sample, `Andrea`, from [kyutai/tts-voices](https://huggingface.co/kyutai/tts-voices) (`voice-donations/`); prepared by the app as clean 24 kHz PCM WAV (5 s of active speech, loudness evened, metadata stripped) | The voice «صدای دیگر» | A volunteer of the Unmute Voice Donation Project, collected by Kyutai | CC0 (public domain) |
 | One voice sample, `Lara` (`donated_lara.wav`), from [kyutai/tts-voices](https://huggingface.co/kyutai/tts-voices) (`voice-donations/Lara_enhanced.wav`); prepared as clean 24 kHz mono 16-bit PCM WAV (9.1 s, loudness evened, metadata stripped) | The voice «صدای سوم» | A volunteer of the Unmute Voice Donation Project, collected by Kyutai | CC0 (public domain) |
@@ -70,9 +70,9 @@ list would have to be dropped or replaced with one under a permissive licence, o
 
 Each file was compared with its publisher's own copy (November 2026):
 
-- **Translation (NLLB 600M, 1.3B, 3.3B) and dictation (Whisper):** the same SHA-256 as Hugging Face lists; the 600M file was also
+- **The translators of older versions (NLLB 600M, 1.3B, 3.3B) and dictation (Whisper):** the same SHA-256 as Hugging Face lists; the 600M file was also
   converted again from Meta's original and came out byte for byte the same.
-- **Translation on Android (Hy-MT3):** the same SHA-256 as Hugging Face lists (December 2026).
+- **Translation (Hy-MT3):** the same SHA-256 as Hugging Face lists (December 2026).
 - **Listening model (Vosk):** every file identical to the publisher's zip.
 - **OCR model:** the same SHA-256 as PaddlePaddle's file on Hugging Face.
 - **ParisaOCR's two models:** taken unchanged from `parisaocr-0.8.0-py3-none-any.whl`, whose SHA-256 matched the one PyPI
@@ -86,7 +86,7 @@ Each file was compared with its publisher's own copy (November 2026):
   ONNX Runtime is 1.23.2 on the Mac (the last that runs on macOS 13) and 1.28.0 on Android and Windows (the last checked Android
   build without usage reporting to Microsoft), each from Microsoft's own release and checked against its published checksum.
 - **CTranslate2 4.9.4:** on the Mac the library of the publisher's PyPI package (only its own name and the signature are changed); on
-  Android and Windows built from the publisher's source, tag v4.9.4.
+  Android built from the publisher's source, tag v4.9.4. Windows has had none since it translates with llama.cpp.
 
 [`MODELS.sha256`](MODELS.sha256) lists the SHA-256 of every model file and ready-made library in the apps, so anyone can check that a
 download carries exactly these files. Model files are data (numbers and tables); the app does not run code from them.
@@ -96,8 +96,8 @@ download carries exactly these files. Model files are data (numbers and tables);
 | Component | Used for | By | Licence |
 |---|---|---|---|
 | [pdf.js](https://github.com/mozilla/pdf.js) 6.5.438 | Opening PDFs. One function in `pdf.worker.mjs` (`runBidiTransform`) was changed to keep right-to-left letters in order | Mozilla | Apache 2.0, see `web/pdfjs/PDFJS_LICENSE` |
-| [CTranslate2](https://github.com/OpenNMT/CTranslate2) | Runs the translation model | OpenNMT | MIT, see `vendor/ct2include/LICENSE.ctranslate2` |
-| [llama.cpp](https://github.com/ggml-org/llama.cpp) v1.2.0, its core and processor code only (no server, no network code; `tools/build_llm.sh`) | Runs the Hy-MT3 translation model (Android) | The ggml authors | MIT, see `native/LICENSE.llama.cpp` |
+| [CTranslate2](https://github.com/OpenNMT/CTranslate2) | Runs the dictation model (Mac), and an older translation model a reader has added | OpenNMT | MIT, see `vendor/ct2include/LICENSE.ctranslate2` |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) v1.2.0, its core and processor code only (no server, no network code; `tools/build_llm.sh`) | Runs the Hy-MT3 translation model | The ggml authors | MIT, see `native/LICENSE.llama.cpp` |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Runs the speech and OCR models | Microsoft | MIT |
 | [Vosk](https://github.com/alphacep/vosk-api) | Language data and listening checks | Alpha Cephei | Apache 2.0 |
 | [LAME](https://lame.sourceforge.io/) | Saving MP3s | The LAME project | LGPL, source and licence in `vendor/lame` |

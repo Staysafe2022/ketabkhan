@@ -18,18 +18,18 @@ many readers every megabyte is expensive. **If your connection is slow or costly
 
 | Device | File | Size | What it has |
 |---|---|---|---|
-| Android, Light (new app) | `KetabKhan-Android-lite.apk` | about 0.26 GB | Reads Farsi books, pictures and typed text aloud; saves sound. **No translation.** |
-| Android, full (new app) | `KetabKhan-Android.apk` | about 0.86 GB | The same, and translates foreign books into Farsi. |
-| Mac, Light | `KetabKhan-Mac-lite.dmg` | about 0.45 GB, one file | Reads Farsi aloud, saves sound, reads scanned pages. **No translation, no dictation.** |
-| Mac, medium | `KetabKhan-Mac-medium.dmg` | about 1 GB, one file | The same, and translates with the smaller model (the one the phone uses). |
-| Mac, full | `KetabKhan-Mac.dmg` **and** every `KetabKhan-Mac.00x.dmgpart` | about 5 GB, three files | The best translation model and dictation (speech to text). |
+| Android, Light (new app) | `KetabKhan-Android-lite.apk` | about 0.3 GB | Reads Farsi books, pictures and typed text aloud; saves sound. **No translation.** |
+| Android, full (new app) | `KetabKhan-Android.apk` | about 1.7 GB | The same, and translates foreign books into Farsi. |
+| Mac, Light | `KetabKhan-Mac-lite.dmg` | about 0.5 GB, one file | Reads Farsi aloud, saves sound, reads scanned pages. **No translation, no dictation.** |
+| Mac, medium | `KetabKhan-Mac-medium.dmg` | about 1.8 GB, one file | The same, and translates foreign books into Farsi. |
+| Mac, full | `KetabKhan-Mac.dmg` **and** every `KetabKhan-Mac.00x.dmgpart` | about 3.3 GB, two files | The same, and dictation (speech to text). |
 | Windows, Lite (experimental) | `KetabKhan-Windows-lite-experimental.zip` | about 0.2 GB | No translation. |
-| Windows, full (experimental) | `KetabKhan-Windows-full-experimental.zip` | about 0.75 GB | With translation (the smaller model). |
+| Windows, full (experimental) | `KetabKhan-Windows-full-experimental.zip` | about 1.5 GB | With translation. |
 
-**Mac:** an Apple Silicon Mac (M1 or newer) with macOS 13.4 or newer. For the full download put all three files in one folder, then
+**Mac:** an Apple Silicon Mac (M1 or newer) with macOS 13.4 or newer. For the full download put both files in one folder, then
 open the `.dmg`. Drag the app to Applications. The first time, macOS warns you, because this free app is not signed with a paid
 Apple Developer ID: try to open the app, then go to **System Settings → Privacy & Security** and choose **Open Anyway**.
-The full version needs about 7 GB of disk and 16 GB of memory is recommended; the Lite one runs on any Apple Silicon Mac.
+The full version needs about 4 GB of disk; the Lite one runs on any Apple Silicon Mac.
 
 **Android:** reading and MP3 export continue with the screen off. Reading has a private notification with pause, resume and stop;
 it never shows the book's title or text. Scanned PDF pages are prepared with OCR before background reading starts, so keep the app visible
@@ -151,7 +151,7 @@ Everything runs on your device; nothing is sent anywhere.
 flowchart LR
   A["Book, PDF or scanned page"] --> B["Rust engine"]
   B --> C["Lines, paragraphs and word repair"]
-  B --> D["Translation (Hy-MT3 with llama.cpp, NLLB with CTranslate2)"]
+  B --> D["Translation (Hy-MT3 with llama.cpp)"]
   B --> E["Speech (ONNX Runtime)"]
   B --> F["Scanned pages (PaddleOCR)"]
   C --> G["Reading page in the system web view"]
@@ -178,9 +178,9 @@ GrapheneOS: the safety design of the PDF handling follows the [GrapheneOS PDF Vi
 - **The engine is written in Rust.** It works out a page's lines and paragraphs, decides what is body text, repairs words the PDF
   broke, translates, and makes the speech. All of it is safe Rust except one folder, `src/ffi`, where each call into a native
   library is wrapped once; the compiler refuses `unsafe` anywhere else.
-- **Translation:** on Android Tencent's Hy-MT3-1.8B, run with llama.cpp's core (no network code is compiled in), with a list of words it
-  does not know well (`src/hy_words.tsv`). On the Mac and Windows Meta's NLLB-200, run with CTranslate2 (3.3 billion parameters in the
-  full Mac app, 600 million elsewhere).
+- **Translation:** Tencent's Hy-MT3-1.8B, run with llama.cpp's core (no network code is compiled in), with a list of words it does not
+  know well (`src/hy_words.tsv`). The Mac app can still use Meta's NLLB-200 (with CTranslate2) when its reader has put one in the
+  [shared model folder](REPRODUCIBLE-BUILDS.md).
 - **Speech:** a Farsi text-to-speech model (pocket-tts-farsi-v2), run with ONNX Runtime (a version without Microsoft's usage
   reporting; the build stops if an engine has such code), with rules for numbers, names and pauses.
 - **Scanned pages:** a PaddleOCR recogniser, and on the Mac also Apple's Vision. **Dictation** (Mac, full): OpenAI's Whisper, on the device.
@@ -235,15 +235,15 @@ GrapheneOS: the safety design of the PDF handling follows the [GrapheneOS PDF Vi
 
 | دستگاه | فایل | حجم | چه دارد |
 |---|---|---|---|
-| اندروید، سبک (برنامهٔ جدید) | `KetabKhan-Android-lite.apk` | حدود ۰٫۲۶ گیگابایت | کتاب فارسی، عکس و متن تایپ‌شده را می‌خواند و صدا ذخیره می‌کند. **بدون ترجمه.** |
-| اندروید، کامل (برنامهٔ جدید) | `KetabKhan-Android.apk` | حدود ۰٫۸۶ گیگابایت | همان، به‌اضافه‌ی ترجمه‌ی کتاب‌های خارجی به فارسی. |
-| مک، سبک | `KetabKhan-Mac-lite.dmg` | حدود ۰٫۴۵ گیگابایت، یک فایل | فارسی را می‌خواند، صدا ذخیره می‌کند، صفحه‌ی اسکن‌شده را می‌خواند. **بدون ترجمه و بدون تبدیل گفتار به نوشته.** |
-| مک، متوسط | `KetabKhan-Mac-medium.dmg` | حدود ۱ گیگابایت، یک فایل | همان، به‌اضافه‌ی ترجمه با مدل کوچک‌تر (همان مدل گوشی). |
-| مک، کامل | `KetabKhan-Mac.dmg` **و** همه‌ی فایل‌های `KetabKhan-Mac.00x.dmgpart` | حدود ۵ گیگابایت، سه فایل | بهترین مدل ترجمه و تبدیل گفتار به نوشته. |
+| اندروید، سبک (برنامهٔ جدید) | `KetabKhan-Android-lite.apk` | حدود ۰٫۳ گیگابایت | کتاب فارسی، عکس و متن تایپ‌شده را می‌خواند و صدا ذخیره می‌کند. **بدون ترجمه.** |
+| اندروید، کامل (برنامهٔ جدید) | `KetabKhan-Android.apk` | حدود ۱٫۷ گیگابایت | همان، به‌اضافه‌ی ترجمه‌ی کتاب‌های خارجی به فارسی. |
+| مک، سبک | `KetabKhan-Mac-lite.dmg` | حدود ۰٫۵ گیگابایت، یک فایل | فارسی را می‌خواند، صدا ذخیره می‌کند، صفحه‌ی اسکن‌شده را می‌خواند. **بدون ترجمه و بدون تبدیل گفتار به نوشته.** |
+| مک، متوسط | `KetabKhan-Mac-medium.dmg` | حدود ۱٫۸ گیگابایت، یک فایل | همان، به‌اضافه‌ی ترجمه‌ی کتاب‌های خارجی به فارسی. |
+| مک، کامل | `KetabKhan-Mac.dmg` **و** همه‌ی فایل‌های `KetabKhan-Mac.00x.dmgpart` | حدود ۳٫۳ گیگابایت، دو فایل | همان، به‌اضافه‌ی تبدیل گفتار به نوشته. |
 | ویندوز، سبک (آزمایشی) | `KetabKhan-Windows-lite-experimental.zip` | حدود ۰٫۲ گیگابایت | بدون ترجمه. |
-| ویندوز، کامل (آزمایشی) | `KetabKhan-Windows-full-experimental.zip` | حدود ۰٫۷۵ گیگابایت | با ترجمه (مدل کوچک‌تر). |
+| ویندوز، کامل (آزمایشی) | `KetabKhan-Windows-full-experimental.zip` | حدود ۱٫۵ گیگابایت | با ترجمه. |
 
-- **مک:** مک با تراشه‌ی اپل (M1 یا جدیدتر) و macOS 13.4 یا جدیدتر. برای نسخه‌ی کامل هر سه فایل را در یک پوشه بگذارید و بعد `.dmg` را باز کنید. بار اول macOS هشدار می‌دهد، چون این برنامه‌ی رایگان امضای پولی اپل ندارد: برنامه را باز کنید، بعد در **System Settings → Privacy & Security** گزینه‌ی **Open Anyway** را بزنید.
+- **مک:** مک با تراشه‌ی اپل (M1 یا جدیدتر) و macOS 13.4 یا جدیدتر. برای نسخه‌ی کامل هر دو فایل را در یک پوشه بگذارید و بعد `.dmg` را باز کنید. بار اول macOS هشدار می‌دهد، چون این برنامه‌ی رایگان امضای پولی اپل ندارد: برنامه را باز کنید، بعد در **System Settings → Privacy & Security** گزینه‌ی **Open Anyway** را بزنید.
 - **اندروید:** خواندن و ساخت MP3 با صفحه‌ی خاموش ادامه دارد. برای فایل اسکن‌شده، تا آماده‌شدن متن صفحه‌ها برنامه را باز نگه دارید. ساخت صدا با صفحه‌ی روشن ممکن است سریع‌تر باشد. اگر ساخت صدا را لغو کنید، بخش آماده‌شده در یک فایل قابل‌پخش با نام «ناقص» می‌ماند؛ اگر هنوز صدایی آماده نشده باشد، فایلی ذخیره نمی‌شود.
 - **اندروید:** گوشی ۶۴ بیتی (arm64) با اندروید ۸ یا بالاتر و «Android System WebView» نسخه‌ی ۱۳۳ یا جدیدتر. هنگام نصب، اندروید اجازه‌ی «نصب از این منبع» را می‌خواهد.
 - **برنامهٔ جدید اندروید:** شناسهٔ `org.khana.reader.next` دارد و کنار برنامهٔ قدیمی نصب می‌شود. کتاب‌ها، تنظیمات و اصلاح‌ها خودکار منتقل نمی‌شوند. تا زمانی که داده‌های موردنیازتان را خروجی نگرفته‌اید، برنامهٔ قدیمی را پاک نکنید.

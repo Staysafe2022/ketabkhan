@@ -10,10 +10,16 @@
 #include <string>
 #include <vector>
 #include "llama.h"
+#ifndef _WIN32  // (there the model is always a file of its own)
 #define KHANA_SLICE_ITSELF
 #include "llm_slice.h"
+#endif
 
+#ifdef _WIN32
+#define KHANA_API extern "C" __declspec(dllexport)
+#else
 #define KHANA_API extern "C" __attribute__((visibility("default")))
+#endif
 
 namespace {
 void wipe(void* p, size_t n) {
@@ -36,8 +42,10 @@ void quiet(ggml_log_level, const char*, void*) {}
 constexpr int kContext = 2048;
 
 // The part of the file the model is in (llm_slice.h); all zero except while a model is loaded.
+#ifndef _WIN32
 std::mutex slice_lock;
 off_t slice_from = 0, slice_len = 0;
+#endif
 
 struct Llm {
   llama_model* model = nullptr;
@@ -98,6 +106,7 @@ int answer(Llm* m, std::vector<llama_token>& all, int max_new, float penalty, st
 }
 }  // namespace
 
+#ifndef _WIN32
 FILE* khana_slice_fopen(const char* name, const char* mode) {
   FILE* f = std::fopen(name, mode);
   if (f && slice_from && fseeko(f, slice_from, SEEK_SET)) {
@@ -119,6 +128,7 @@ off_t khana_slice_ftello(FILE* f) {
   return at < 0 ? at : at - slice_from;
 }
 void* khana_slice_mmap(void* at, size_t len, int prot, int flags, int fd, off_t from) { return mmap(at, len, prot, flags, fd, from + slice_from); }
+#endif
 
 // from, len: the part of the file the model is in (from: on a page of memory); 0, 0: all of it.
 // lean: no second, re-ordered copy of the weights in memory (about 1.2 GB less, and slower)
@@ -131,11 +141,15 @@ KHANA_API void* khana_llm_new(const char* path, long long from, long long len, i
     mp.n_gpu_layers = 0;
     mp.use_extra_bufts = lean == 0;
     {
+#ifdef _WIN32
+      m->model = path && !from && !len ? llama_model_load_from_file(path, mp) : nullptr;
+#else
       std::lock_guard<std::mutex> one(slice_lock);
       slice_from = static_cast<off_t>(from);
       slice_len = static_cast<off_t>(len);
       m->model = path ? llama_model_load_from_file(path, mp) : nullptr;
       slice_from = slice_len = 0;
+#endif
     }
     if (!m->model) {
       write_err(err, errlen, "the model cannot be read");
