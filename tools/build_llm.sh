@@ -82,6 +82,19 @@ windows)
   # (no make there: one compiler for each file, as many at a time as the computer has processors; -fPIC and the like are not for Windows.
   #  Git Bash must not take «/OPT:REF» for a file name.)
   export MSYS2_ARG_CONV_EXCL="*"
+  # (Microsoft's C++ headers take only a clang of about their own age, and the one in PATH can be older: Visual Studio's own clang fits its
+  #  headers. The first one that compiles a small file is used.)
+  VS="$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products "*" -property installationPath | tr -d '\r')"
+  printf '#include <filesystem>\n#include <vector>\nint main() { return 0; }\n' > "$GEN/probe.cpp"
+  found=
+  for d in "$(cygpath -u "$VS")/VC/Tools/Llvm/x64/bin" "/c/Program Files/LLVM/bin"; do
+    [ -x "$d/clang++.exe" ] || { echo "no clang in $d"; continue; }
+    echo "$d: $("$d/clang++.exe" --version | head -1)"
+    if [ -z "$found" ] && "$d/clang++.exe" --target=x86_64-pc-windows-msvc -std=c++17 -w -c "$(cygpath -m "$GEN/probe.cpp")" -o "$(cygpath -m "$GEN/probe.o")" 2>/dev/null; then found="$d"; fi
+  done
+  [ -n "$found" ] || { echo "no clang here fits Microsoft's C++ headers" >&2; exit 1; }
+  echo "used: $found"
+  export PATH="$found:$PATH"
   P="$(cygpath -m "$ROOT")"; W="$(cygpath -m "$L")"; G="$(cygpath -m "$GEN")"
   mkdir -p "$BUILD/windows"
   for kind in base:x86-64-v2 avx2:x86-64-v3; do
@@ -93,12 +106,12 @@ windows)
       local f="$1" std=c++17 cc=clang++ src
       case "$f" in *.c) std=c11 cc=clang ;; esac
       src="$W/$f"; [ "$f" = shim ] && src="$P/native/llm_shim.cpp"
-      "$cc" --target=x86_64-pc-windows-msvc -fms-runtime-lib=dll -std=$std "-march=$MARCH" -O3 -w -DNDEBUG -DGGML_USE_CPU -DGGML_USE_CPU_REPACK -DGGML_SCHED_MAX_COPIES=1 -DGGML_USE_LLAMAFILE \
+      "$cc" --target=x86_64-pc-windows-msvc -fms-runtime-lib=dll -std=$std "-march=$MARCH" -O3 -w -ferror-limit=3 -DNDEBUG -DGGML_USE_CPU -DGGML_USE_CPU_REPACK -DGGML_SCHED_MAX_COPIES=1 -DGGML_USE_LLAMAFILE \
         -D_CRT_SECURE_NO_WARNINGS -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_USE_MATH_DEFINES -D_WIN32_WINNT=0x0A00 "-ffile-prefix-map=$W=/llama.cpp" "-ffile-prefix-map=$P=/khana" \
         "-I$G" "-I$W/include" "-I$W/src" "-I$W/ggml/include" "-I$W/ggml/src" "-I$W/ggml/src/ggml-cpu" -c "$src" -o "$(cygpath -m "$O")/${f//\//_}.o"
     }
     export -f one
-    printf '%s\n' $FILES shim | xargs -P "$(nproc)" -I{} bash -c 'one "{}" || exit 255'
+    printf '%s\n' $FILES shim | xargs -P "$(nproc)" -I{} bash -c 'one "{}"'
     dll="$BUILD/windows/khana_llm_$n.dll"
     clang++ --target=x86_64-pc-windows-msvc -fms-runtime-lib=dll -fuse-ld=lld -shared -Wl,/OPT:REF,/OPT:ICF,/DYNAMICBASE,/HIGHENTROPYVA "$(cygpath -m "$O")"/*.o -ladvapi32 -o "$(cygpath -m "$dll")"
     OUT+=("$dll")
