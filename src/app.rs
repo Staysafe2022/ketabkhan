@@ -2687,6 +2687,14 @@ mod tests {
     use super::{ends_sentence, export_step_groups, VOICES};
 
     #[test]
+    fn every_package_names_the_same_version() {
+        use super::APP_VERSION;
+        let (mac, android) = (include_str!("../packaging/Info.plist"), include_str!("../android/AndroidManifest.xml"));
+        assert_eq!(mac.matches(&format!("<string>{APP_VERSION}</string>")).count(), 2, "packaging/Info.plist");
+        assert!(android.contains(&format!("android:versionName=\"{APP_VERSION}\"")), "android/AndroidManifest.xml");
+    }
+
+    #[test]
     fn a_job_that_crashes_ends_as_failed() {
         let job = std::sync::Arc::new(super::Job::new("a.mp3".into(), "d".into(), 1, 1));
         let inside = job.clone();
