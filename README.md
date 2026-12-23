@@ -23,8 +23,8 @@ many readers every megabyte is expensive. **If your connection is slow or costly
 | Mac, Light | `KetabKhan-Mac-lite.dmg` | about 0.5 GB, one file | Reads Farsi aloud, saves sound, reads scanned pages. **No translation, no dictation.** |
 | Mac, medium | `KetabKhan-Mac-medium.dmg` | about 1.8 GB, one file | The same, and translates foreign books into Farsi. |
 | Mac, full | `KetabKhan-Mac.dmg` **and** every `KetabKhan-Mac.00x.dmgpart` | about 3.3 GB, two files | The same, and dictation (speech to text). |
-| Windows, Lite (experimental) | `KetabKhan-Windows-lite-experimental.zip` | about 0.2 GB | No translation. |
-| Windows, full (experimental) | `KetabKhan-Windows-full-experimental.zip` | about 1.5 GB | With translation. |
+| Windows, Lite (experimental) | `KetabKhan-Windows-lite-experimental.zip` | about 0.3 GB | No translation. |
+| Windows, full (experimental) | `KetabKhan-Windows-full-experimental.zip` | about 1.6 GB | With translation. |
 
 **Mac:** an Apple Silicon Mac (M1 or newer) with macOS 13.4 or newer. For the full download put both files in one folder, then
 open the `.dmg`. Drag the app to Applications. The first time, macOS warns you, because this free app is not signed with a paid
@@ -240,8 +240,8 @@ GrapheneOS: the safety design of the PDF handling follows the [GrapheneOS PDF Vi
 | مک، سبک | `KetabKhan-Mac-lite.dmg` | حدود ۰٫۵ گیگابایت، یک فایل | فارسی را می‌خواند، صدا ذخیره می‌کند، صفحه‌ی اسکن‌شده را می‌خواند. **بدون ترجمه و بدون تبدیل گفتار به نوشته.** |
 | مک، متوسط | `KetabKhan-Mac-medium.dmg` | حدود ۱٫۸ گیگابایت، یک فایل | همان، به‌اضافه‌ی ترجمه‌ی کتاب‌های خارجی به فارسی. |
 | مک، کامل | `KetabKhan-Mac.dmg` **و** همه‌ی فایل‌های `KetabKhan-Mac.00x.dmgpart` | حدود ۳٫۳ گیگابایت، دو فایل | همان، به‌اضافه‌ی تبدیل گفتار به نوشته. |
-| ویندوز، سبک (آزمایشی) | `KetabKhan-Windows-lite-experimental.zip` | حدود ۰٫۲ گیگابایت | بدون ترجمه. |
-| ویندوز، کامل (آزمایشی) | `KetabKhan-Windows-full-experimental.zip` | حدود ۱٫۵ گیگابایت | با ترجمه. |
+| ویندوز، سبک (آزمایشی) | `KetabKhan-Windows-lite-experimental.zip` | حدود ۰٫۳ گیگابایت | بدون ترجمه. |
+| ویندوز، کامل (آزمایشی) | `KetabKhan-Windows-full-experimental.zip` | حدود ۱٫۶ گیگابایت | با ترجمه. |
 
 - **مک:** مک با تراشه‌ی اپل (M1 یا جدیدتر) و macOS 13.4 یا جدیدتر. برای نسخه‌ی کامل هر دو فایل را در یک پوشه بگذارید و بعد `.dmg` را باز کنید. بار اول macOS هشدار می‌دهد، چون این برنامه‌ی رایگان امضای پولی اپل ندارد: برنامه را باز کنید، بعد در **System Settings → Privacy & Security** گزینه‌ی **Open Anyway** را بزنید.
 - **اندروید:** خواندن و ساخت MP3 با صفحه‌ی خاموش ادامه دارد. برای فایل اسکن‌شده، تا آماده‌شدن متن صفحه‌ها برنامه را باز نگه دارید. ساخت صدا با صفحه‌ی روشن ممکن است سریع‌تر باشد. اگر ساخت صدا را لغو کنید، بخش آماده‌شده در یک فایل قابل‌پخش با نام «ناقص» می‌ماند؛ اگر هنوز صدایی آماده نشده باشد، فایلی ذخیره نمی‌شود.
