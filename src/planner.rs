@@ -75,6 +75,8 @@ fn split_long_phrase(tp: &str, max_words: usize) -> Vec<String> {
             cut = Some(i);
         }
     }
+    // («…باز کنید و | در صفحه…»: the «و» goes with what follows it)
+    cut = cut.map(|i| if words[i - 1] == "و" && i > 4 { i - 1 } else { i });
     if cut.is_none() && words.len() > 14 {
         let mid = words.len() / 2;
         let num_like = |s: &str| {
@@ -544,6 +546,13 @@ mod tests {
         let cut = super::Chunker { tok: &tok }.chunk_phonemes("delam mixAhad ?in daf?e ke ture1 marde1 mAhigir rA dar mibarid");
         assert_eq!(cut, ["delam mixAhad ?in daf?e", "ke turee marde mAhigir rA dar mibarid"]);
         assert_eq!(super::Chunker { tok: &tok }.chunk_phonemes("ture1 digari goft"), ["ture digari goft"]);
+    }
+
+    #[test]
+    fn a_long_phrase_is_cut_before_the_and_not_after_it() {
+        let cut = super::split_long_phrase("برای وب از کروم و برای پیام از سیگنال استفاده کنید", 8);
+        assert!(cut.iter().all(|p| !p.ends_with(" و")), "{cut:?}");
+        assert_eq!(cut.join(" "), "برای وب از کروم و برای پیام از سیگنال استفاده کنید");
     }
 
     #[test]

@@ -483,7 +483,7 @@ const NAMES: &[(&str, &str)] = &[
     ("hegel", "hegel"), ("heidegger", "hAydeger"), ("horkheimer", "horkhAymer"), ("husserl", "huserl"), ("jacques", ";Ak"),
     ("jean", ";An"), ("jung", "yung"), ("kafka", "kAfkA"), ("kropotkin", "kropotkin"), ("lacan", "lAkAn"), ("lenin", "lenin"),
     ("liebknecht", "libkneSt"), ("lorca", "lorkA"), ("lukacs", "lukAC"), ("luxemburg", "lokzAmburg"), ("mao", "mA?o"),
-    ("marcuse", "mArkuze"), ("marx", "mArks"), ("montesquieu", "monteskiyo"), ("nasa", "nAsA"), ("nato", "nAto"),
+    ("marcuse", "mArkuze"), ("marx", "mArks"), ("montesquieu", "monteskiyo"), ("nasa", "nAsA"), ("nato", "nAto"), ("imei", "?Ay ?em ?i ?Ay"), ("khan", "xAn"), ("vanadium", "vanAdiyom"),
     ("neruda", "nerudA"), ("nietzsche", "niCe"), ("opec", "?opek"), ("picasso", "pikAso"), ("plekhanov", "plexAnof"),
     ("proudhon", "prudon"), ("pushkin", "puSkin"), ("rousseau", "ruso"), ("sartre", "sArtr"), ("savak", "sAvAk"),
     ("schiller", "Siler"), ("stalin", "?estAlin"), ("theodor", "te?odor"), ("tolstoy", "tolstoy"), ("trotsky", "torotski"),

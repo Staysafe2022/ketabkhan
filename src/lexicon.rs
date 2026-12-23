@@ -223,6 +223,13 @@ fn lookup<'a>(m: &'a [(&str, &str)], k: &str) -> Option<&'a str> {
 }
 
 const GENERAL_LEXICON: &[(&str, &str)] = &[
+    // the letters' names of two sounds, as `speech_clean` writes a letter that stands alone
+    ("بِه", "be"), ("پِه", "pe"), ("تِه", "te"), ("ثِه", "se"), ("چِه", "Ce"), ("حِه", "he"), ("خِه", "xe"), ("رِه", "re"), ("زِه", "ze"),
+    ("ژِه", ";e"), ("فِه", "fe"), ("هِه", "he"), ("یِه", "ye"), ("طا", "tA"), ("ظا", "zA"), ("الف", "?alef"),
+    // cries, calls and the sounds of animals, as stories have them: alone, the model stammers or guesses
+    ("آخ", "?Ax"), ("هی", "hey"), ("به‌به", "bahbah"), ("به به", "bah bah"), ("نچ", "noC"), ("نچ‌نچ", "noCnoC"), ("چخه", "Cexe"), ("میو", "miyu"),
+    ("میو‌میو", "miyumiyu"), ("خش‌خش", "xeSxeS"), ("هوهو", "huhu"), ("اه", "?ah"), ("آهای", "?AhAy"), ("اوهوی", "?ohoy"), ("ایوای", "?eyvAy"), ("وای‌وای", "vAyvAy"),
+    ("واق‌واق", "vAqvAq"), ("ووی", "vuy"), ("ماشاءالله", "mASAllAh"), ("ان‌شاءالله", "?enSAllAh"), ("انشاءالله", "?enSAllAh"), ("بارک‌الله", "bArikallAh"),
 
     // Common word pronounced as a consonant cluster in Persian, not "saghaf".
     ("سقف", "saqf"),
@@ -529,7 +536,7 @@ const GENERAL_LEXICON: &[(&str, &str)] = &[
     ("مردد", "moradded"), ("سهیلی", "sohayli"), ("سهیلا", "soheylA"), ("امثالهم", "?amsAlehem"), ("نهجالبلاغه", "nahjolbalAqe"),
     ("نهج‌البلاغه", "nahjolbalAqe"), ("اینشتین", "?inSteyn"),
     ("مبداء", "mabda?"), ("میلر", "miler"), ("مشاع", "moSA?"), ("تیمملی", "time melli"), ("پلیر", "pleyer"), ("مفتح", "mofatteh"),
-    ("مفسد", "mofsed"), ("لوپز", "lopez"), ("کوانتوم", "kuAntom"), ("بیوقفه", "biveqfe"), ("بی‌وقفه", "biveqfe"), ("مجد", "majd"),
+    ("مفسد", "mofsed"), ("لوپز", "lopez"), ("کوانتوم", "kuAntom"), ("بیوقفه", "bivaqfe"), ("بی‌وقفه", "bivaqfe"), ("مجد", "majd"),
     ("المنت", "?elemAnt"), ("برگزیت", "bregzit"), ("هاوکینگ", "hAking"), ("میایستد", "mi?istad"), ("می‌ایستد", "mi?istad"),
     ("کارن", "kAren"), ("جوید", "juyid"), ("کمنظیر", "kamnazir"), ("کم‌نظیر", "kamnazir"), ("فوتون", "foton"), ("مشرک", "moSrek"),
     ("پرشیا", "parSiyA"),
@@ -2159,7 +2166,8 @@ impl LexiconG2P {
 
     fn base_checked(&self, text: &str) -> R {
         let words: Vec<&str> = split_ws(text).into_iter().filter(|w| search(r"\w", w)).collect();
-        let raw = self.base.phonemise(text, true)?;
+        // (for «ژِ» alone the model wrote the same sound over five hundred times: no word has one four times in a row)
+        let raw = sub(r"(\S)\1{3,}", "\\1", &self.base.phonemise(text, true)?);
         let mut ph = if split_ws(&raw).len() > words.len() { collapse_loops(&raw) } else { raw };
         // A very short word alone is sometimes guessed wrong («گل» → ole, «گر» → gorg); after «این» it is read right
         if words.len() == 1 && search(&format!("[{FA_LETTER}]"), text) && !consonants_ok(words[0], &ph) {

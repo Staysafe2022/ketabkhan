@@ -2254,6 +2254,16 @@ fn speech_abbreviations(text: &str) -> String {
     sub(r"(?<=[ \t(])[-−](?=\d)(?!\d+[ \t]*[-–−])", "منفی ", &t)
 }
 
+fn letter_name(letter: &str) -> &str {
+    const NAMES: &[(&str, &str)] = &[
+        ("ا", "الف"), ("ب", "بِه"), ("پ", "پِه"), ("ت", "تِه"), ("ث", "ثِه"), ("ج", "جیم"), ("چ", "چِه"), ("ح", "حِه"), ("خ", "خِه"), ("د", "دال"),
+        ("ذ", "ذال"), ("ر", "رِه"), ("ز", "زِه"), ("ژ", "ژِه"), ("س", "سین"), ("ش", "شین"), ("ص", "صاد"), ("ض", "ضاد"), ("ط", "طا"), ("ظ", "ظا"),
+        ("ع", "عین"), ("غ", "غین"), ("ف", "فِه"), ("ق", "قاف"), ("ک", "کاف"), ("ك", "کاف"), ("گ", "گاف"), ("ل", "لام"), ("م", "میم"), ("ن", "نون"),
+        ("و", "واو"), ("ه", "هِه"), ("ی", "یِه"), ("ي", "یِه"), ("ى", "یِه"),
+    ];
+    NAMES.iter().find(|x| x.0 == letter).map_or(letter, |x| x.1)
+}
+
 pub fn speech_clean(text: &str) -> String {
     // «the 20th century»: an English ordinal is said as the Persian one («بیستم»), not as a number and the letters «t h»
     let text = &sub_fn(r"(?<![\w.])(\d{1,4})(?:st|nd|rd|th)(?![A-Za-z])", text, |c| {
@@ -2261,6 +2271,18 @@ pub fn speech_clean(text: &str) -> String {
         if n == 1 { "اول".into() } else { persian_ordinal(n) }
     });
     let text = &speech_abbreviations(text);
+    // A cry or a drawn-out word («آآآخ», «سلاااام», «نه‌ه‌ه»): the voice reads the word; of the letters the model makes a stammer
+    let text = &sub_fn(r"([\x{0621}-\x{064A}پچژکگی])(?:\x{200c}?\1){2,}", text, |c| {
+        let m = c.get(0).unwrap();
+        let word = |c: char| c.is_alphabetic() || c == '\u{200c}';
+        let alone = !text[..m.start()].ends_with(word) && !text[m.end()..].starts_with(word);
+        if alone { c[1].repeat(2) } else { c[1].to_string() }
+    });
+    // A letter that is spoken of has a name: «س» و «ش» (sin, Sin); the model makes some sound or other of it, or a very long one
+    let text = &sub_fn(r"(?<=«)([ا-یپچژکگ])(?=»)|(?<![\p{L}\x{200c}])(حرف|حرفِ|حروف|حروفِ) ([ابپتثجچحخدذرزژسشصضطظعغفقکگلمنهی])(?![\p{L}\p{M}\x{200c}.])", text, |c| match c.get(1) {
+        Some(l) => letter_name(l.as_str()).to_string(),
+        None => format!("{} {}", &c[2], letter_name(&c[3])),
+    });
     // A table of contents arrives as one paragraph: «…به خانه برگشت/ 105 - مریم کاظمی/ باغ…/ 111».
     // End each entry at its page number so the voice stops there instead of running «bargaSt 105 Maryam» together.
     // (not between two numbers: a date that ends a paragraph is no page number)
@@ -2361,6 +2383,10 @@ mod decoder_window_check {
         assert_eq!(speech_clean("یک چهل\u{200c}تکه و بیش\u{200c}ازحد و زیادازحد."), "یک چهل تکه و بیش از حد و زیاد از حد.");
         assert_eq!(speech_clean("هیچ\u{200c}یک از میان بُرهای سیاسی، هیچ\u{200c}یکی."), "هیچ یک از میان\u{200c}برهای سیاسی، هیچ\u{200c}یکی.");
         assert_eq!(speech_clean("تاحدی و تاحدودی، متعهدی"), "تا حدی و تا حدودی، متعهدی");
+        assert_eq!(speech_clean("آآآخ، سلاااام! نه\u{200c}ه\u{200c}ه، خیییلی"), "آخ، سلام! نه، خیلی");
+        // a letter spoken of is said by its name
+        assert_eq!(speech_clean("با «س» و «ش»، حرف ب و «سیر»"), "با «سین» و «شین»، حرف بِه و «سیر»");
+        assert_eq!(speech_clean("حرف من و حرف م. آزاد"), "حرف من و حرف م. آزاد");
         assert_eq!(speech_clean("از میان برد.از آن پس، ۵۰ ق.م، کرد.در جان.اف.کندی، جان اف.کندی، روی ست.نگران"), "از میان برد. از آن پس، ۵۰ پیش از میلاد، کرد. در جان.اف.کندی، جان اف.کندی، روی ست. نگران");
     }
 

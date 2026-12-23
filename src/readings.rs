@@ -87,6 +87,8 @@ const STEMS: &[(&str, &str)] = &[
     ("کلکش", "kalakaS"), ("بسش", "basaS"), ("قدش", "qaddaS"), ("مرضش", "marazaS"), ("کفشش", "kafSaS"), ("کدخداست", "kadxodAst"), ("قدمتان", "qadametAn"), ("نزدش", "nazdaS"), ("نورس", "noras"),
     ("ککت", "kakat"), ("نگزد", "nagazad"), ("پاشوی", "pASavi"), ("رکعت", "rak?at"), ("بچران", "beCarAn"), ("خرچسونه", "xarCosune"), ("چاقو", "CAqu"), ("مترس", "matars"), ("درنیاور", "darnayAvar"),
     ("افتان", "?oftAn"), ("ملازمان", "molAzemAn"), ("دخترعموجان", "doxtaramujAn"), ("چنباتمه", "CombAtme"), ("شیربهای", "SirbahAye1"), ("شیربهایش", "SirbahAyaS"), ("نئون", "ne?on"), ("اشل", "?eSel"), ("موهبت", "mohebat"),
+    // found by letting it read the app's own help aloud
+    ("منوها", "menuhA"), ("منوهای", "menuhAye1"), ("عمرتان", "?omretAn"), ("عمرشان", "?omreSAn"), ("عمرمان", "?omremAn"), ("منبع", "manba?"), ("مجمع", "majma?"), ("شمع", "Sam?"), ("مرورگر", "morurgar"),
     ("ظفر", "zafar"), ("آدرست", "?Adreset"), ("نفرتان", "naferetAn"), ("عواملی", "?avAmeli"), ("لایحه\u{200c}ی", "lAyeheye1"), ("ظنی", "zanni"), ("رضی", "razi"), ("مفصلی", "mofassali"), ("کوته\u{200c}بینانه", "kutahbinAne"),
     ("زاهدنمایی", "zAhednamAyi"), ("صمدآقا", "samadAqA"), ("هیجده\u{200c}ساله", "hijdahsAle"), ("تلگرافخانه", "telgrAfxAne"), ("متنفر", "motenaffer"), ("متنفریم", "motenafferim"), ("برگ", "barg"), ("مسخش", "masxaS"), ("می\u{200c}ماندم", "mimAndam"), ("می\u{200c}حسابی", "meye1 hesAbi"),
 ];
@@ -138,6 +140,23 @@ fn ending(key: &str, cur: &str) -> Option<String> {
         return Some(format!("{bare}ye1"));
     }
     None
+}
+
+/// «رمزتان», «عمرشان»: before these endings the model puts a vowel between the word's own last two consonants (ramazetAn,
+/// ?omereSAn). The word as the dictionary has it, and the ending; a word with a second reading («کرم») is left to the sentence
+fn possessive(key: &str, cur: &str) -> Option<String> {
+    let (end, tail) = [("تان", "etAn"), ("شان", "eSAn"), ("مان", "emAn")].into_iter().find(|e| key.ends_with(e.0))?;
+    let stem = key.strip_suffix(end)?.trim_end_matches('\u{200c}');
+    // («هرزمان» is هر and زمان)
+    if stem.chars().count() < 3 || stem == "هرز" || is_dictionary_word(key) || lookalikes::known(stem) {
+        return None;
+    }
+    let p = crate::lexicon::lookup_phonemes(stem)?;
+    let consonant = |c: char| !"aeiouAy1".contains(c);
+    let mut last = p.chars().rev();
+    let cluster = last.next().is_some_and(consonant) && last.next().is_some_and(consonant);
+    let want = format!("{p}{tail}");
+    (cluster && cur.trim_end_matches('1') != want && sounds(cur) == sounds(&want)).then(|| keep_ezafe(cur, &want))
 }
 
 /// Whether `cur` already says `want`, bar the ezafe and the glottal stops
@@ -335,6 +354,9 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
         "دوری" if bare.starts_with("duri") && (starts(n1, &["پلو"]) || n1 == "طلا" || n1 == "پر" && n2 == "از") => Some(cur.replacen("duri", "dori", 1)),
         "برو" if bare == "berav" || (bare == "bero" && n1 != "یئریش") => Some("boro".into()),
         "دو" if bare == "du" => Some("do".into()),
+        // «منو مسخره کرده» is «من را»; the list of dishes or choices has something that points at it
+        "منو" => set(if is(b1, &["این", "آن", "یک", "هر", "در", "از", "روی", "توی", "با"]) || n1 == "را" { "menu" } else { "mano" }),
+        "منوی" => set("menuye1"),
         "علم" if bare.starts_with("?alam") && !is(n1, &["یزید", "شنگه", "کرد", "کردن", "شد", "کند", "و"]) => set(&keep_ezafe(cur, "?elm")),
         // who, not when («تا کی» stays when)
         "کی" if bare == "key" && b1 != "تا" && (is(n1, &["را", "باور", "حوصله", "حوصله‌ی", "گفته", "گفت", "می‌تواند", "نوکر", "ببرد", "است"]) || starts(n1, &["هست"])
@@ -539,7 +561,7 @@ pub fn mend(words: &[String], ph: String) -> String {
         if words[i].chars().any(|c| ('\u{064b}'..='\u{0652}').contains(&c) && c != '\u{0650}') || key != "نه" && !related(&key, &pw[j], least) {
             continue;
         }
-        if let Some(p) = joined(&key, &pw[j]).or_else(|| lookalikes::choose(words, i, &pw[j])).or_else(|| in_context(words, i, &pw[j])).or_else(|| listed(&key, &pw[j])).or_else(|| ending(&key, &pw[j])) {
+        if let Some(p) = joined(&key, &pw[j]).or_else(|| lookalikes::choose(words, i, &pw[j])).or_else(|| in_context(words, i, &pw[j])).or_else(|| listed(&key, &pw[j])).or_else(|| possessive(&key, &pw[j])).or_else(|| ending(&key, &pw[j])) {
             changed |= p != pw[j];
             pw[j] = p;
         }
@@ -559,6 +581,22 @@ mod tests {
 
     fn read(text: &str, ph: &str) -> String {
         mend(&text.split(' ').map(|s| s.to_string()).collect::<Vec<_>>(), ph.to_string())
+    }
+
+    #[test]
+    fn a_word_keeps_its_last_two_consonants_before_tan_shan_man() {
+        for (word, model, right) in [("رمزتان", "ramazetAn", "ramzetAn"), ("سنگ\u{200c}شان", "sangSAn", "sangeSAn"), ("درسمان", "darsamAn", "darsemAn"), ("عمرتان", "?omeretAn", "?omretAn"),
+            ("عشق\u{200c}شان", "?eSqSAne1", "?eSqeSAne1"), ("کتابتان", "ketAbetAn", "ketAbetAn"), ("داستان", "dAstAn", "dAstAn"), ("درمان", "darmAn", "darmAn"), ("هرزمان", "harzamAn", "harzamAn")] {
+            assert_eq!(read(word, model), right, "{word}");
+        }
+    }
+
+    #[test]
+    fn mano_in_a_story_and_menu_on_a_screen() {
+        assert_eq!(read("مادرم منو زد", "mAdaram meno zad"), "mAdaram mano zad");
+        assert_eq!(read("در منو بگردید", "dar meno begardid"), "dar menu begardid");
+        assert_eq!(read("منوی تنظیمات", "manviye1 tanzimAt"), "menuye1 tanzimAt");
+        assert_eq!(read("منبع معتبر", "manbaye?e1 mo?tabar"), "manba?e1 mo?tabar");
     }
 
     #[test]
