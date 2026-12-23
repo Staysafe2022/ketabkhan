@@ -139,13 +139,14 @@
         <img class="welcome-artwork" src="./welcome-illustrated-clean.jpg" alt="" width="1774" height="887" decoding="async">
         <button type="button" class="shelf-spot" id="shelfSpot" aria-haspopup="dialog" aria-controls="shelfView" aria-label="طاقچه: کتاب‌های داستان"></button>
         <button type="button" class="board-bio" id="boardBio" aria-haspopup="dialog" aria-controls="bioPanel" aria-label="تخته‌سیاه: زندگی‌نامه‌ی صمد بهرنگی؛ برای خواندن با نوشته‌ی درشت و شنیدن آن بزنید">
-          <span class="bio-name">صمد بهرنگی<span class="bio-years"> (۱۳۱۸ – ۱۳۴۷)</span></span>
-          <span class="bio-line">دوم تیر ۱۳۱۸ در تبریز، در خانواده‌ای تهی‌دست به دنیا آمد.</span>
-          <span class="bio-line">از هجده‌سالگی تا پایان عمر، معلم روستاهای آذربایجان بود.</span>
-          <span class="bio-line">برای بچه‌ها داستان نوشت: «ماهی سیاه کوچولو» و «اولدوز و کلاغ‌ها»</span>
-          <span class="bio-line">و افسانه‌های آذربایجان را با بهروز دهقانی گرد آورد.</span>
-          <span class="bio-line">در شهریور ۱۳۴۷، در ۲۹ سالگی، در رود ارس غرق شد.</span>
-          <span class="bio-tap">برای خواندن زندگی‌نامه بزنید</span>
+          <span class="bio-in">
+            <span class="bio-name">صمد بهرنگی<span class="bio-years"> (۱۳۱۸ – ۱۳۴۷)</span></span>
+            <span class="bio-line">دوم تیر ۱۳۱۸ در تبریز، در خانواده‌ای تهی‌دست به دنیا آمد.</span>
+            <span class="bio-line">از هجده‌سالگی تا پایان عمر، معلم روستاهای آذربایجان بود.</span>
+            <span class="bio-line">برای بچه‌ها داستان نوشت: «ماهی سیاه کوچولو» و «اولدوز و کلاغ‌ها»</span>
+            <span class="bio-line">و افسانه‌های آذربایجان را با بهروز دهقانی گرد آورد.</span>
+            <span class="bio-line">در شهریور ۱۳۴۷، در ۲۹ سالگی، در رود ارس غرق شد (؟؟).</span>
+          </span>
         </button>
         <p class="water-quote" id="waterQuote" dir="rtl" lang="fa" aria-hidden="true" hidden>البته اگر یک وقتی ناچار با مرگ روبه‌رو شوم که می‌شوم، مهم نیست؛ مهم این است که زندگی یا مرگ من چه اثری در زندگی دیگران داشته باشد.</p>
       </div>
@@ -177,7 +178,7 @@
       </div>
       <button type="button" class="shelf-open" id="shelfOpen2" aria-haspopup="dialog" aria-controls="shelfView" aria-label="کتاب‌های داستان و مقاله — ۴۲ کتاب آماده‌ی خواندن" title="کتاب‌های داستان"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h4v14H5zM9 6h4v12H9zM14.2 6.6l3.7-1 3.2 11.6-3.7 1zM3 20.5h18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
       <!-- (the picture is one button to a screen reader, which hides the blackboard inside it: this one is found) -->
-      <button type="button" class="sr-only bio-open" id="bioOpen2" aria-haspopup="dialog" aria-controls="bioPanel">زندگی‌نامه‌ی صمد بهرنگی (نوشته‌ی روی تخته‌سیاه)</button>
+      <button type="button" class="sr-only bio-open" id="bioOpen2" aria-haspopup="dialog" aria-controls="bioPanel"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13M15.4 15.4 20 20M10.5 7.8v5.4M7.8 10.5h5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>زندگی‌نامه‌ی صمد بهرنگی (نوشته‌ی روی تخته‌سیاه)</span></button>
       <p class="welcome-safe"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 10V8a5 5 0 0 1 10 0v2M6 10h12v10H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>بدون اینترنت کار می‌کند؛ کتاب‌ها و فایل‌های صوتی فقط روی همین دستگاه می‌مانند.</span></p>
       <div class="resume-hint" id="resumeHint" role="note" hidden>
         <p>برای ادامه، همان کتاب را دوباره انتخاب کنید؛ از جایی که مانده بودید ادامه می‌دهد.</p>
@@ -264,8 +265,9 @@
       <p>پس از دانشسرای مقدماتی تبریز، از هجده‌سالگی آموزگار شد و تا پایان عمر در روستاهای آذربایجان، مانند آذرشهر، ممقان و گوگان، درس داد. هم‌زمان در دانشگاه تبریز ادبیات انگلیسی خواند.</p>
       <p>برای بچه‌ها داستان نوشت، از جمله «تلخون»، «اولدوز و کلاغ‌ها» و «ماهی سیاه کوچولو»، و درباره‌ی آموزش کودکان کتاب «کندوکاو در مسائل تربیتی ایران» را نوشت.</p>
       <p>افسانه‌های آذربایجان را با دوستش بهروز دهقانی گرد آورد.</p>
-      <p>در شهریور ۱۳۴۷، در ۲۹ سالگی، در رود ارس غرق شد. آرامگاه او در گورستان امامیه‌ی تبریز است و بر سنگ مزارش نوشته‌اند: «دوست ازدست‌رفته‌ی بچه‌ها».</p>
+      <p>در شهریور ۱۳۴۷، در ۲۹ سالگی، در رود ارس غرق شد (؟؟). آرامگاه او در گورستان امامیه‌ی تبریز است و بر سنگ مزارش نوشته‌اند: «دوست ازدست‌رفته‌ی بچه‌ها».</p>
     </section>
+    <div class="bio-zoom" role="group" aria-label="اندازه‌ی نوشته‌ی تخته"><button type="button" id="bioOut" aria-label="نوشته‌ی کوچک‌تر">−</button><output id="bioPct" aria-live="polite">۱۰۰٪</output><button type="button" id="bioIn" aria-label="نوشته‌ی بزرگ‌تر">+</button></div>
   </div>
 </div>
 

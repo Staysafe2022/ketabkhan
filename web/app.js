@@ -78,6 +78,19 @@ addEventListener("resize", () => placeLineFocus());
 // (the looks to choose from; anything else follows the system: light or dark)
 // (modern: the 2026 design, the default for a new install; a saved choice is kept)
 const THEMES = ["modern", "moderndark", "modernblack", "auto", "light", "sepia", "dark", "night", "black", "blackyellow", "glass", "glassdark", "depth", "depthdark"];
+// Whether the look in use is a dark one: data-dark, which the colours of icons and accents go by. «خودکار» follows the device:
+// on Android what the shell says of the phone (data-osdark), because the page's own question is answered there by the app's
+// launch window, which is always black; elsewhere the page's own question.
+const DARK_THEMES = ["moderndark", "modernblack", "dark", "night", "black", "blackyellow", "glassdark", "depthdark"];
+const osDark = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+function markDark() {
+  const d = document.documentElement.dataset;
+  const device = d.osdark === undefined ? !!(osDark && osDark.matches) : d.osdark === "1";
+  const dark = DARK_THEMES.includes(d.theme) || d.theme === "auto" && device ? "1" : "0";
+  if (d.dark !== dark) d.dark = dark;
+}
+new MutationObserver(markDark).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-osdark"] });
+if (osDark) osDark.addEventListener("change", markDark);
 function applySettings() {
   const s = S.settings;
   const uiScale = [1, 1.15, 1.3, 1.5].includes(Number(s.uiScale)) ? Number(s.uiScale) : 1;
@@ -144,6 +157,7 @@ function applySettings() {
   $("speedChip").setAttribute("aria-label", "سرعت " + pct(s.speed) + "؛ برای سرعت عادی بزنید");
   const chosenTheme = s.theme === undefined ? "modern" : s.theme;
   document.documentElement.dataset.theme = THEMES.includes(chosenTheme) ? chosenTheme : "auto";
+  markDark();
   document.querySelectorAll("input[name=comma]").forEach(r => r.checked = r.value === (s.commaPause || "short"));
   document.querySelectorAll("input[name=sentence]").forEach(r => r.checked = r.value === (s.sentencePause || "normal"));
   document.querySelectorAll("input[name=theme]").forEach(r => r.checked = r.value === (THEMES.includes(chosenTheme) ? chosenTheme : "auto"));
@@ -1939,7 +1953,48 @@ const SOURCES = {};
   if (board) {
     board.addEventListener("click", e => { e.stopPropagation(); openPanel("bioPanel"); });
     board.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); });
+    // the writing keeps to the board at every width of the picture (a font size would not do: Android has a smallest one,
+    // and the phone's own text size is laid over it)
+    const writing = board.querySelector(".bio-in");
+    const fit = () => {
+      const k = Math.min(board.clientWidth * .97 / writing.offsetWidth, board.clientHeight * .95 / writing.offsetHeight);
+      if (Number.isFinite(k) && k > 0) writing.style.transform = `translate(-50%, -50%) scale(${k})`;
+    };
+    if (typeof ResizeObserver !== "undefined") { const o = new ResizeObserver(fit); o.observe(board); o.observe(writing); }
+    fit();
   }
+  // the large board: its writing grows with two fingers, the buttons, + and -, or Ctrl and the wheel, and the lines break anew
+  const panel = $("bioPanel"), card = panel.querySelector(".bio-card");
+  let zoom = 1, apart = 0;
+  const setZoom = z => {
+    zoom = Math.min(3, Math.max(1, z));
+    card.style.setProperty("--bio-zoom", zoom);
+    $("bioPct").textContent = pct(Math.round(zoom * 20) / 20);
+    $("bioOut").disabled = zoom <= 1; $("bioIn").disabled = zoom >= 3;
+  };
+  $("bioIn").onclick = () => setZoom(zoom + .25);
+  $("bioOut").onclick = () => setZoom(zoom - .25);
+  const spread = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+  panel.addEventListener("touchstart", e => { apart = e.touches.length === 2 ? spread(e) : 0; }, { passive: true });
+  panel.addEventListener("touchmove", e => {
+    if (e.touches.length !== 2 || !apart) return;
+    e.preventDefault();
+    const now = spread(e);
+    setZoom(zoom * now / apart);
+    apart = now;
+  }, { passive: false });
+  panel.addEventListener("touchend", () => { apart = 0; }, { passive: true });
+  panel.addEventListener("wheel", e => { if (e.ctrlKey) { e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY / 200)); } }, { passive: false });
+  // (two fingers on a Mac's trackpad)
+  let atStart = 1;
+  panel.addEventListener("gesturestart", e => { e.preventDefault(); atStart = zoom; });
+  panel.addEventListener("gesturechange", e => { e.preventDefault(); setZoom(atStart * e.scale); });
+  panel.addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "+" || e.key === "=") { e.preventDefault(); setZoom(zoom + .25); }
+    else if (e.key === "-") { e.preventDefault(); setZoom(zoom - .25); }
+  });
+  setZoom(1);
 }
 
 /* ---------------- opening ---------------- */
@@ -3597,14 +3652,14 @@ function spokenText(el) {
   const c = el.cloneNode(true);
   c.querySelectorAll("svg, input, select, textarea, .listen-set, [hidden], [aria-hidden=true]").forEach(x => x.remove());
   c.querySelectorAll("*").forEach(x => x.after(" "));  // (a name and its tag, side by side, are two words)
-  return uiClean(c.textContent.replace(/«\s*▶\s*»/g, "«پخش»").replace(/[▶●■↺−+]/g, " ")).replace(/\s+([،؛:.!؟»])/g, "$1");
+  return uiClean(c.textContent.replace(/«\s*▶\s*»/g, "«پخش»").replace(/\s*\([؟?]+\)/g, "، با علامت سؤال").replace(/[▶●■↺−+]/g, " ")).replace(/\s+([،؛:.!؟»])/g, "$1");
 }
 function spokenParts(root) {
   const out = [];
   const add = t => { t = String(t || "").replace(/\s+/g, " ").trim(); if (/[\p{L}\p{N}]/u.test(t)) out.push(/[.!?؟:…]$/.test(t) ? t : t + "."); };
   const shown = el => !el.hidden && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden";
   const walk = el => {
-    if (el.matches(".listen-set, .guide-listen, .panel-head, .scale, svg, script, style, [aria-hidden=true]") || !shown(el)) return;
+    if (el.matches(".listen-set, .guide-listen, .panel-head, .scale, .bio-zoom, svg, script, style, [aria-hidden=true]") || !shown(el)) return;
     if (el.matches("details:not([open])")) { const s = el.querySelector("summary"); if (s) add(`منوی «${spokenText(s)}» بسته است`); return; }
     if (el.matches("label") && el.querySelector("input[type=checkbox]")) {
       const c = el.cloneNode(true), hint = c.querySelector(".hint"), more = hint ? spokenText(hint) : "";

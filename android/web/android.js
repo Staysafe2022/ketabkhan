@@ -166,7 +166,7 @@ if (window.KHANA_NO_MIC) {
     api("/api/shellbar", { method: "POST", body: msg }).catch(() => { last = ""; });
   }
   const later = () => setTimeout(send, 60); // (after the look's colours are applied)
-  new MutationObserver(later).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-osdark"] });
+  new MutationObserver(later).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-dark"] });
   if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", later);
   addEventListener("load", later);
   setTimeout(send, 1500);

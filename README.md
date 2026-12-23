@@ -85,8 +85,9 @@ from this source when Android asks. Both new editions use the same new key and p
 **What stays on your device, and how to remove it:**
 
 - The app keeps only: your settings, your own corrections to a book's text (they contain sentences of the book), your list of
-  pronunciation fixes, and your recorded voice if you made one. Nothing else about a book is stored.
-- **Settings → «پاک کردن همه‌ی ردها» (delete all traces)** removes all of that at once. The app also clears its unfinished
+  pronunciation fixes, your recorded voice if you made one, your place in a book (under a code, not its name), and the bookmarks and
+  notes you make. Names and copies of books are kept only if you switch on «کتاب‌های اخیر» (recent books).
+- **Settings → «پاک کردن همه‌ی اطلاعات» (delete all the data)** removes all of that at once. The app also clears its unfinished
   temporary sound files every time it starts.
 - **MP3, WAV and PDF files you saved, and the books themselves, are your own files:** the app does not delete them. Delete them
   yourself if they should not be found.
@@ -135,7 +136,7 @@ can follow this repository's releases (we did not make or audit it; ready-to-imp
 
 ## Made to be usable without good eyesight
 
-- One-tap low-vision mode with larger, bolder text and high-contrast colors; text size up to 72; seven looks to choose from (light, dark, a warm night light, black, black-and-yellow, and two glass looks); follows the system's
+- One-tap low-vision mode with larger, bolder text and high-contrast colors; text size up to 72; fourteen looks to choose from (light and dark ones, one that follows the device, warm paper, a warm night light, black, black-and-yellow, glass and 3D); follows the system's
   "increase contrast" and "reduce motion" settings.
 - Everything works from the keyboard: <kbd>Space</kbd> read or pause, <kbd>←</kbd> <kbd>→</kbd> pages, <kbd>⌘[</kbd> <kbd>⌘]</kbd> speed, <kbd>⌘,</kbd> settings.
 - Built for screen readers (VoiceOver, TalkBack): buttons are named, messages and page changes are announced, and a window that
@@ -195,9 +196,11 @@ GrapheneOS: the safety design of the PDF handling follows the [GrapheneOS PDF Vi
 - **App lock** (Settings, «قفل برنامه»), like the screen lock of Signal and off unless you turn it on: the app asks for a password
   you chose when it starts and after the time you pick without being touched (1 minute to 1 hour, or only at start). While it is
   locked the app itself refuses every request, not just the page. The password is never kept: only a random salt and its
-  PBKDF2-HMAC-SHA256 hash (300,000 rounds) are stored, in a file only your account can read. After five wrong tries you must wait
+  PBKDF2-HMAC-SHA256 hash (600,000 rounds; a password set in an older version keeps its 300,000 until you change it) are stored, in a file only your account can read. After five wrong tries you must wait
   (30 seconds, then longer, up to an hour), and the wait survives a restart. **It is a lock on using the app on a device that is
-  switched on and open; it does not encrypt the app's files** (use FileVault, or the phone's own encryption, for that). A
+  switched on and open.** While it is on, the app's own data (settings, recorded voice, edits, bookmarks and notes, kept copies of
+  recent books) is also encrypted with a key made from your password. Books, PDF and sound files in the device's other folders
+  are not (use FileVault, or the phone's own encryption, for those). A
   forgotten password cannot be recovered: the lock screen offers «erase everything and start again», which removes the app's
   data (edits, your recorded voice, settings, sound files kept inside the app) and the lock itself, and leaves the books and
   files you keep elsewhere alone.
@@ -277,8 +280,8 @@ GrapheneOS: the safety design of the PDF handling follows the [GrapheneOS PDF Vi
 
 **چه چیزی روی دستگاه می‌ماند و چطور پاک می‌شود؟**
 
-- برنامه فقط این‌ها را نگه می‌دارد: تنظیمات، ویرایش‌های خود شما در متن کتاب (که جمله‌هایی از کتاب در آن‌هاست)، فهرست اصلاح تلفظ، و صدای ضبط‌شده‌ی شما اگر ساخته باشید. هیچ چیز دیگری از کتاب ذخیره نمی‌شود.
-- **تنظیمات ← «پاک کردن همه‌ی ردها»** همه‌ی این‌ها را یک‌جا پاک می‌کند. برنامه هر بار که باز می‌شود فایل‌های صوتی نیمه‌کاره‌ی موقت خودش را هم پاک می‌کند.
+- برنامه فقط این‌ها را نگه می‌دارد: تنظیمات، ویرایش‌های خود شما در متن کتاب (که جمله‌هایی از کتاب در آن‌هاست)، فهرست اصلاح تلفظ، صدای ضبط‌شده‌ی شما اگر ساخته باشید، جای خواندن شما (با یک کد، نه با نام کتاب)، و نشانه‌ها و یادداشت‌هایی که می‌گذارید. نام و نسخه‌ی کتاب‌ها فقط وقتی نگه داشته می‌شود که خودتان «کتاب‌های اخیر» را روشن کنید.
+- **تنظیمات ← «پاک کردن همه‌ی اطلاعات»** همه‌ی این‌ها را یک‌جا پاک می‌کند. برنامه هر بار که باز می‌شود فایل‌های صوتی نیمه‌کاره‌ی موقت خودش را هم پاک می‌کند.
 - **فایل‌های MP3، WAV و PDF که ذخیره کرده‌اید، و خودِ کتاب‌ها، فایل‌های خود شما هستند:** برنامه آن‌ها را پاک نمی‌کند. اگر نباید پیدا شوند، خودتان پاکشان کنید.
 - قفل صفحه و رمزگذاری دستگاه را روشن نگه دارید. در اندروید، [GrapheneOS](https://grapheneos.org) قوی‌ترین محافظتی است که می‌شناسیم. (GrapheneOS این برنامه را تأیید یا پشتیبانی نمی‌کند.)
 
@@ -337,11 +340,11 @@ GrapheneOS: the safety design of the PDF handling follows the [GrapheneOS PDF Vi
 - PDF، EPUB، FB2، پاورپوینت، ورد و متن ساده را **باز می‌کند**؛ صفحه‌ی اسکن‌شده و PDF رمزدار را هم. فایل را از برنامه‌های دیگر هم می‌شود به آن داد: با «Open With» در Finder یا انداختن روی نشان برنامه در Dock (مک)، با «Open with» (ویندوز)، و با «باز کردن با» یا «هم‌رسانی» (اندروید؛ از اول خاموش است و در تنظیمات، بخش «امنیت»، روشن می‌شود).
 - از انگلیسی، هلندی، آلمانی، فرانسوی، اسپانیایی، ایتالیایی، پرتغالی، ترکی و لهستانی به فارسی **ترجمه می‌کند** و ترجمه را به صورت **PDF فارسی** ذخیره می‌کند (در نسخه‌های سبک نیست).
 - می‌تواند با **صدای خود شما** بخواند («صدای من»). فقط صدای خودتان را به کار ببرید.
-- **قفل برنامه** (تنظیمات، «قفل برنامه»؛ مانند قفل صفحه‌ی سیگنال، و تا خودتان روشنش نکنید خاموش است): برنامه هنگام باز شدن و بعد از مدتی که انتخاب می‌کنید (از ۱ دقیقه تا ۱ ساعت، یا فقط هنگام باز شدن) رمزی را که خودتان گذاشته‌اید می‌پرسد. تا قفل است، خودِ برنامه همه‌ی درخواست‌ها را رد می‌کند، نه فقط صفحه. رمز هیچ‌جا نگه داشته نمی‌شود؛ فقط یک نمک تصادفی و چکیده‌ی PBKDF2-HMAC-SHA256 آن (۳۰۰٬۰۰۰ دور) در پرونده‌ای که فقط حساب خودتان می‌خواند. بعد از پنج رمز اشتباه باید صبر کنید (۳۰ ثانیه، و هر بار بیشتر تا یک ساعت)، و این صبر با بستن برنامه برنمی‌گردد. **این قفل جلوی استفاده‌ی دیگران از برنامه را روی دستگاهِ روشن و بازِ شما می‌گیرد؛ فایل‌های برنامه را رمزگذاری نمی‌کند** (برای آن، FileVault یا رمزگذاری خودِ گوشی را روشن کنید). رمزِ فراموش‌شده را نمی‌شود بازیابی کرد: صفحه‌ی قفل «پاک کردن همه‌ی اطلاعات و شروع دوباره» را دارد که اطلاعات برنامه (ویرایش‌ها، صدای ضبط‌شده، تنظیمات، فایل‌های صدایی که داخل خودِ برنامه‌اند) و خودِ قفل را پاک می‌کند و به کتاب‌ها و فایل‌هایی که جای دیگر دارید دست نمی‌زند.
+- **قفل برنامه** (تنظیمات، «قفل برنامه»؛ مانند قفل صفحه‌ی سیگنال، و تا خودتان روشنش نکنید خاموش است): برنامه هنگام باز شدن و بعد از مدتی که انتخاب می‌کنید (از ۱ دقیقه تا ۱ ساعت، یا فقط هنگام باز شدن) رمزی را که خودتان گذاشته‌اید می‌پرسد. تا قفل است، خودِ برنامه همه‌ی درخواست‌ها را رد می‌کند، نه فقط صفحه. رمز هیچ‌جا نگه داشته نمی‌شود؛ فقط یک نمک تصادفی و چکیده‌ی PBKDF2-HMAC-SHA256 آن (۶۰۰٬۰۰۰ دور؛ رمزی که در نسخه‌های قدیمی گذاشته‌اید تا عوضش نکنید همان ۳۰۰٬۰۰۰ دور را دارد) در پرونده‌ای که فقط حساب خودتان می‌خواند. بعد از پنج رمز اشتباه باید صبر کنید (۳۰ ثانیه، و هر بار بیشتر تا یک ساعت)، و این صبر با بستن برنامه برنمی‌گردد. **این قفل جلوی استفاده‌ی دیگران از برنامه را روی دستگاهِ روشن و بازِ شما می‌گیرد.** تا روشن است، اطلاعات داخل خودِ برنامه (تنظیمات، صدای ضبط‌شده، ویرایش‌ها، نشانه‌ها و یادداشت‌ها، نسخه‌های «کتاب‌های اخیر») هم با رمز شما رمزگذاری می‌شود؛ ولی کتاب‌ها و فایل‌های PDF و صدا که در پوشه‌های دیگر دستگاه‌اند نه (برای آن‌ها، FileVault یا رمزگذاری خودِ گوشی را روشن کنید). رمزِ فراموش‌شده را نمی‌شود بازیابی کرد: صفحه‌ی قفل «پاک کردن همه‌ی اطلاعات و شروع دوباره» را دارد که اطلاعات برنامه (ویرایش‌ها، صدای ضبط‌شده، تنظیمات، فایل‌های صدایی که داخل خودِ برنامه‌اند) و خودِ قفل را پاک می‌کند و به کتاب‌ها و فایل‌هایی که جای دیگر دارید دست نمی‌زند.
 
 ### برای کسانی که خوب نمی‌بینند
 
-- دکمه‌ها و نوشته‌های بزرگ؛ اندازه‌ی قلم تا ۷۲؛ هفت پوسته: روشن، تیره، «نور شب» (گرم، برای شب)، سیاه، سیاه‌وزرد و دو پوسته‌ی شیشه‌ای؛ از تنظیم «تضاد بیشتر» و «حرکت کمتر» سیستم پیروی می‌کند.
+- دکمه‌ها و نوشته‌های بزرگ؛ اندازه‌ی قلم تا ۷۲؛ چهارده پوسته: روشن و تیره، خودکار (هماهنگ با دستگاه)، سپیا (کاغذ گرم)، «نور شب» (گرم، برای شب)، سیاه، سیاه‌وزرد، شیشه‌ای و سه‌بعدی؛ از تنظیم «تضاد بیشتر» و «حرکت کمتر» سیستم پیروی می‌کند.
 - همه‌چیز با صفحه‌کلید کار می‌کند: <kbd>Space</kbd> خواندن یا مکث، <kbd>←</kbd> <kbd>→</kbd> صفحه‌ی بعد و قبل.
 - برای صفحه‌خوان‌ها (VoiceOver، TalkBack) ساخته شده: دکمه‌ها نام دارند، پیام‌ها و عوض شدن صفحه گفته می‌شود. هنوز یک کاربر نابینا آن را نیازموده است؛ اگر جایی کار نکرد به ما بگویید.
 - کلمه‌ای که خوانده می‌شود نشان‌دار است و می‌شود خواندن را از هر جمله شروع کرد.
