@@ -2,7 +2,7 @@
 # Builds the new Android app (arm64 phones, Android 8 or newer).
 # No Gradle: the Rust core (libkhana.so) with cargo and the NDK, the Java shell with javac and d8,
 # the APK with aapt2, zipalign and apksigner. Everything it uses is in android/toolchain (JDK 17,
-# Android SDK platform 37 and build-tools 35, NDK r27c, CTranslate2 4.5.0's source); nothing is fetched while building.
+# Android SDK platform 37 and build-tools 35, NDK r27c, CTranslate2 4.9.4's source); nothing is fetched while building.
 # Reproducible, as GrapheneOS builds its apps: the same sources and toolchain give the same APK, byte
 # for byte (fixed times, a sorted order of the added files, no build paths in the Rust code; R8,
 # aapt2 and the v2/v3 signature are deterministic). The signing key stays outside the APK.
@@ -52,6 +52,7 @@ export CXX_aarch64_linux_android="$NDKB/aarch64-linux-android$API-clang++"
 export AR_aarch64_linux_android="$NDKB/llvm-ar"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDKB/aarch64-linux-android$API-clang"
 mkdir -p "$OUT/jniLibs/arm64-v8a"
+bash "$ROOT/tools/check_engines.sh" "$HERE/prebuilt/arm64-v8a/"*.so
 cp "$HERE/prebuilt/arm64-v8a/"*.so "$OUT/jniLibs/arm64-v8a/"
 # (paths of this Mac left out of the library: the source and cargo folders by fixed names)
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$ROOT=/khana"$'\x1f'"--remap-path-prefix=$HOME/.cargo=/cargo"$'\x1f'"--remap-path-prefix=$HOME/.rustup=/rustup"

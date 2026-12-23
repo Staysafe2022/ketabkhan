@@ -109,7 +109,7 @@ fn main() {
         println!("cargo:rustc-link-lib=framework={f}");
     }
     println!("cargo:rerun-if-changed=native/vision.m");
-    // CTranslate2 4.5.0 (translation), through a small C++ layer
+    // CTranslate2 4.9.4 (translation), through a small C++ layer
     cc::Build::new()
         .cpp(true)
         .std("c++17")
@@ -121,6 +121,9 @@ fn main() {
     println!("cargo:rustc-link-lib=dylib=ctranslate2");
     println!("cargo:rustc-link-lib=dylib=c++");
     println!("cargo:rerun-if-changed=native/ct2_shim.cpp");
+    // (the layer must be built again with the headers of the library it is linked to)
+    println!("cargo:rerun-if-changed=vendor/ct2include");
+    println!("cargo:rerun-if-changed=vendor/lib/libctranslate2.dylib");
     lame(&root, false);
     println!("cargo:rustc-link-search=native={}", lib.display());
     // Search the app bundle's Frameworks folder first; only add vendor/lib rpath in debug builds.

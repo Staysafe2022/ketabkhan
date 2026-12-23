@@ -1,5 +1,5 @@
 #!/bin/bash
-# CTranslate2 4.5.0 for Android (arm64), CPU only with the Ruy GEMM backend and OpenMP, built with
+# CTranslate2 4.9.4 for Android (arm64), CPU only with the Ruy GEMM backend and OpenMP, built with
 # the NDK's clang alone (no CMake). Output: android/build/ct2/libctranslate2.a (with Ruy inside).
 # The source list and definitions follow CTranslate2's CMakeLists.txt for an arm64 build with
 # -DWITH_RUY=ON -DWITH_MKL=OFF -DOPENMP_RUNTIME=COMP.

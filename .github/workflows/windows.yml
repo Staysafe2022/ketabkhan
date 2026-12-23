@@ -25,10 +25,11 @@ permissions:
   contents: read
 
 env:
-  ORT_VERSION: "1.19.2"
+  # (not 1.29 or newer without looking: Microsoft's builds then carry usage reporting; tools/check_engines.sh refuses those)
+  ORT_VERSION: "1.28.0"
   # (SHA-512 of that NuGet package, as nuget.org's catalogue lists it: change it together with ORT_VERSION)
-  ORT_SHA512: "aDzUYFe+9m2OyjLXEyQfLw3kMGB0CUWSuTSIaNGOuymyG5u12UZqnSdCK1IWP4ygLz6x9PFtIXQPcE0sgFj25A=="
-  CT2_VERSION: "4.5.0"
+  ORT_SHA512: "2X2D0DH6dEzWfath6I3uzItsPBGxqYlRsPz3OFK7S9Tfk10McWdKGegNjT8KmOAtkSno3yTF9eo43mDvn9salw=="
+  CT2_VERSION: "4.9.4"
   MODELS_RELEASE: v1.93
 
 jobs:
@@ -55,6 +56,10 @@ jobs:
           if (-not $dll) { throw "onnxruntime.dll not found in NuGet package" }
           $dll | ForEach-Object { Copy-Item $_.FullName ort/ }
           Remove-Item -Recurse -Force ortpkg
+
+      - name: No reporting code in the engine
+        shell: bash
+        run: bash tools/check_engines.sh ort/*.dll
 
       - name: Models (from the Android download of the release)
         shell: pwsh
@@ -96,7 +101,7 @@ jobs:
         run: |
           git clone --depth 1 --branch v$env:CT2_VERSION --recurse-submodules --shallow-submodules https://github.com/OpenNMT/CTranslate2.git ct2src
           # (the tag must still be the commit it was when this was written: a tag can be moved, a commit cannot)
-          if ((git -C ct2src rev-parse HEAD) -ne "383d063daf0bf338a22b491864cb2018eb8efd15") { throw "CTranslate2: the v$env:CT2_VERSION tag is not the expected commit" }
+          if ((git -C ct2src rev-parse HEAD) -ne "b2dc7a95117021d02025914bc5d98c4692e385e5") { throw "CTranslate2: the v$env:CT2_VERSION tag is not the expected commit" }
           cmake -S ct2src -B ct2build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DWITH_MKL=OFF -DWITH_RUY=ON -DOPENMP_RUNTIME=COMP -DBUILD_CLI=OFF -DBUILD_TESTS=OFF "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
           cmake --build ct2build --config Release --parallel 4
           Get-ChildItem -Recurse ct2build -Include ctranslate2.dll, ctranslate2.lib | Select-Object FullName
@@ -116,7 +121,7 @@ jobs:
           Get-ChildItem -Recurse ort -Filter onnxruntime*.dll | ForEach-Object { Copy-Item $_.FullName $out }
           if ("${{ matrix.edition }}" -eq "full") { Copy-Item ct2build/Release/ctranslate2.dll $out }
           # (Microsoft's runtime libraries, so that a PC without them can still run the program)
-          foreach ($n in "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "vcomp140.dll") { if (Test-Path "C:\Windows\System32\$n") { Copy-Item "C:\Windows\System32\$n" $out } }
+          foreach ($n in "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "vcomp140.dll") { if (Test-Path "C:\Windows\System32\$n") { Copy-Item "C:\Windows\System32\$n" $out } }
           Copy-Item web "$out/web" -Recurse
           Copy-Item pack/models "$out/models" -Recurse
           Copy-Item LICENSE, THIRD_PARTY_NOTICES.md $out

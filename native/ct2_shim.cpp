@@ -1,4 +1,4 @@
-// A small C layer over CTranslate2 4.5.0 for offline NLLB-200 translation and Whisper STT.
+// A small C layer over CTranslate2 4.9.4 for offline NLLB-200 translation and Whisper STT.
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>

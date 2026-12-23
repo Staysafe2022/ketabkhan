@@ -26,7 +26,7 @@ many readers every megabyte is expensive. **If your connection is slow or costly
 | Windows, Lite (experimental) | `KetabKhan-Windows-lite-experimental.zip` | about 0.2 GB | No translation. |
 | Windows, full (experimental) | `KetabKhan-Windows-full-experimental.zip` | about 0.75 GB | With translation (the smaller model). |
 
-**Mac:** an Apple Silicon Mac (M1 or newer) with macOS 13 or newer. For the full download put all three files in one folder, then
+**Mac:** an Apple Silicon Mac (M1 or newer) with macOS 13.4 or newer. For the full download put all three files in one folder, then
 open the `.dmg`. Drag the app to Applications. The first time, macOS warns you, because this free app is not signed with a paid
 Apple Developer ID: try to open the app, then go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 The full version needs about 7 GB of disk and 16 GB of memory is recommended; the Lite one runs on any Apple Silicon Mac.
@@ -179,8 +179,8 @@ GrapheneOS: the safety design of the PDF handling follows the [GrapheneOS PDF Vi
   broke, translates, and makes the speech. All of it is safe Rust except one folder, `src/ffi`, where each call into a native
   library is wrapped once; the compiler refuses `unsafe` anywhere else.
 - **Translation:** Meta's NLLB-200, run with CTranslate2 (the 3.3-billion-parameter model in the full Mac app, the 600-million one elsewhere).
-- **Speech:** a Farsi text-to-speech model (pocket-tts-farsi-v2), run with ONNX Runtime (its usage reporting to Microsoft is switched
-  off, and could not work without a network anyway), with rules for numbers, names and pauses.
+- **Speech:** a Farsi text-to-speech model (pocket-tts-farsi-v2), run with ONNX Runtime (a version without Microsoft's usage
+  reporting; the build stops if an engine has such code), with rules for numbers, names and pauses.
 - **Scanned pages:** a PaddleOCR recogniser, and on the Mac also Apple's Vision. **Dictation** (Mac, full): OpenAI's Whisper, on the device.
 - **PDFs:** Mozilla's pdf.js. **MP3:** LAME.
 - **The reading screen is a web page** shown in the system's web view (WebKit on the Mac, Android's WebView, WebView2 on Windows),
@@ -241,7 +241,7 @@ GrapheneOS: the safety design of the PDF handling follows the [GrapheneOS PDF Vi
 | ویندوز، سبک (آزمایشی) | `KetabKhan-Windows-lite-experimental.zip` | حدود ۰٫۲ گیگابایت | بدون ترجمه. |
 | ویندوز، کامل (آزمایشی) | `KetabKhan-Windows-full-experimental.zip` | حدود ۰٫۷۵ گیگابایت | با ترجمه (مدل کوچک‌تر). |
 
-- **مک:** مک با تراشه‌ی اپل (M1 یا جدیدتر) و macOS 13 یا جدیدتر. برای نسخه‌ی کامل هر سه فایل را در یک پوشه بگذارید و بعد `.dmg` را باز کنید. بار اول macOS هشدار می‌دهد، چون این برنامه‌ی رایگان امضای پولی اپل ندارد: برنامه را باز کنید، بعد در **System Settings → Privacy & Security** گزینه‌ی **Open Anyway** را بزنید.
+- **مک:** مک با تراشه‌ی اپل (M1 یا جدیدتر) و macOS 13.4 یا جدیدتر. برای نسخه‌ی کامل هر سه فایل را در یک پوشه بگذارید و بعد `.dmg` را باز کنید. بار اول macOS هشدار می‌دهد، چون این برنامه‌ی رایگان امضای پولی اپل ندارد: برنامه را باز کنید، بعد در **System Settings → Privacy & Security** گزینه‌ی **Open Anyway** را بزنید.
 - **اندروید:** خواندن و ساخت MP3 با صفحه‌ی خاموش ادامه دارد. برای فایل اسکن‌شده، تا آماده‌شدن متن صفحه‌ها برنامه را باز نگه دارید. ساخت صدا با صفحه‌ی روشن ممکن است سریع‌تر باشد. اگر ساخت صدا را لغو کنید، بخش آماده‌شده در یک فایل قابل‌پخش با نام «ناقص» می‌ماند؛ اگر هنوز صدایی آماده نشده باشد، فایلی ذخیره نمی‌شود.
 - **اندروید:** گوشی ۶۴ بیتی (arm64) با اندروید ۸ یا بالاتر و «Android System WebView» نسخه‌ی ۱۳۳ یا جدیدتر. هنگام نصب، اندروید اجازه‌ی «نصب از این منبع» را می‌خواهد.
 - **برنامهٔ جدید اندروید:** شناسهٔ `org.khana.reader.next` دارد و کنار برنامهٔ قدیمی نصب می‌شود. کتاب‌ها، تنظیمات و اصلاح‌ها خودکار منتقل نمی‌شوند. تا زمانی که داده‌های موردنیازتان را خروجی نگرفته‌اید، برنامهٔ قدیمی را پاک نکنید.

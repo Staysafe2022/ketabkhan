@@ -65,11 +65,11 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.95</string>
+	<string>1.96</string>
 	<key>CFBundleVersion</key>
-	<string>1.95</string>
+	<string>1.96</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>13.0</string>
+	<string>13.4</string>
 	<key>LSArchitecturePriority</key>
 	<array><string>arm64</string></array>
 	<key>LSEnvironment</key>

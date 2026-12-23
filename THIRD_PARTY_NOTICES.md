@@ -81,6 +81,10 @@ Each file was compared with its publisher's own copy (November 2026):
 - **The voice model on Android and Windows** is an 8-bit copy of the same file (its weight matrices stored as 8-bit numbers,
   made with ONNX Runtime's own quantization tool): a quarter of the size and faster on a phone. The Mac keeps the 32-bit file.
 - **ONNX Runtime and Vosk libraries (Mac):** the program body is identical to the publisher's download (only the code signature differs).
+  ONNX Runtime is 1.23.2 on the Mac (the last that runs on macOS 13) and 1.28.0 on Android and Windows (the last checked Android
+  build without usage reporting to Microsoft), each from Microsoft's own release and checked against its published checksum.
+- **CTranslate2 4.9.4:** on the Mac the library of the publisher's PyPI package (only its own name and the signature are changed); on
+  Android and Windows built from the publisher's source, tag v4.9.4.
 
 [`MODELS.sha256`](MODELS.sha256) lists the SHA-256 of every model file and ready-made library in the apps, so anyone can check that a
 download carries exactly these files. Model files are data (numbers and tables); the app does not run code from them.
