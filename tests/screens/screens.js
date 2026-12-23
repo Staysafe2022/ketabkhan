@@ -149,7 +149,8 @@ window.runScreenTests = async function (options = {}) {
   test("the blackboard opens, grows, shrinks and goes back", async () => {
     await home();
     await tap("boardBio");
-    await until(() => !el("bioPanel").hidden, "the biography");
+    await until(() => !el("bioPanel").hidden, "the large board");
+    check(el("bioPanel").querySelector(".bio-card").textContent.includes("اسم من اولدوز است"), "the words of «اولدوز» are not there");
     const a = el("bioPct").textContent;
     await tap("bioIn"); await tap("bioIn");
     check(el("bioPct").textContent !== a, "«larger» does nothing");

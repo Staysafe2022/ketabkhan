@@ -1952,7 +1952,7 @@ const SOURCES = {};
     window.khanaCloseShelf = close;
   }
 }
-// Samad Behrangi's life on the blackboard: a tap opens it in larger letters, with «گوش دادن» (the tap stays on the
+// The words of «اولدوز» on the blackboard: a tap opens it in larger letters, with «گوش دادن» (the tap stays on the
 // board: it does not also show the picture's sentence)
 {
   const board = $("boardBio");

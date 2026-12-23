@@ -68,7 +68,7 @@ const STEMS: &[(&str, &str)] = &[
     ("بگذریم", "begzarim"), ("تروتمیز", "tarotamiz"), ("تلیت", "tilit"), ("بخیل", "baxil"), ("دوزنده", "duzande"), ("سرسلسله", "sarselsele"), ("شیردلی", "Sirdeli"), ("صنایع", "sanAye?"),
     ("عدوان", "?odvAn"), ("عیاشی", "?ayyASi"), ("لجن", "lajan"), ("متوسل", "motevassel"), ("پرفسور", "porofosor"), ("پرمدعا", "pormodda?A"), ("کفاش", "kaffAS"), ("کفاف", "kafAf"),
     ("کلنل", "kolonel"), ("کمره", "kamare"), ("خضر", "xezr"), ("صناعی", "sanA?i"), ("متنوع", "motenavve?"), ("آدم‌کشی", "?AdamkoSi"), ("والله", "vallAh"), ("بینگارند", "biyengArand"),
-    ("ضدبشری", "zeddebaSari"), ("مدول", "modul"), ("علیا", "?olyA"), ("حسنی", "hasani"), ("جنگ‌های", "janghAye1"), ("جنگ‌ها", "janghA"), ("نهم", "nohom"), ("دهم", "dahom"),
+    ("ضدبشری", "zeddebaSari"), ("مدول", "modul"), ("علیا", "?olyA"), ("حسنی", "hasani"), ("جنگ‌های", "janghAye1"), ("آدمهای", "?AdamhAye1"), ("جنگ‌ها", "janghA"), ("نهم", "nohom"), ("دهم", "dahom"),
     ("فساد", "fesAd"), ("استخوان", "?ostoxAn"), ("گندم", "gandom"), ("اخت", "?oxt"), ("فتیله", "fetile"),
     // found reading all 37 books again (December 2026)
     ("کجاوه", "kajAve"), ("خجل", "xejel"), ("توپر", "topor"), ("صفا", "safA"), ("شپش", "SepeS"), ("پاپی", "pApey"), ("های\u{200c}های", "hAyhAy"),
@@ -264,6 +264,8 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
         }
         // «در دهی معلم بودم»: a village, not «you give»
         "دهی" if bare.starts_with("dahi") && !is(b1, &["پاسخ", "سود", "شکل", "سازمان", "گزارش", "جواب", "وام"]) => Some(cur.replacen("dahi", "dehi", 1)),
+        // «ده سالم را تمام کردم», «وقتی هفت سالم شد»: my years, not «healthy» («دو سالم و سه بیمار», «کدام یک سالم برمی‌گردد»)
+        "سالم" if bare == "sAlem" && (is(b1, NUMBERS) && (b1 != "یک" || b2 == "و") || crate::consts::NF_TEENS.contains(&b1)) && !(n1 == "و" && is(n2, NUMBERS)) => Some("sAlam".into()),
         "تو" => {
             let place = starts(n1, &["خانه", "آشپزخانه", "صندوق‌خانه", "کارخانه", "اتاق", "اطاق", "حیاط", "کوچه", "خیابان", "لانه", "جیب", "بشقاب", "استکان", "کاسه", "دنیا", "جنگل", "باغ", "قفس",
                 "کیسه", "سبد", "مدرسه", "کلاس", "رختخواب", "سوراخ", "حوض", "استخر", "تنور", "برف", "جلد", "بغل", "دهن", "دهان", "دست", "گوش", "صورت", "چشم", "دل", "تاقچه", "طویله", "صحرا", "شهر", "هوا"])
@@ -273,7 +275,9 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
             let inside = n1.is_empty() && is(b1, &["رفت", "رفتم", "رفتی", "رفتیم", "رفتند", "آمد", "آمدم", "آمدی", "آمدند", "آمدیم", "بیا", "بیایید", "بیاید", "بیایند", "برو", "بروید", "بروم", "برود", "برویم",
                 "پرید", "پریدند", "دوید", "دویدند", "می\u{200c}آید", "می\u{200c}آیم", "می\u{200c}آیند", "می\u{200c}رود", "می\u{200c}روم", "می\u{200c}رفت", "می\u{200c}آمد", "برد", "آورد", "کشید", "انداخت", "خزید", "سرید",
                 "اومد", "اومدم", "اومدن", "رفتن", "بیاد", "بیان", "بیام", "بره", "برم", "بریم", "برن", "میاد", "میام"]);
-            if place || third || inside { set("tu") }
+            // «سرگذشت تو را تو کتاب می‌نویسم»: in the book (the verb is not «you»)
+            let in_book = n1 == "کتاب" && is(n2, &["می\u{200c}نویسم", "می\u{200c}نویسد", "می\u{200c}نویسند", "می\u{200c}نویسیم", "نوشتم", "نوشته", "نوشته\u{200c}اند", "خواندم", "خوانده\u{200c}ام", "دیدم"]);
+            if place || third || inside || in_book { set("tu") }
             else if is(n1, &["را", "قصه", "جانور", "کارت"]) && !is(b1, &["این", "آن"]) { set("to") }
             else { None }
         }
@@ -611,6 +615,20 @@ mod tests {
         assert_eq!(read("او را برش می\u{200c}داری", "?u rA boreS midAri"), "?u rA baraS midAri");
         assert_eq!(read("افتاد و مرد", "?oftAd ?o mord"), "?oftAd ?o mord");
         assert_eq!(read("مردان ایران", "mardAne1 ?irAn"), "mardAne1 ?irAn");
+    }
+
+    #[test]
+    fn the_words_of_olduz_on_the_blackboard() {
+        assert_eq!(read("امسال ده سالم را تمام کردم", "?emsAl dah sAlem rA tamAm kardam"), "?emsAl dah sAlam rA tamAm kardam");
+        assert_eq!(read("وقتی هفده سالم شد", "vaqti hefdah sAlem Sod"), "vaqti hefdah sAlam Sod");
+        assert_eq!(read("بچه‌ی سالم", "baCCeye1 sAlem"), "baCCeye1 sAlem");
+        assert_eq!(read("کدام یک سالم برمی‌گردد", "kodAm yek sAlem barmigardad"), "kodAm yek sAlem barmigardad");
+        assert_eq!(read("بیست و یک سالم بود", "bist ?o yek sAlem bud"), "bist ?o yek sAlam bud");
+        assert_eq!(read("دو سالم و سه بیمار", "do sAlem va se bimAr"), "do sAlem va se bimAr");
+        assert_eq!(read("و تو کتاب می‌نویسم", "va to ketAb minevisam"), "va tu ketAb minevisam");
+        assert_eq!(read("تو کتاب داری", "to ketAb dAri"), "to ketAb dAri");
+        assert_eq!(read("آدمهای بزرگ", "?Adamhaye1 bozorg"), "?AdamhAye1 bozorg");
+        assert_eq!(read("آدمهای بزرگ", "?AdamhayAye1 bozorg"), "?AdamhAye1 bozorg");
     }
 
     #[test]
