@@ -5,6 +5,8 @@
 
 use crate::lexicon::{align_words, core, is_dictionary_word, skeleton};
 
+pub(crate) mod lookalikes;
+
 /// Words with one reading. In the phoneme code of the model: S ش, C چ, ; ژ, A آ, ? ع/ء.
 const STEMS: &[(&str, &str)] = &[
     // verbs
@@ -266,7 +268,11 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
                 "کیسه", "سبد", "مدرسه", "کلاس", "رختخواب", "سوراخ", "حوض", "استخر", "تنور", "برف", "جلد", "بغل", "دهن", "دهان", "دست", "گوش", "صورت", "چشم", "دل", "تاقچه", "طویله", "صحرا", "شهر", "هوا"])
                 && !is(n1, &["دست‌وپا", "شهری", "دلیر", "دنیایی"]) && !is(b1, &["به", "از", "با", "برای", "مال", "مثل", "و"]);
             let third = is(n1, &["دوید", "رفت", "آمد", "برد", "بیاید", "نیاید", "نیامد", "می‌آید", "می‌آمد", "می‌رود", "می‌رفت", "پرید", "رفتند", "آمدند", "رفتم"]);
-            if place || third { set("tu") }
+            // «در را باز کرد و رفت تو»: in, at the end of the clause
+            let inside = n1.is_empty() && is(b1, &["رفت", "رفتم", "رفتی", "رفتیم", "رفتند", "آمد", "آمدم", "آمدی", "آمدند", "آمدیم", "بیا", "بیایید", "بیاید", "بیایند", "برو", "بروید", "بروم", "برود", "برویم",
+                "پرید", "پریدند", "دوید", "دویدند", "می\u{200c}آید", "می\u{200c}آیم", "می\u{200c}آیند", "می\u{200c}رود", "می\u{200c}روم", "می\u{200c}رفت", "می\u{200c}آمد", "برد", "آورد", "کشید", "انداخت", "خزید", "سرید",
+                "اومد", "اومدم", "اومدن", "رفتن", "بیاد", "بیان", "بیام", "بره", "برم", "بریم", "برن", "میاد", "میام"]);
+            if place || third || inside { set("tu") }
             else if is(n1, &["را", "قصه", "جانور", "کارت"]) && !is(b1, &["این", "آن"]) { set("to") }
             else { None }
         }
@@ -515,13 +521,20 @@ pub fn mend(words: &[String], ph: String) -> String {
     let mut pw: Vec<String> = ph.split_whitespace().map(|s| s.to_string()).collect();
     let mut changed = plural_g_k(words, &mut pw);
     let least = if pw.len() == words.len() { 0.6 } else { 0.8 };
+    // «نه، من…» read "nah": no word sounds so
+    if words.iter().any(|w| core(w) == "نه") {
+        for p in pw.iter_mut().filter(|p| *p == "nah") {
+            *p = "na".into();
+            changed = true;
+        }
+    }
     for (i, j) in align_words(words, &pw) {
         let key = core(&words[i]).trim_end_matches('\u{0650}').to_string();
         // the writer's own vowel marks decide
-        if words[i].chars().any(|c| ('\u{064b}'..='\u{0652}').contains(&c) && c != '\u{0650}') || !related(&key, &pw[j], least) {
+        if words[i].chars().any(|c| ('\u{064b}'..='\u{0652}').contains(&c) && c != '\u{0650}') || key != "نه" && !related(&key, &pw[j], least) {
             continue;
         }
-        if let Some(p) = joined(&key, &pw[j]).or_else(|| in_context(words, i, &pw[j])).or_else(|| listed(&key, &pw[j])).or_else(|| ending(&key, &pw[j])) {
+        if let Some(p) = joined(&key, &pw[j]).or_else(|| lookalikes::choose(words, i, &pw[j])).or_else(|| in_context(words, i, &pw[j])).or_else(|| listed(&key, &pw[j])).or_else(|| ending(&key, &pw[j])) {
             changed |= p != pw[j];
             pw[j] = p;
         }
@@ -609,7 +622,7 @@ mod tests {
         assert_eq!(read("کلاغها رفتند", "kalAqhA raftand"), "kalAqhA raftand");
         assert_eq!(read("مگر نمی‌بینی سر برهنه‌ام", "magar nemibini serr berahneam"), "magar nemibini sar berahneam");
         assert_eq!(read("در کتاب نام برده چنین", "dar ketAb nAme1 borde Conin"), "dar ketAb nAm borde Conin");
-        assert_eq!(read("پادشاه خلق و خوی حیوانی", "pAdeSAh xalq ?o xoye1 heyvAni"), "pAdeSAh xalq ?o xuye1 heyvAni");
+        assert_eq!(read("پادشاه خلق و خوی حیوانی", "pAdeSAh xalq ?o xoye1 heyvAni"), "pAdeSAh xolq ?o xuye1 heyvAni");
         assert_eq!(read("مسأله‌ی نان در خوی بود", "mas?aleye1 nAn dar xoy bud"), "mas?aleye1 nAn dar xoy bud");
         assert_eq!(read("کجاوه ساز کنند", "kojAve sAz konand"), "kajAve sAz konand");
     }

@@ -1860,6 +1860,12 @@ impl LexiconG2P {
         *self.last_user.lock().unwrap() = Some(sorted_user);
     }
 
+    /// Whether the user has set this word's sound
+    fn taught(&self, word: &str) -> bool {
+        self.last_user.lock().unwrap().iter().flatten()
+            .any(|(w, _)| repair_default(w.trim().trim_matches(|c: char| "«»()[]{}،؛:.!?؟\"'-–—".contains(c))) == word)
+    }
+
     pub fn phonemise(&self, text: &str, keep_ezafe: bool) -> R {
         let mode = if crate::vocab::is_finglish() { "fg|" } else if source_is_dutch() { "nl|" } else { "" };
         let key = (if mode.is_empty() { text.to_string() } else { format!("{mode}{text}") }, keep_ezafe);
@@ -1991,6 +1997,8 @@ impl LexiconG2P {
                     {
                         continue;
                     }
+                    // the list has one reading, the sentence may ask for the other («جرم زمین» jerm); what the user taught stays
+                    let ph = if crate::readings::lookalikes::known(&c[1]) && !self.taught(&c[1]) { crate::readings::lookalikes::in_text(&text, m.start(), &ph).unwrap_or(ph) } else { ph };
                     found.push((m.start(), m.end(), ph));
                 }
             }
@@ -2084,7 +2092,10 @@ impl LexiconG2P {
                 parts.push(self.phonemise_marked(tail, keep_ezafe)?);
             }
         }
-        Ok(parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" "))
+        let ph = parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
+        // each piece was read without its neighbours: «مثل» is listed, and «مشک» after it saw no hair
+        let ph = if crate::vocab::is_finglish() || source_is_dutch() { ph } else { crate::readings::lookalikes::whole(&text, ph, &|w| self.taught(w)) };
+        Ok(if keep_ezafe { ph } else { ph.replace('1', "") })
     }
 
     fn listed_ezafe(&self, text: &str, start: usize, end: usize, ph: String, keep_ezafe: bool) -> R {
@@ -2578,6 +2589,14 @@ mod tests {
         assert_eq!(g2p.phonemise("یک مرد", false).unwrap(), "yek mard");
         assert_eq!(g2p.phonemise("مرد فقیر", false).unwrap(), "marde faqir");
         assert_eq!(g2p.phonemise("مردِ پیر", false).unwrap(), "marde pir");
+        g2p.set_lexicon(&[]);
+        // a listed word takes its other reading where the sentence asks for it, unless the user taught it one
+        assert_eq!(g2p.phonemise("جرم زمین", false).unwrap(), "jerme zamin");
+        assert_eq!(g2p.phonemise("به جرم دزدی", false).unwrap(), "be jorme dozdi");
+        assert_eq!(g2p.phonemise("موهایش مثل مشک سیاه بود", false).unwrap(), "muhAyaS mesle moSk siyAh bud");
+        g2p.set_lexicon(&[("جرم".into(), "jorm".into()), ("گل".into(), "gol".into())]);
+        assert_eq!(g2p.phonemise("جرم زمین", false).unwrap(), "jorme zamin");
+        assert_eq!(g2p.phonemise("در گل گیر کرد", false).unwrap(), "dar gol gir kard");
         g2p.set_lexicon(&[]);
     }
 
