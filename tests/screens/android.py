@@ -314,6 +314,17 @@ def lock_on_leaving():
 
 
 @test
+def many_requests_at_once():
+    """forty requests at the same moment all arrive, and a book opened among them opens"""
+    lost = page.js("const all=[...Array(40)].map((_,i)=>api('/api/shellbar',{method:'POST',body:'#ffffff #0000'+(10+i)}));"
+                   "const file=openFile(new File(['سلام. این یک کتاب است.'],'میان درخواست‌ها.txt',{type:'text/plain'}));"
+                   "const r=await Promise.allSettled(all);await file;"
+                   "return r.filter(x=>x.status==='rejected').map(x=>String(x.reason&&x.reason.message))")
+    opened = page.js("const ok=!!(S.doc&&S.paras.length);if(S.doc)closeCurrentDoc(true);return ok")
+    assert not lost and opened, f"{len(lost)} of 40 lost ({lost[:1]}), the book opened: {opened}"
+
+
+@test
 def small_answers():
     """what the shell itself answers: the bar's colours, the battery, the clipboard, strangers"""
     r = page.js("""const st=async(p,o={})=>(await fetch(p,o)).status, T={'X-Khana-Token':TOKEN};

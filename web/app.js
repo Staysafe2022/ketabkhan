@@ -2290,7 +2290,7 @@ async function openFile(file, images) {
     }
     // (the copy is made a moment later: the first sentences come first)
     if (!images && S.doc === d) setTimeout(() => keepRecent(file, d), 4000);
-  } catch (e) { note(e.message, true); }
+  } catch (e) { sayProblem(e.message); }
   finally { setOpening(false); }
 }
 /* ---------------- pdf.js, in its own sandboxed frame (as GrapheneOS's PDF Viewer) ----------------
@@ -2658,6 +2658,12 @@ function note(text, warn, action) {
   n.hidden = false;
   n.classList.toggle("warn", !!warn);
 }
+// What is wrong with a file, where the reader sees it: a note stands above the book's text, but on the start page under everything
+// else, off the screen (nothing seemed to happen).
+function sayProblem(text) {
+  if (S.doc) note(text, true); else $("note").hidden = true;
+  toast(text);
+}
 $("fileInput").onchange = e => {
   ensureAudio();
   const fs = [...e.target.files];
@@ -2747,7 +2753,7 @@ async function askOpened() {
     clearTimeout(slow); clearTimeout(limit);
     if (mine) { setOpening(false); $("note").hidden = true; }
   }
-  if (OPENED_PROBLEMS[problem]) note(OPENED_PROBLEMS[problem], true);
+  if (OPENED_PROBLEMS[problem]) sayProblem(OPENED_PROBLEMS[problem]);
   return null;
 }
 
@@ -5668,7 +5674,7 @@ async function init() {
     offerSpokenButtons();
     opened.started = true;
     takeOpened();
-  } catch (e) { note("برنامه درست اجرا نشد: " + e.message, true); }
+  } catch (e) { note("برنامه درست اجرا نشد: " + e.message, true); toast("برنامه درست اجرا نشد: " + e.message); }
 }
 // (after every script has run: web/lock.js comes after this one)
 if (document.readyState === "loading") addEventListener("DOMContentLoaded", init); else init();

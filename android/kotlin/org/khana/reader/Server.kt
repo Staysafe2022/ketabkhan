@@ -36,10 +36,16 @@ internal class Server(context: Context) {
     val token: String = Native.text(Native.token())
     private val bodies = ConcurrentHashMap<String, Body>()
 
+    /** The names of refused bodies whose last pieces have not come yet. */
+    private val refused = HashSet<String>()
+
     /** A request's body as it arrives in pieces: a buffer that is overwritten when it is let go (a ByteArrayOutputStream's is not). */
     private class Body {
         private var buf = ByteArray(1 shl 16)
         private var n = 0
+
+        /** When the last message about it came. */
+        var at = SystemClock.elapsedRealtime()
 
         @Synchronized
         fun size(): Long = n.toLong()
@@ -78,13 +84,24 @@ internal class Server(context: Context) {
     fun clearBodies() {
         for (b in bodies.values) b.wipe()
         bodies.clear()
+        refused.clear()
     }
 
     @Synchronized
     private fun takeBody(id: String): ByteArray? = bodies.remove(id)?.take()
 
-    /** A message from the page's port: «B<id>:<base64>» a piece of a body, «E<id>» its end.
-     *  Bound both individual uploads and the aggregate retained by abandoned requests. */
+    /** Bodies whose request never came (the page gave it up). A request follows its body at once: after a minute none will. */
+    private fun dropAbandoned() {
+        val now = SystemClock.elapsedRealtime()
+        bodies.entries.removeIf { (_, b) -> (now - b.at > 60_000).also { old -> if (old) b.wipe() } }
+    }
+
+    private fun roomFor(id: String, more: Int): Boolean =
+        (bodies.containsKey(id) || bodies.size < MAX_WAITING) && bodies.values.sumOf { it.size() } + more <= MAX_BODY
+
+    /** A message from the page's port: «B<id>:<base64>» a piece of a body, «E<id>» its end. Answers «A<id>», or «F<id>» when it is refused.
+     *  Bound both individual uploads and the aggregate retained by abandoned requests. A body refused takes no other with it: until
+     *  1.96 the ninth that waited made all of them go, and a book opened among many quick changes did not open. */
     @Synchronized
     fun onPortMessage(port: WebMessagePort, m: WebMessage) {
         val d = m.data
@@ -101,15 +118,23 @@ internal class Server(context: Context) {
                 require(d.length - c - 1 <= 4 * 1024 * 1024)
                 piece = Base64.decode(d.substring(c + 1), Base64.DEFAULT)
             }
-            val total = bodies.values.sumOf { it.size() } + (piece?.size ?: 0)
-            require((bodies.containsKey(id) || bodies.size < 8) && total <= MAX_BODY)
+            // (pieces that were still on their way when the body was refused; its end is the last of them)
+            if (id in refused) {
+                if (op == 'E') refused.remove(id)
+                return
+            }
+            val more = piece?.size ?: 0
+            if (!roomFor(id, more)) dropAbandoned()
+            require(roomFor(id, more))
             val b = bodies.getOrPut(id) { Body() }
+            b.at = SystemClock.elapsedRealtime()
             if (piece != null) b.write(piece)
             else port.postMessage(WebMessage("A$id"))
         } catch (e: Throwable) {
             if (e !is IllegalArgumentException && e !is OutOfMemoryError) throw e
-            // Clear the channel's incomplete uploads; never acknowledge a truncated body as complete.
-            clearBodies()
+            // Never acknowledge a truncated body as complete.
+            bodies.remove(id)?.wipe()
+            if (op == 'B') refused.add(id)
             port.postMessage(WebMessage("F$id"))
         } finally {
             piece?.fill(0)
@@ -293,6 +318,9 @@ internal class Server(context: Context) {
         const val PDF_HOST = "khana-pdf.invalid"
         /** bodies larger than this are refused (the app's own limit for a document is 300 MB) */
         private const val MAX_BODY = 420L * 1024 * 1024
+
+        /** so many bodies may wait for their requests at the same time (a slow phone takes them one by one) */
+        private const val MAX_WAITING = 64
         private const val OK = "{\"ok\":true}"
         private val BODY_ID = Regex("[A-Za-z0-9-]{1,64}")
         private val NAME_IN_QUERY = Regex("(^|&)name=[^&]*")

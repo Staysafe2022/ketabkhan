@@ -204,6 +204,13 @@ window.runScreenTests = async function (options = {}) {
       check(S.doc && S.paras.length, `the ${n}th opened as an empty page`); closeCurrentDoc(true);
     }
   });
+  test("a file that cannot be opened says so where it is seen", async () => {
+    await home();
+    await openFile(new File([new Uint8Array([1, 2, 3, 4])], "خراب.pdf", { type: "application/pdf" }));
+    check(!S.doc && !S.opening, "it was opened");
+    const said = [el("note"), el("toast")].filter(e => shown(e) && e.textContent.trim());
+    check(said.length, "nothing is said"); check(said.some(e => !reach(e)), "it is said where nobody sees it: " + said.map(e => nameOf(e) + ": " + reach(e)).join("; "));
+  });
   test("the page tools turn the pages", async () => {
     await book();
     const last = S.doc.pages, on = n => until(() => S.page === n && S.paras.length && latinDigits(el("pageInput").value) === String(n), "page " + n);

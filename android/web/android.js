@@ -17,15 +17,14 @@
       port.onmessage = m => {
         const d = String(m.data);
         if (d[0] === "A" && ack.has(d.slice(1))) { ack.get(d.slice(1)).ok(); ack.delete(d.slice(1)); }
-        if (d[0] === "F") {
-          for (const pending of ack.values()) pending.bad(new Error("Upload refused: too large or invalid"));
-          ack.clear();
-        }
+        // (only the request it names is refused; the others go on)
+        if (d[0] === "F" && ack.has(d.slice(1))) { ack.get(d.slice(1)).bad(new Error(TOO_LARGE)); ack.delete(d.slice(1)); }
       };
       ok();
     });
   });
 
+  const TOO_LARGE = "فایل خیلی بزرگ است یا حافظه‌ی گوشی برای آن کافی نیست. برنامه‌های دیگر را ببندید و دوباره امتحان کنید.";
   const CHUNK = 3 * 1024 * 1024; // (a multiple of 3: each piece is its own base64 text)
   const b64 = blob => new Promise((ok, bad) => {
     const r = new FileReader();
@@ -38,11 +37,11 @@
     await portReady;
     const blob = body instanceof Blob ? body : new Blob([body]);
     const id = (++seq) + "-" + Math.random().toString(36).slice(2);
-    if (blob.size > 420 * 1024 * 1024) throw new Error("File too large");
+    if (blob.size > 420 * 1024 * 1024) throw new Error(TOO_LARGE);
     const done = new Promise((ok, bad) => ack.set(id, { ok, bad }));
     // Install the rejection handler before asynchronous encoding can yield to the port callback.
     done.catch(() => {});
-    for (let at = 0; at < blob.size; at += CHUNK) port.postMessage("B" + id + ":" + await b64(blob.slice(at, at + CHUNK)));
+    for (let at = 0; at < blob.size && ack.has(id); at += CHUNK) port.postMessage("B" + id + ":" + await b64(blob.slice(at, at + CHUNK)));
     port.postMessage("E" + id);
     await done;
     return id;
@@ -165,7 +164,8 @@ if (window.KHANA_NO_MIC) {
     last = msg;
     api("/api/shellbar", { method: "POST", body: msg }).catch(() => { last = ""; });
   }
-  const later = () => setTimeout(send, 60); // (after the look's colours are applied)
+  let sendT;
+  const later = () => { clearTimeout(sendT); sendT = setTimeout(send, 60); }; // (after the look's colours are applied; of several changes, the last)
   new MutationObserver(later).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-dark"] });
   if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", later);
   addEventListener("load", later);
