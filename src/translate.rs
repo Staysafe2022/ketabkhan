@@ -1,5 +1,5 @@
 
-use crate::consts::ABBREV;
+use crate::consts::{ABBREV, MI_PREFIX};
 use crate::pyre::*;
 use crate::vocab::{nllb_sp, translate_dir, translator_ready};
 use crate::ffi::ct2::{Options, Translator};
@@ -156,6 +156,7 @@ const FA_FIXES: &[(&str, &str)] = &[
     // «Rosa Luxemburg»: both models read Rosa as روزها (days)
     (r"\bدوصد\b", "دویست"),
     (r"\bروزها(?= لوک[سز]\x{0627}?مب[وُ]?رگ)", "رزا"),
+    (r"\bعمو (?=(?:منه?|تو|او|ما|شما|آنها)\b)", "عموی "),
     (r"ایده آل", "ایده\u{200c}آل"),
     ("هفته نامه", "هفته\u{200c}نامه"),
     (r"\bقطعانه", "قاطعانه"),
@@ -177,7 +178,6 @@ const FA_FIXES: &[(&str, &str)] = &[
     (r"\bبگیرن\b", "بگیرند"),
     (r"\bباشن\b", "باشند"),
     (r"\bبدید\b", "بدهید"),
-    (r"\bازش\b", "از آن"),
     (r"\bهمونطور\b", "همان‌طور"),
     (r"\bخودش رو\b", "خودش را"),
     (r"(\S)شون\b", "\\1شان"),
@@ -207,6 +207,83 @@ const TERM_FIXES: &[(&str, &str, &str)] = &[
     (r"^\s*Transcription\s*:", r"^\s*نقل قول", "رونویسی"),
 ];
 
+/// The models often answer in the spoken language, whose «اون» is he, she, it and «that» alike. In writing a person is «او» and a
+/// thing «آن», and only the source sentence tells which: «She sewed a button» is not «آن دکمه‌ای دوخت». The same for «ازش», «بهش»,
+/// «باهاش», and for «تو», which is «in» when the source speaks to nobody. What the source does not decide is left to `written_forms`.
+fn persons_and_things(src: &str, fa: &str) -> String {
+    const HE: &str = "he|she|er|sie|hij|zij|ze|il|elle";
+    // «gave her a flower», not «her bag»
+    const HIM: &str = r#"(?i)\b(?:him|ihn|ihm|hem|lui)\b|\bher\b(?=\s*(?:$|[.,;:!?"”»)]|(?:an?|the|to|in|on|at|with|for|from|and|but|or|more|again|as|by|of|when|if|that|how|what|why|not|very|so|up|out|off|away|back|down|home|his|some|any|no|this|one|two|three|into|about|until|because|before|after|while|go|come|leave|do)\b))"#;
+    const IT: &str = r"(?i)\b(?:it|itself|es|cela|ça)\b";
+    // «that hat», «those years»; in «he said that he …» it points at nothing
+    const THAT: &str = r"(?i)\b(?:this|these|those|dies(?:e[mnrs]?)?|jene[mnrs]?|cet|cette|ces|dit|deze)\b|\bthat\b(?!\s+(?:he|she|it|they|we|i|you|the|an?|his|her|its|their|my|our|your|there|no|not|all|some|any|every|each|in|on|at|of|for|with|one|both|when|if|after|before|what|who|nothing|nobody|everything|everyone|even|only)\b)|\bdat\b(?!\s+(?:hij|zij|ze|het|de|een|er|ik|wij|we|jij|je|u|zijn|haar|hun|niet|men)\b)";
+    // what follows a pronoun but never «that …»: a verb, a preposition, an adverb, «یک»
+    const AFTER_HE: &str = r"^(?:ن?می|ن?می\x{200c}.+|ن?می(?:ره|رفت|اد|اومد|گه|گفت|خواد|خواست|تونه|تونست|دونه|دونست|کرد|کنه|شه|شد|گیره|ده|داد|زنه|زد|دید|بینه)|یه|یک|از|به|با|در|تا|هم|نیز|خود|خودش|هیچ|هیچوقت|هیچ\x{200c}وقت|هرگز|همه|هر|فقط|تنها|هنوز|همیشه|دیگه|دیگر|خیلی|بسیار|بیشتر|حتی|الان|حالا|اکنون|دوباره|مثل|مانند|برای|بدون|بین|روی|زیر|پشت|توی|تو|بعد|قبل|همچنین|باید|نباید|شاید|اصلاً?|کاملاً?|واقعاً?|فوراً?|ابتدا|سرانجام|بالاخره|نه|چون|اگر|وقتی|که|خواهد|نخواهد|ن?توانست|ن?تونست|ن?خواست|دوست|عاشق|اهل|متولد|گفت|پرسید|خندید|رفت|آمد|اومد|دید|نوشت|ایستاد|نشست|برگشت|ن?بود|ن?شد|ن?کرد|ن?داشت|ن?داره|دارد|ندارد|نرفت|نگفت|ندید|نیست|نیامد|این|اون|اونو)$";
+    // «به اون داد», «با اون حرف زدم»: after a preposition and before the verb it is a pronoun
+    const VERB: &str = r"^(?:|ن?(?:داد|گفت|کرد|زد|گرفت|برد|آورد|یاورد|فروخت|خرید|انداخت|فرستاد|بخشید|رفت|آمد|اومد|دید|نوشت|پرسید|خواست|توانست|تونست|داشت|شد|بود|خندید|رسید)(?:م|ی|یم|ید|ند)?|حرف|صحبت|کمک|اعتماد|علاقه|احترام|اجازه|نگاه|سلام|فکر|ازدواج|زندگی)$";
+    const POINTED_AT: &str = r"^(?:روز|شب|وقت|موقع|زمان|سال|ماه|هفته|لحظه|هنگام|دوران|دوره|جا|طرف|سو|قدر|چه|دو|سه|چند|یکی|گونه|طور)(?:\x{200c}?ها.*)?$";
+    if !search(r"اون|تو|[هز]ا?ش(?![\p{L}\x{200c}])", fa) {
+        return fa.to_string();
+    }
+    let (he, him, it) = (search(&format!(r"(?i)\b(?:{HE})\b"), src), search(HIM, src), search(IT, src));
+    let opens = he && search(&format!(r"(?i)^\P{{L}}*(?:(?:and|but|then|so|yet|or|for|und|aber|dann|doch|denn|en|maar|dan|want|toen|et|mais|puis|alors|car)\P{{L}}+)?(?:{HE})\b"), src);
+    let mut pointing = findall(THAT, src).len();
+    let mut left = findall(r"(?<![\x{0621}-\x{06FF}\x{200c}])اون(?![\x{0621}-\x{06FF}\x{200c}])", fa).len();
+    let that_he = he && search(&format!(r"(?i)\b(?:that|dass|daß|dat|que|qu')\s*(?:{HE})\b"), src);
+    let t = sub_fn(r"(?<![\x{0621}-\x{06FF}\x{200c}])اون(?![\x{0621}-\x{06FF}\x{200c}])(?=(?: ([\x{0621}-\x{06FF}\x{200c}]+))?)", fa, |c| {
+        let at = c.get(0).map_or(0, |m| m.start());
+        let (before, after) = (fa[..at].trim_end(), &fa[at..]);
+        let next = g(c, 1).unwrap_or("");
+        // as many «اون» as the source has «that» may point at something; one more than that is a pronoun
+        let (that, spare) = (pointing > 0, left > pointing);
+        left -= 1;
+        if that && search(POINTED_AT, next) {
+            pointing -= 1;
+            return "اون".to_string();
+        }
+        let person = if matches!(next, "را" | "رو") {
+            match (him, it) {
+                (true, false) => Some(true),
+                (false, true) => Some(false),
+                (true, true) if search(r"(?i)\bto (?:him|her)\b", src) => Some(false),
+                _ => None,
+            }
+        } else if (he || him) && !it && !that && search(r"(?:^|\s)(?:به|از|با|برای|پیش|کنار|دنبال|روی|پشت|مثل|بدون|درباره\x{200c}?ی?)$", before) && search(VERB, next) {
+            Some(true)
+        } else if !he {
+            // «It goes to the village»
+            (it && !him && search(r"^(?:ن?می|ن?می\x{200c}.+|خود|هم)$", next)).then_some(false)
+        } else {
+            let first = search(r"^(?:و|اما|ولی|پس|سپس|بعد)?\P{L}*$", before);
+            let clause = first || search(r"(?:^|[\s،؛:«])(?:و|که|اما|ولی|چون|زیرا|اگر|اگه|وقتی|تا|سپس|بعد|پس)$|[،؛:«]$", before);
+            let follows = search(AFTER_HE, next);
+            let person = first && opens && !search(POINTED_AT, next) && (!that || follows || spare)
+                || follows && !it && !that
+                || follows && that_he && before.ends_with("که")
+                // «…، اون کتاب رو گذاشت»: he put the book (or that book), either way he did
+                || clause && !it && !that && search(r"^اون(?: [\x{0621}-\x{06FF}\x{200c}]+){1,3} (?:رو|را)(?![\x{0621}-\x{06FF}\x{200c}])", after);
+            person.then_some(true)
+        };
+        match person {
+            Some(true) => "او",
+            Some(false) => "آن",
+            None => "اون",
+        }
+        .to_string()
+    });
+    // told to a person and given to one, but liked or used is a thing
+    let t = sub_fn(r"(?<![\x{0621}-\x{06FF}\x{200c}])(از|به|باها)ش(?![\x{0621}-\x{06FF}\x{200c}])(?=( (?:خوش|لذت|استفاده))?)", &t, |c| {
+        let person = if &c[1] == "از" { him && !(it && c.get(2).is_some()) || he && !it } else { him || !it };
+        format!("{} {}", if &c[1] == "باها" { "با" } else { &c[1] }, if person { "او" } else { "آن" })
+    });
+    let t = sub(r"(?<![\x{0621}-\x{06FF}\x{200c}])اونو(?![\x{0621}-\x{06FF}\x{200c}])", if him && !it { "او را" } else { "آن را" }, &t);
+    let t = sub(r"(?<![\x{0621}-\x{06FF}\x{200c}])اونم(?![\x{0621}-\x{06FF}\x{200c}])", if he && !it { "او هم" } else { "آن هم" }, &t);
+    if search(r"(?i)\b(?:you|your|yours|yourself|thou|thee|thy|du|dich|dir|dein\w*|ihr|euch|euer|eure\w*|tu|te|toi|ton|ta|tes|vous|votre|vos|jij|je|jou|jouw|u|uw|jullie)\b|\bSie\b", src) {
+        return t;
+    }
+    sub(r"(?<![\x{0621}-\x{06FF}\x{200c}])تو(?= [\x{0621}-\x{06FF}])(?! (?:را|رو|هم|که|برو|بیا|بگو|نگو|نرو|باش|بمان|بنشین|خودت|هستی|نیستی|باید|ن?می[\x{200c} ])(?![\x{0621}-\x{06FF}]))", "توی", &t)
+}
+
 fn collapse_echo(src: &str, fa: &str) -> String {
     let words: Vec<String> = findall(r"[\p{L}\p{N}]+", src).iter().map(|w| w.to_lowercase()).collect();
     if words.is_empty() || words.len() > 2 || (words.len() == 2 && words[0] == words[1]) {
@@ -235,6 +312,10 @@ const SPOKEN_IRREGULAR: &[(&str, &str)] = &[
     ("خودمو", "خودم را"), ("خودتو", "خودت را"), ("خودشونو", "خودشان را"), ("اینجوری", "این‌گونه"), ("اونجوری", "آن‌گونه"),
     ("یکی دیگه", "یکی دیگر"), ("چیه", "چیست"), ("منو", "من را"), ("تورو", "تو را"), ("اگه", "اگر"), ("بیاد", "بیاید"),
     ("نیاد", "نیاید"), ("میتونم", "می‌توانم"), ("نمیتونم", "نمی‌توانم"), ("میتونی", "می‌توانی"), ("نمیتونی", "نمی‌توانی"),
+    ("اومد", "آمد"), ("اومدم", "آمدم"), ("اومدن", "آمدند"), ("اومدند", "آمدند"), ("اومده", "آمده"), ("نیومد", "نیامد"), ("نیومده", "نیامده"), ("میومد", "می‌آمد"), ("نمیومد", "نمی‌آمد"),
+    ("خوند", "خواند"), ("خونده", "خوانده"), ("میخوند", "می‌خواند"), ("موند", "ماند"), ("مونده", "مانده"), ("نموند", "نماند"), ("میموند", "می‌ماند"), ("کوچیک", "کوچک"), ("منه", "من است"),
+    ("یه", "یک"), ("اونا", "آنها"), ("اونها", "آنها"), ("اون\u{200c}ها", "آن\u{200c}ها"), ("اینا", "اینها"), ("اونجا", "آنجا"), ("همون", "همان"), ("همونجا", "همانجا"),
+    ("براش", "برایش"), ("برام", "برایم"), ("برات", "برایت"), ("واسه", "برای"), ("پسره", "پسر"), ("دختره", "دختر"), ("هستن", "هستند"), ("نیستن", "نیستند"), ("دارن", "دارند"), ("ندارن", "ندارند"),
     ("میتونیم", "می‌توانیم"), ("نمیتونیم", "نمی‌توانیم"), ("میتونید", "می‌توانید"), ("نمیتونید", "نمی‌توانید"), ("میخواد", "می‌خواهد"), ("نمیخواد", "نمی‌خواهد"), ("بخواد", "بخواهد"), ("میخوان", "می‌خواهند"),
     ("میخواید", "می‌خواهید"), ("تموم", "تمام"), ("تمومه", "تمام است"), ("چطوره", "چطور است"), ("بگیم", "بگوییم"), ("کنه", "کند"), ("بکشه", "بکشد"), ("بکُشه", "بکشد"),
 ];
@@ -304,6 +385,10 @@ pub fn written_forms(s: &str) -> String {
             if p != *w { p } else { written_word(w).unwrap_or(p) }
         }
     });
+    // «تکه هاش», «چکمه‌هام»: written «هایش», «هایم»
+    let t = sub(r"(?<=[\x{0621}-\x{06cc}][ \x{200c}])ها([متش])(?![\x{0621}-\x{06FF}\x{200c}])", "های\\1", &t);
+    // «آنها نان را تقسیم کردن.»: the spoken plural of the past, which looks like the infinitive («شروع کردند به دویدن» is one)
+    let t = sub(r"^((?:و |اما |ولی |پس )?(?:آنها|آن\x{200c}ها) .*(?<!به )(?<!برای )(?<!از )(?<!در )(?<!حال )(?<!مشغول )(?<!قصد )\b(?:کر|ز|دا|بر|خور|آور|دید|شنی|خری|رسی|گرف|رف|گف|نوش|گذاش|فروخ|ساخ|یاف|انداخ|پرداخ|دوخ|شکس|کش|خواب|پوش)(?:د|ت)?ن)(?=[.!]?$)", "\\1د", &t);
     let t = sub(r"(?<=[\x{0600}-\x{06FF}])(?<!\bبه)(?<!\bاز این)(?<!\bاز همین)(?<!\bاز آن)(?<!\bاز همان)(?<!\bاز هر) رو(?![\x{0600}-\x{06FF}\x{200c}])(?! به ?رو)", " را", &t);
     let t = sub(r"(?<![\x{0600}-\x{06FF}\x{200c}])اون(?= (?:خود|می|نمی|هم |را |که ))", "او", &t);
     sub(r"(?<![\x{0600}-\x{06FF}\x{200c}])اون(?![\x{0600}-\x{06FF}\x{200c}])", "آن", &t)
@@ -323,11 +408,13 @@ fn tidy_farsi(src: &str, s: &str) -> String {
     if fullmatch(r"\s*\d{1,3}\.\s*", src) {
         return strip(src).chars().map(|c| if c.is_ascii_digit() { char::from_u32('۰' as u32 + (c as u32 - '0' as u32)).unwrap() } else { c }).collect();
     }
-    let mut s = translate_map(&sub(r"\s*<unk>\s*", " ", s), &[('ي', "ی"), ('ك', "ک")]);
+    let s = translate_map(&sub(r"\s*<unk>\s*", " ", s), &[('ي', "ی"), ('ك', "ک")]);
+    let mut s = persons_and_things(src, &s);
     for (a, b) in FA_FIXES {
         s = sub(a, b, &s);
     }
-    let s = written_forms(&s);
+    // «می گرده» first joined, or its ending is not seen as a verb's
+    let s = written_forms(&sub(MI_PREFIX, "\\1\u{200c}", &s));
     let mut s: String = s.chars().filter(|c| !matches!(*c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).collect();
     if !src.chars().any(|c| matches!(c, '"' | '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{ab}' | '\u{bb}' | '\u{2039}' | '\u{203a}')) {
         s = s.replace('"', "");
@@ -534,6 +621,33 @@ pub fn translate_page(paras: &[String], lang: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn persons_and_things_have_their_own_word() {
+        // (what the models answered, and how it is written)
+        for (src, said, written) in [
+            ("She sewed a button on his shirt.", "اون يه دکمه روي پيراهنش دوخت.", "او یک دکمه روی پیراهنش دوخت."),
+            ("When he came home, she was reading a letter.", "وقتي او به خونه رسيد، اون يه نامه ميخوند.", "وقتی او به خانه رسید، او یک نامه می‌خواند."),
+            ("She lived in that village for ten years.", "اون ده سال توي اون روستا زندگي کرد.", "او ده سال توی آن روستا زندگی کرد."),
+            ("He went to the market that day and she stayed at home.", "اون روز اون به بازار رفت و اونم تو خونه موند", "آن روز او به بازار رفت و او هم توی خانه ماند."),
+            ("He did not believe that story.", "اون اين داستان رو باور نکرد.", "او این داستان را باور نکرد."),
+            ("She knew him very well.", "اون اونو خیلی خوب می شناخت", "او او را خیلی خوب می‌شناخت."),
+            ("I asked her, but she did not answer me.", "من ازش پرسيدم، اما به من جواب نداد.", "من از او پرسیدم، اما به من جواب نداد."),
+            ("Elle lui a donné la clé.", "کلید رو به اون داد.", "کلید را به او داد."),
+            ("Das Buch war alt, aber es gefiel ihm.", "کتاب قديمي بود، اما ازش خوشش ميومد.", "کتاب قدیمی بود، اما از آن خوشش می‌آمد."),
+            // things, and «that …», stay «آن»
+            ("That man is my uncle.", "اون مرد عمو منه", "آن مرد عموی من است."),
+            ("The boy broke a nail on his left hand.", "اون پسر ناخن دست چپش رو شکسته.", "آن پسر ناخن دست چپش را شکسته."),
+            ("She did not like that hat.", "اون کلاه رو دوست نداشت", "آن کلاه را دوست نداشت."),
+            ("It goes to the village.", "اون مي ره به روستا.", "آن می‌رود به روستا."),
+            ("They shared the loaf among seven people.", "اونها نون رو به هفت نفر تقسیم کردن", "آنها نان را به هفت نفر تقسیم کردند."),
+            ("They began to run.", "آنها شروع کردند به دویدن.", "آنها شروع کردند به دویدن."),
+            ("He put his savings in the bank.", "اون پس اندازش رو گذاشت تو بانک", "او پس اندازش را گذاشت توی بانک."),
+            ("You put it there.", "تو اونو گذاشتي اونجا.", "تو آن را گذاشتی آنجا."),
+        ] {
+            assert_eq!(tidy_farsi(src, said), written, "{src}");
+        }
+    }
 
     #[test]
     fn adverb_tanwin_once() {
