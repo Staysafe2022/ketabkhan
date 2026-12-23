@@ -124,10 +124,10 @@ html.android-reader:root .bar { position: sticky; top: 0; z-index: 50; }
 /* a smaller reading bar, as wide as the text board (not wider), with slimmer tiles and voice picker */
 @media (max-width: 680px) {
   html.android-reader:root body.has-doc .dock { width: calc(100% - 32px); max-width: 520px; padding: 5px; row-gap: 4px; gap: 5px; border-radius: 18px; }
-  html.android-reader:root body.has-doc .dock .mobile-dock-button, html.android-reader:root body.has-doc .dock #play, html.android-reader:root body.has-doc .dock #stop { min-height: 42px; border-radius: 12px; }
-  html.android-reader:root body.has-doc .dock .mobile-dock-button { font-size: calc(12.5px * var(--ui-scale)); line-height: 1.25; }
+  html.android-reader:root body.has-doc .dock .mobile-dock-button, html.android-reader:root body.has-doc .dock #play, html.android-reader:root body.has-doc .dock #stop { min-height: 44px; border-radius: 12px; }
+  html.android-reader:root body.has-doc .dock .mobile-dock-button { font-size: calc(13px * var(--ui-scale)); line-height: 1.3; }
   html.android-reader:root body.has-doc .dock #play { font-size: calc(16px * var(--ui-scale)); }
-  html.android-reader:root body.has-doc .dock .quick-voice select { min-height: 38px; padding-block: 4px; font-size: calc(14px * var(--ui-scale)); border-radius: 12px; }
+  html.android-reader:root body.has-doc .dock .quick-voice select { min-height: 44px; padding-block: 4px; font-size: calc(14px * var(--ui-scale)); border-radius: 12px; }
 }
 
 /* A phone held sideways (MainActivity hides the system bars and lets the page run under the camera's corner, --cut-l/--cut-r):
@@ -204,7 +204,7 @@ html.android-reader .more-menu .search input { width: 100%; }
 
 /* the sleep timer's moon sits beside the voice picker: the voice row keeps the whole width, and on a tablet it is a little wider */
 html.android-reader:root body.has-doc .dock .quick-voice { max-width: none; }
-html.android-reader:root body.has-doc .dock #sleepBtn { min-height: 40px; border-radius: 12px; }
+html.android-reader:root body.has-doc .dock #sleepBtn { min-height: 44px; border-radius: 12px; }
 @media (min-width: 681px) {
   html.android-reader:root body.has-doc .dock .reading-context { flex: 0 1 340px; }
 }
@@ -214,7 +214,7 @@ html.android-reader:root body.has-doc .dock #sleepBtn { min-height: 40px; border
 
 /* A phone held sideways: the reading bar's small buttons keep a comfortable touch size */
 @media (orientation: landscape) and (max-height: 520px) {
-  html.android-reader:root body.has-doc .dock :is(#first, #last, #slower, #faster, #speedChip, #pageInput, #dockVoiceBtn, #sleepBtn) { min-width: 40px; min-height: 40px; }
+  html.android-reader:root body.has-doc .dock :is(#first, #last, #slower, #faster, #speedChip, #pageInput, #dockVoiceBtn, #sleepBtn) { min-width: 44px; min-height: 44px; }
 }
 /* Very narrow phones: the word «خواندن» stays on one line */
 html.android-reader body.has-doc .dock #play { white-space: nowrap; }

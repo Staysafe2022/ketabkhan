@@ -110,6 +110,80 @@ window.runScreenTests = async function (options = {}) {
   }
   function noSideScroll(what) { const w = document.documentElement.scrollWidth; check(w <= innerWidth + 1, `${what}: the page is ${w} wide on a screen of ${innerWidth}`); }
 
+  /* easy to see and to press: the colour of each writing against every ground it lies on (WCAG 2: 4.5, large writing 3), its size,
+     the room between its lines, its direction, and a fingertip's size (44) and a Persian name for whatever is pressed */
+  const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const rgba = c => { paint.clearRect(0, 0, 1, 1); paint.fillStyle = c; paint.fillRect(0, 0, 1, 1); const d = paint.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const over = (a, b) => [0, 1, 2].map(i => a[i] * a[3] + b[i] * (1 - a[3])).concat(1);
+  const light = c => { const f = v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
+  const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  function grounds(e) {   // (a gradient has several; over a picture: not known)
+    const layers = [];
+    for (let n = e; n; n = n.parentElement) {
+      const s = getComputedStyle(n), c = rgba(s.backgroundColor), image = n.tagName === "SELECT" ? "" : s.backgroundImage;   // (a list's arrow is drawn with one)
+      if (image.includes("url(")) return null;
+      const g = image.includes("gradient") ? (image.match(/(rgba?|color|oklch|oklab|hsla?)\([^()]*\)|#[0-9a-f]{3,8}/gi) || []).map(rgba).filter(x => x[3] > 0) : [];
+      if (g.length) { layers.push(g); if (g.every(x => x[3] === 1)) break; }
+      if (c[3] > 0) layers.push([c]);
+      if (c[3] === 1) break;
+    }
+    const dark = getComputedStyle(document.documentElement).colorScheme.includes("dark");
+    let all = [dark ? rgba(getComputedStyle(document.body).backgroundColor) : [255, 255, 255, 1]];
+    for (const l of layers.reverse()) all = l.flatMap(a => all.map(b => over(a, b))).slice(0, 24);
+    return all;
+  }
+  function hardToRead(root) {
+    const bad = [];
+    for (const e of root.querySelectorAll("*")) {
+      if (![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) || !shown(e) || e.closest(".sr-only, [aria-hidden=true]:not(.scale), option, svg, .jump-art, :disabled, [aria-disabled=true], .confirm-back")) continue;
+      const s = getComputedStyle(e), px = parseFloat(s.fontSize), g = grounds(e), words = e.textContent.trim();
+      if (px < 13 - .01) bad.push(`${nameOf(e)} is ${px}px`);
+      if (/[آ-ی]{3}/.test(words) && s.direction !== "rtl") bad.push(nameOf(e) + " is not written from the right");
+      const line = parseFloat(s.lineHeight);
+      if (words.length > 60 && e.getBoundingClientRect().height > line * 1.5 && line / px < 1.6) bad.push(`${nameOf(e)} has lines ${(line / px).toFixed(2)} apart`);
+      if (!g) continue;
+      let seen = 1; for (let n = e; n; n = n.parentElement) seen *= +getComputedStyle(n).opacity;
+      if (seen < .05) continue;
+      const ink = rgba(s.color); ink[3] *= seen;
+      const r = Math.min(...g.map(b => ratio(over(ink, b), b))), need = px >= 24 || px >= 18.66 && +s.fontWeight >= 700 ? 3 : 4.5;
+      if (r < need) bad.push(`${nameOf(e)} stands out only ${r.toFixed(2)} (${need} is needed)`);
+    }
+    return bad;
+  }
+  function hardToPress(root) {
+    const bad = [];
+    for (const e of root.querySelectorAll("button, a[href], input:not([type=hidden], [type=file]), select, textarea, summary, [role=button], [role=radio], [role=tab], [role=slider]")) {
+      // (the small board on the picture: the button under the picture opens the same)
+      if (!shown(e) || e.closest("[inert], .confirm-back") || e.classList.contains("sr-only") || e.id === "boardBio") continue;
+      // (a box to tick is as big as its line of words; on the shelf a computer's mouse finds a thinner spine too)
+      const label = e.matches("[type=checkbox], [type=radio]") && e.labels && e.labels[0], r = (label || e).getBoundingClientRect(), least = e.matches(".shelf-book") && innerWidth > 640 && !matchMedia("(pointer: coarse)").matches ? 24 : 44;
+      if (r.width < least - .5 || r.height < least - .5) bad.push(`${nameOf(e)} is ${Math.round(r.width)}×${Math.round(r.height)}`);
+      const by = (e.getAttribute("aria-labelledby") || "").split(" ").map(i => el(i) ? el(i).textContent : "").join(" ").trim(), c = e.cloneNode(true);
+      c.querySelectorAll("[aria-hidden=true], svg, option").forEach(x => x.remove());
+      const name = (by || e.getAttribute("aria-label") || (e.labels ? [...e.labels].map(l => l.textContent).join(" ") : "") || c.textContent || "").trim();
+      if (!/[آ-ی]|^[۰-۹0-9٪%+−\-,.×\s]+$|^[A-Z0-9 ()]+$/.test(name)) bad.push(`${e.outerHTML.slice(0, 60)} has no Persian name: «${name.slice(0, 30)}»`);
+    }
+    return bad;
+  }
+  // every window, with whatever opens in it open; then the shelf; then a book
+  const still = new CSSStyleSheet(); still.replaceSync("*, *::before, *::after { transition: none !important; }");   // (a colour on its way to another is not measured)
+  async function everyScreen(look) {
+    document.adoptedStyleSheets = [still];
+    const bad = new Set(), add = (where, l) => l.forEach(x => bad.add(where + ": " + x));
+    await home(); add("first page", look(document.body));
+    for (const p of document.querySelectorAll(".panel[id]")) {
+      if (p.id === "pairsPanel") el("pairsBtn").click(); else openPanel(p.id);   // (its words are chosen when its button is pressed)
+      await wait(20);
+      if (p.hidden) continue;
+      const shut = [...p.querySelectorAll("details:not([open])")]; shut.forEach(d => { d.open = true; });
+      for (const t of p.id === "settings" ? el("setTabs").querySelectorAll("button") : [null]) { if (t) t.click(); add(p.id + (t ? "/" + t.dataset.tab : ""), look(p)); }
+      shut.forEach(d => { d.open = false; });
+      p.hidden = true; await wait(0);
+    }
+    el("shelfOpen2").click(); await until(() => !el("shelfView").hidden, "the shelf"); add("shelf", look(el("shelfView"))); el("shelfClose").click();
+    return bad;
+  }
+
   const T = [];
   const test = (name, run) => T.push([name, run]);
 
@@ -141,10 +215,18 @@ window.runScreenTests = async function (options = {}) {
     await home();
     await tap("shelfSpot");
     await until(() => !el("shelfView").hidden, "the shelf");
+    // (a screen reader stays in it: found with TalkBack, which went on to the page behind)
+    const behind = () => [...document.body.children].filter(e => shown(e) && !e.inert && e.id !== "srLive" && !/^(status|alert)$/.test(e.getAttribute("role")));
+    same(behind().map(nameOf).join(), nameOf(el("shelfView")), "what can be reached while the shelf is open");
     if (!el("shelfAsList").hidden && shown(el("shelfAsList"))) await tap("shelfAsList");
     check(el("shelfBooks").querySelectorAll("button").length >= 30, "few books: " + el("shelfBooks").querySelectorAll("button").length);
     await tap("shelfClose");
     await until(() => el("shelfView").hidden, "the shelf shuts");
+    check(!el("welcome").closest("[inert]") && document.activeElement !== document.body, "the first page cannot be used after the shelf");
+    // a question over the page: the same, and afterwards the page is back
+    askConfirm("آزمایش").then(() => {}); await wait(30);
+    same(behind().length, 1, "what can be reached under a question");
+    await tap(document.querySelector(".confirm-no")); check(!el("welcome").closest("[inert]"), "the first page cannot be used after a question");
   });
   test("the blackboard opens, grows, shrinks and goes back", async () => {
     await home();
@@ -172,7 +254,10 @@ window.runScreenTests = async function (options = {}) {
     const lost = [...document.querySelectorAll("#settings .panel-body > .field")].filter(f => !f.hidden && !seen.has(f)).map(f => f.id || f.textContent.trim().slice(0, 30));
     same(lost.join(), "", "settings in no group");
     type("setFind", "پس‌زمینه"); check(shown(el("themePick")), "the search does not find the background colour");
-    type("setFind", ""); await shut("settings");
+    // (words that are not on the screen find it too; what this device does not have stays away)
+    type("setFind", "دیسلکسی"); check(shown(document.querySelector("#settings input[name=font]")), "«دیسلکسی» does not find the fonts");
+    const absent = [...document.querySelectorAll("#settings .field[hidden]")];
+    type("setFind", ""); check(absent.every(f => f.hidden), "the search brought out a setting this device does not have"); await shut("settings");
   });
   test("theme, font and size change what is seen, and come back", async () => {
     await book(3);
@@ -212,12 +297,12 @@ window.runScreenTests = async function (options = {}) {
     const said = [el("note"), el("toast")].filter(e => shown(e) && e.textContent.trim());
     check(said.length, "nothing is said"); check(said.some(e => !reach(e)), "it is said where nobody sees it: " + said.map(e => nameOf(e) + ": " + reach(e)).join("; "));
   });
-  test("a screen reader hears a paragraph's own words, and the hint only beside them", async () => {
+  test("a screen reader hears a paragraph's own words first: no hint before each on a phone", async () => {
     await book();
     const p = el("textView").querySelector("p[data-i]"), android = document.documentElement.classList.contains("android-reader");
     check(p.textContent.trim().length > 3, "the paragraph is empty"); check(!p.hasAttribute("aria-label"), "a label hides the words");
-    check(p.getAttribute(android ? "aria-description" : "title"), "the hint is gone");
-    check(!android || !p.hasAttribute("title"), "TalkBack reads a title in place of the words");
+    check(android ? !p.hasAttribute("title") && !p.hasAttribute("aria-description") : p.hasAttribute("title"), android ? "TalkBack says a hint before the words" : "the hint is gone");
+    check(/بزنید/.test(el("readingTip").textContent), "nothing says how to read from a sentence");
   });
   test("the page tools turn the pages", async () => {
     await book();
@@ -360,6 +445,35 @@ window.runScreenTests = async function (options = {}) {
     await menu("bookTools"); await tap("mp3Btn"); await tap("mp3Start");
     await until(() => shown(el("mp3Reveal")), "the file is made", 120000); await shut("mp3");
     const files = (await jget("/api/library")).files; check(files && files.length >= 1 && files[0].bytes !== 0, "no file in the list: " + JSON.stringify(files).slice(0, 200));
+  });
+
+  /* ---------------- easy to see, to press and to hear ---------------- */
+  test("whatever is pressed has a fingertip's size and a Persian name", async () => {
+    const bad = await everyScreen(hardToPress);
+    await book(3); await wait(200); hardToPress(document.body).forEach(x => bad.add("open book: " + x)); document.adoptedStyleSheets = [];
+    check(!bad.size, bad.size + ": " + [...bad].slice(0, 12).join("; "));
+  });
+  test("every writing stands out, in every colour of the page", async () => {
+    const old = S.settings.theme, bad = new Set();
+    try {
+      for (const r of document.querySelectorAll("input[name=theme]")) {
+        r.checked = true; r.onchange(); await wait(30);
+        (await everyScreen(hardToRead)).forEach(x => bad.add(r.value + ", " + x));
+      }
+      await book(3);
+      for (const r of document.querySelectorAll("input[name=theme]")) { r.checked = true; r.onchange(); await wait(60); hardToRead(document.body).forEach(x => bad.add(r.value + ", open book: " + x)); }
+    } finally { document.adoptedStyleSheets = []; await setSetting("theme", old); }
+    check(!bad.size, bad.size + ": " + [...bad].slice(0, 12).join("; "));
+  });
+  test("the help begins with safety, and each card is short", async () => {
+    await home(); await tap("welcomeHelp");
+    const cards = [...el("helpPanel").querySelectorAll(".guide-card")], safe = cards.map(c => c.classList.contains("safety-card"));
+    check(safe[0] && safe.lastIndexOf(true) < safe.indexOf(false), "the safety cards are not first");
+    const long = cards.map(c => { const k = c.cloneNode(true); k.querySelectorAll("details > :not(summary), .guide-listen").forEach(x => x.remove()); return [nameOf(k.querySelector("h3")), k.textContent.replace(/\s+/g, " ").trim().length]; }).filter(c => c[1] > 480);
+    same(long.join("; "), "", "long cards");
+    // (a part that opens, by its name, and shut again)
+    const d = el("helpPanel").querySelector(".guide-more"); await tap(d.querySelector("summary")); await until(() => d.open, "it opens"); d.open = false;
+    await shut("helpPanel");
   });
 
   /* ---------------- the lock ---------------- */

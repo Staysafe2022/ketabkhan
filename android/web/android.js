@@ -103,7 +103,7 @@
     lab.append(box, txt);
     const tip = document.createElement("p");
     tip.className = "editnote";
-    tip.textContent = "خاموش (پیش‌فرض، امن‌تر): هیچ برنامه‌ی دیگری نمی‌تواند از صفحه‌ی کتاب‌خوان عکس یا فیلم بگیرد و در فهرست برنامه‌های اخیر هم متن دیده نمی‌شود. خودتان هم نمی‌توانید اسکرین‌شات بگیرید؛ برای آن، این را روشن کنید.";
+    tip.textContent = "خاموش امن‌تر است: برنامه‌های دیگر نمی‌توانند از صفحه‌ی کتاب‌خوان عکس یا فیلم بگیرند. خودتان هم نمی‌توانید.";
     f.append(lab, tip);
     forget.parentNode.insertBefore(f, forget);
 
@@ -113,7 +113,7 @@
     share.className = "field";
     share.dataset.set = "safe";
     share.innerHTML = `<label class="check"><input type="checkbox" id="openWith" aria-describedby="openWithNote"> <span>باز کردن فایل از برنامه‌های دیگر</span></label>
-      <p class="editnote" id="openWithNote">خاموش (پیش‌فرض، امن‌تر): فایل‌ها فقط از داخل خودِ کتاب‌خوان باز می‌شوند. روشن: کتاب‌خوان در فهرست «باز کردن با» و «هم‌رسانی» برنامه‌های دیگر هم می‌آید، مثلاً در برنامه‌ی فایل‌ها. بدانید: وقتی روشن است، برنامه‌های دیگر آسان‌تر می‌فهمند که کتاب‌خوان روی این گوشی نصب است، و برنامه‌ای که فایل را از آن می‌فرستید می‌تواند بفهمد که آن را با کتاب‌خوان باز کرده‌اید. اگر قفل برنامه روشن باشد، فایل تا وارد کردن رمز منتظر می‌ماند.</p>`;
+      <p class="editnote" id="openWithNote">خاموش امن‌تر است. اگر روشن باشد، کتاب‌خوان در فهرست «باز کردن با» و «هم‌رسانی» هم می‌آید، و برنامه‌های دیگر آسان‌تر می‌فهمند که آن را دارید.</p>`;
     forget.parentNode.insertBefore(share, forget);
     const openWith = share.querySelector("input");
     openWith.onchange = async () => {

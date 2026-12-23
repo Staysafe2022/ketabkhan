@@ -514,8 +514,9 @@ addEventListener("click", e => {
 }, true);
 
 /* ---------------- finding a setting by a word of its name ---------------- */
-// Settings in groups (tabs): one group at a time; a search looks in all of them
-const SET_TABS = ["voice", "reading", "text", "look", "words", "safe"];
+// Settings in groups (tabs): one group at a time; a search looks in all of them. What is seldom changed is in the
+// last one, «پیشرفته», each part shut until it is wanted.
+const SET_TABS = ["voice", "reading", "look", "safe", "more"];
 let setTab = "voice";
 try { const t = localStorage.getItem("khana-set-tab"); if (SET_TABS.includes(t)) setTab = t; } catch (e) {}
 function applySetTabs() {
@@ -524,6 +525,7 @@ function applySetTabs() {
     f.classList.toggle("set-off", !searching && (f.dataset.set || "safe") !== setTab);
   });
   $("setTabs").hidden = searching;
+  $("setMoreNote").hidden = searching || setTab !== "more";
   document.querySelectorAll("#setTabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === setTab)));
 }
 document.querySelectorAll("#setTabs button").forEach(b => b.onclick = () => {
@@ -536,12 +538,14 @@ $("setFind").oninput = () => {
   const q = $("setFind").value.trim().replace(/ي/g, "ی").replace(/ك/g, "ک");
   let shown = 0;
   document.querySelectorAll("#settings .panel-body > .field").forEach(f => {
-    const hit = !q || f.textContent.replace(/\u200c/g, " ").includes(q) || f.textContent.includes(q);
-    f.hidden = !hit; f.classList.toggle("found", !!q && hit);
+    const words = f.textContent + " " + (f.dataset.find || "");  // (its own words, and others it may be looked for by)
+    const hit = !q || words.replace(/\u200c/g, " ").includes(q) || words.includes(q);
+    // (not «hidden»: that belongs to the settings a device does not have, which a search must not bring out)
+    f.classList.toggle("find-off", !hit); f.classList.toggle("found", !!q && hit);
     if (q && hit) f.querySelectorAll("details").forEach(d => {
       if (d.textContent.replace(/\u200c/g, " ").includes(q) || d.textContent.includes(q)) d.open = true;
     });
-    if (hit) shown++;
+    if (hit && !f.hidden) shown++;
   });
   $("setNone").hidden = shown > 0;
   applySetTabs();
@@ -579,6 +583,7 @@ function renderVoiceCards(container, closeOnPick) {
       card.className = "voice-card" + (v.id === S.settings.voice ? " active" : "");
       card.dataset.voice = v.id;
       card.setAttribute("role", "radio");
+      card.setAttribute("aria-label", v.name + (v.id === SUGGESTED_VOICE ? "، پیشنهادی" : ""));
       card.setAttribute("tabindex", "0");
       card.setAttribute("aria-checked", String(v.id === S.settings.voice));
       // (no numbers and no man/woman text: a card says its name, and which voice is suggested)
@@ -1192,7 +1197,8 @@ function syncModalState() {
   const visible = [...document.querySelectorAll(".panel:not([hidden])")];
   for (const p of visible) if (!panelStack.includes(p)) panelStack.push(p);
   for (let i = panelStack.length - 1; i >= 0; i--) if (panelStack[i].hidden) panelStack.splice(i, 1);
-  const top = panelStack[panelStack.length - 1];
+  // (a question lies over everything, the open shelf under any window)
+  const shelf = $("shelfView"), top = [...document.body.children].findLast(e => e.classList.contains("confirm-back")) || panelStack[panelStack.length - 1] || (shelf && !shelf.hidden && shelf.parentElement === document.body ? shelf : null);
   for (const el of document.body.children) {
     if (top) {
       if (!modalInert.has(el)) modalInert.set(el, el.inert);
@@ -1544,7 +1550,7 @@ function pairMode(m) {
   pairReset();
 }
 function pairSets() {
-  $("pairsSounds").innerHTML = PAIR_SETS.map((s, i) => `<button type="button" role="radio" aria-checked="${i === pr.set}" data-set="${i}">${esc(s.name)}</button>`).join("");
+  $("pairsSounds").innerHTML = PAIR_SETS.map((s, i) => `<button type="button" role="radio" aria-checked="${i === pr.set}" aria-label="${esc(s.name.split(/\s*\/\s*/).map(x => `«${x}»`).join(" و "))}" data-set="${i}">${esc(s.name)}</button>`).join("");
 }
 $("pairsSounds").addEventListener("click", e => {
   const b = e.target.closest("[data-set]");
@@ -1706,12 +1712,15 @@ $("helpBtn").onclick = $("welcomeHelp").onclick = () => openPanel("helpPanel");
 // reader, so the usual buttons work on it (pause, back 15 seconds, next sentence). One card, or the whole guide.
 // (the key said in hints: «کامند» on a Mac, «کنترل» on Windows and on a phone's keyboard)
 const cmdWord = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) && !isAndroidShell() ? "کامند" : "کنترل";
-const keyNames = { "fn": "اف ان", "F2": "اف دو", "⌘⇧V": "کامند و شیفت و وی", "⌘⇧F": "کامند و شیفت و اف", "⌘I": "کامند و آی", "V": "وی", "I": "آی", "Option": "آپشن", "Space": "کلید فاصله", "Esc": "کلید اسکیپ", "Shift": "شیفت", "Ctrl": "کنترل", "⌘": "کامند", "←": "فلش چپ", "→": "فلش راست", "↑": "فلش بالا", "↓": "فلش پایین", "F1": "اف یک", "O": "او", "F": "اف" };
-Object.assign(keyNames, { "⇧": "شیفت", "D": "دی", "L": "اِل", "G": "جی", "Enter": "اینتر", "Tab": "تب" });
+const keyNames = { "fn": "اِف اِن", "F2": "اِف دو", "⌘⇧V": "کامند و شیفت و V", "⌘⇧F": "کامند و شیفت و F", "⌘I": "کامند و I", "Option": "آپشن", "Space": "کلید فاصله", "Esc": "کلید اسکیپ", "Shift": "شیفت", "Ctrl": "کنترل", "⌘": "کامند", "←": "فلش چپ", "→": "فلش راست", "↑": "فلش بالا", "↓": "فلش پایین", "F1": "اِف یک" };
+Object.assign(keyNames, { "⇧": "شیفت", "Enter": "اینتر", "Tab": "تب" });
 const keySaid = k => keyNames[k.trim()] || k.replace(/[⌘⇧](?=\S)/g, "$&+").split("+").map(x => keyNames[x.trim()] || x.trim()).filter(Boolean).join(" و ");
 function guideCardText(card) {
   const c = card.cloneNode(true);
   c.querySelectorAll(".guide-listen").forEach(b => b.remove());
+  // (a part that is shut is not read: its name is said, so that it can be opened)
+  const shut = [...c.querySelectorAll("details:not([open])")].map(d => { const s = d.querySelector("summary").textContent.trim(); d.remove(); return s; });
+  c.querySelectorAll("summary").forEach(s => { const p = document.createElement("p"); p.textContent = s.textContent.replace(/[^.!?؟:]$/, "$&:"); s.replaceWith(p); });
   c.querySelectorAll("kbd").forEach(k => {
     k.textContent = keySaid(k.textContent);
     const n = k.nextSibling;  // two keys side by side: «… و …»
@@ -1725,7 +1734,8 @@ function guideCardText(card) {
     if (n.matches("dl > div")) { const t = said(n.querySelector("dt")?.textContent || ""), d = said(n.querySelector("dd")?.textContent || ""); if (t || d) out.push(`${t}: ${d}.`); }
     else if (!n.closest("li") || n.matches("li")) { const t = said(n.textContent); if (t) out.push(t); }
   });
-  if (!h && !out.length && c.textContent.trim()) out.push(said(c.textContent));
+  if (!h && !out.length && c.textContent.trim()) out.push(said(c.textContent).replace(/[^.!?؟:]$/, "$&."));
+  if (shut.length) out.push(`برای بیشتر، در راهنما ${shut.map(s => `«${said(s)}»`).join(" و ")} را باز کنید.`);
   return out;
 }
 async function listenToGuide(cards) {
@@ -1752,7 +1762,7 @@ async function listenToGuide(cards) {
   } catch (e) { toast(e.message || "خواندن راهنما شروع نشد."); }
 }
 {
-  const cards = () => [...document.querySelectorAll("#helpPanel .guide-card, #helpPanel > .panel-body > p")];
+  const cards = () => [...document.querySelectorAll("#helpPanel .guide-card, #helpPanel > .panel-body > :is(p, .guide-part)")];
   $("guideListenAll").onclick = () => listenToGuide(cards());
   document.querySelectorAll("#helpPanel .guide-card").forEach(card => {
     const h = card.querySelector("h3");
@@ -1853,6 +1863,7 @@ const SOURCES = {};
     const close = () => {
       if (view.hidden) return false;
       view.hidden = true; img.removeAttribute("src");
+      syncModalState();
       (opener && opener.offsetParent ? opener : spot).focus({ preventScroll: true });
       return true;
     };
@@ -1886,7 +1897,6 @@ const SOURCES = {};
           const from = document.createElement("span");
           from.className = "shelf-source"; from.id = "source-" + file.replace(".pdf", ""); from.textContent = source;
           b.append(from);
-          b.setAttribute("aria-describedby", from.id);
         }
         // (each book keeps its own cloth and height; thick ones are bound, the thinnest are stapled booklets)
         const thick = Math.round(22 + Math.sqrt(pages) * 3.1);
@@ -1894,7 +1904,7 @@ const SOURCES = {};
         b.style.setProperty("--h", (pages >= 100 ? 244 : 212) + (n * 37) % 23 - (pages < 12 ? 14 : 0) + "px");
         b.dataset.cloth = String((n * 5 + (n >> 3)) % 8);
         b.dataset.bind = pages >= 100 ? "hard" : pages < 12 ? "stapled" : "paper";
-        b.setAttribute("aria-label", `باز کردن «${title}»، ${date}، ${fa(pages)} صفحه`);
+        b.setAttribute("aria-label", `باز کردن «${title}»، ${date}، ${fa(pages)} صفحه${source && "، " + source}`);   // (a description would be said before the name)
         const show = () => { about.textContent = `«${title}» — ${date} · ${fa(pages)} صفحه${source && " — " + source}`; };
         b.addEventListener("pointerenter", show);
         b.addEventListener("focus", show);
@@ -1933,7 +1943,7 @@ const SOURCES = {};
       img.src = "./samad-photo.jpg";
       const d = document.documentElement.dataset;
       setList(chosen !== null ? chosen : d.lowvision === "1" || d.theme === "black" || d.theme === "blackyellow");
-      view.hidden = false; view.querySelector(".shelf-book").focus({ preventScroll: true });
+      view.hidden = false; syncModalState(); view.querySelector(".shelf-book").focus({ preventScroll: true });
       view.querySelector(".shelf-card").scrollTop = 0;
       fit();
       if (document.fonts) document.fonts.ready.then(fit);
@@ -2530,7 +2540,7 @@ function showMarks() {
     note.setAttribute("aria-label", "یادداشت صفحه‌ی " + fa(m.page));
     note.onchange = () => { m.note = note.value; saveMarks(); };
     const del = document.createElement("button");
-    del.type = "button"; del.className = "mark-del"; del.textContent = "×"; del.setAttribute("aria-label", "پاک کردن نشانه");
+    del.type = "button"; del.className = "mark-del"; del.textContent = "×"; del.setAttribute("aria-label", "پاک کردن نشانه‌ی صفحه‌ی " + fa(m.page));
     del.onclick = () => { marks.list.splice(marks.list.indexOf(m), 1); saveMarks(); showMarks(); };
     li.append(go, del, note);
     ul.append(li);
@@ -2966,8 +2976,8 @@ function paraHtml(p, i, re, found) {
   return `<p dir="auto" data-i="${i}" tabindex="${i === 0 ? 0 : -1}" aria-keyshortcuts="Enter" ${paraHint()}>${h}</p>`;
 }
 const moreNote = () => S.pageDone === false ? '<p class="empty" id="trMore">در حال ترجمه‌ی ادامه‌ی این صفحه…</p>' : "";
-// (TalkBack reads a `title` in place of the paragraph's own words)
-const paraHint = () => `${isAndroidShell() ? "aria-description" : "title"}="کلیک یا Enter: خواندن از این بند"`;
+// (not on a phone: TalkBack would say a hint before every paragraph's words; the line above the page says it once)
+const paraHint = () => isAndroidShell() ? "" : 'title="کلیک یا Enter: خواندن از این بند"';
 // paragraphs from `from` on were added (a page still being translated): add them, keep the rest
 function appendText(from) {
   $("play").disabled = !S.paras.length;
@@ -6438,11 +6448,13 @@ function askConfirm(message) {
     back.innerHTML = '<div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="confirmMsg"><p id="confirmMsg"></p><div class="confirm-actions"><button type="button" class="confirm-no">انصراف</button><button type="button" class="confirm-yes primary">تأیید</button></div></div>';
     back.querySelector("#confirmMsg").textContent = message;
     const onKey = e => { if (e.key === "Escape") { e.preventDefault(); done(false); } };
-    const done = ok => { back.remove(); document.removeEventListener("keydown", onKey, true); resolve(ok); };
+    const was = document.activeElement;
+    const done = ok => { back.remove(); syncModalState(); if (was && was.isConnected) was.focus({ preventScroll: true }); document.removeEventListener("keydown", onKey, true); resolve(ok); };
     back.querySelector(".confirm-no").onclick = () => done(false);
     back.querySelector(".confirm-yes").onclick = () => done(true);
     document.addEventListener("keydown", onKey, true);
     document.body.appendChild(back);
+    syncModalState();
     back.querySelector(".confirm-no").focus();
   });
 }
