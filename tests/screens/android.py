@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""The screen tests in the Android app, and what only the phone can show: the reading going on without the window, the system's buttons,
+"open with", the "save as" screen, Back, turning, the lock on leaving, a voice sample in M4A, the page's process dying, closing the app.
+
+  python3 -I tests/screens/android.py SERIAL [--apk FILE] [--only PART] [--shots DIR]
+  python3 -I tests/screens/android.py SERIAL --apk FILE --update-from OLDER   (an update keeps what the reader has; both developer's builds)
+
+SERIAL: a device that may be written to, best the emulator (emulator-5554). It needs a developer's build (KHANA_DEV=1 android/build.sh):
+only that one lets a computer on the USB cable speak to its page. The app's data on that device is replaced. Nothing is installed on
+the computer; Python's own library is enough. Exit code 0: every test passed."""
+import argparse, base64, json, os, pathlib, re, socket, struct, subprocess, sys, tempfile, time, urllib.request, zipfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+APP = "org.khana.reader.next"
+args = argparse.ArgumentParser()
+args.add_argument("serial"); args.add_argument("--apk"); args.add_argument("--only", default=""); args.add_argument("--shots"); args.add_argument("--update-from")
+A = args.parse_args()
+ADB = os.environ.get("ADB") or os.path.expanduser("~/Library/Android/sdk/platform-tools/adb")
+TMP = pathlib.Path(tempfile.mkdtemp(prefix="khana-android-"))
+PORT = 9477
+LONGEST = 240  # seconds for one answer of the page: a page behind another window stands still, and would be waited for without end
+
+
+def adb(*a, check=False, raw=False, timeout=300):
+    r = subprocess.run([ADB, "-s", A.serial, *a], capture_output=True, timeout=timeout)
+    if check and r.returncode: raise AssertionError(f"adb {a[0]}: {(r.stderr or r.stdout).decode('utf-8', 'replace').strip()[-300:]}")
+    return r.stdout if raw else r.stdout.decode("utf-8", "replace").strip()
+
+
+def sh(cmd, **k): return adb("shell", cmd, **k)
+
+
+def until(test, what, seconds=20, every=0.3):
+    end = time.time() + seconds
+    while True:
+        r = test()
+        if r: return r
+        if time.time() > end: raise AssertionError(f"not within {seconds} s: {what}")
+        time.sleep(every)
+
+
+class Page:
+    """The app's page over its WebView's debugging socket (only a developer's build has one)."""
+    def __init__(s):
+        s.k = None
+
+    def open(s, seconds=60):
+        def tries():
+            pid = sh(f"pidof {APP}").split()
+            if not pid: return False
+            adb("forward", f"tcp:{PORT}", f"localabstract:webview_devtools_remote_{pid[0]}")
+            try:
+                pages = [p for p in json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json", timeout=5)) if p["type"] == "page" and "khana.invalid" in p["url"]]
+            except (OSError, ValueError): return False
+            return pages and pages[0]["webSocketDebuggerUrl"].split("/", 3)[3]
+        path = until(tries, "the page", seconds, 0.5)
+        s.k = socket.create_connection(("127.0.0.1", PORT), 20)
+        s.k.settimeout(LONGEST)
+        s.k.sendall(f"GET /{path} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+        s.f = s.k.makefile("rb"); s.n = 0
+        while s.f.readline().strip(): pass
+        return s
+
+    def call(s, method, **p):
+        s.n += 1
+        d, mask = json.dumps({"id": s.n, "method": method, "params": p}).encode(), os.urandom(4)
+        size = bytes([128 | len(d)]) if len(d) < 126 else bytes([254]) + struct.pack(">H", len(d)) if len(d) < 65536 else bytes([255]) + struct.pack(">Q", len(d))
+        s.k.sendall(b"\x81" + size + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(d)))
+        while True:
+            buf = b""
+            while True:
+                a, b = s.f.read(2); n = b & 127
+                if n == 126: n = struct.unpack(">H", s.f.read(2))[0]
+                elif n == 127: n = struct.unpack(">Q", s.f.read(8))[0]
+                buf += s.f.read(n)
+                if a & 128: break
+            r = json.loads(buf) if a & 15 in (0, 1) else {}
+            if r.get("id") == s.n:
+                if "error" in r: raise AssertionError(f"{method}: {r['error']}")
+                return r["result"]
+
+    def js(s, code):
+        """The value of `return …`, brought over as JSON; an error in it is an error here."""
+        r = s.call("Runtime.evaluate", expression="(async()=>{try{return JSON.stringify({v:await(async()=>{" + code + "})()})}catch(e){return JSON.stringify({e:String(e&&e.message||e)})}})()", awaitPromise=True, returnByValue=True)
+        v = json.loads(r["result"].get("value") or json.dumps({"e": str(r.get("exceptionDetails"))[:300]}))
+        if "e" in v: raise AssertionError("page: " + v["e"])
+        return v.get("v")
+
+    def shot(s, name):
+        if A.shots:
+            os.makedirs(A.shots, exist_ok=True)
+            pathlib.Path(A.shots, name + ".png").write_bytes(base64.b64decode(s.call("Page.captureScreenshot", format="png")["data"]))
+
+
+page = Page()
+
+
+def ui():
+    """What the system shows: [(text or description, (x, y))]."""
+    x = adb("exec-out", "uiautomator", "dump", "/dev/tty")
+    out = []
+    for n in re.findall(r"<node[^>]*>", x):
+        a = dict(re.findall(r'([a-z-]+)="([^"]*)"', n)); b = list(map(int, re.findall(r"\d+", a.get("bounds", "0 0 0 0"))))
+        out.append((a.get("text") or a.get("content-desc") or "", ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2), a.get("package", ""), a.get("resource-id", "")))
+    return out
+
+
+def press(match, what, seconds=25):
+    def find(): return next((n for n in ui() if match(n)), None)
+    n = until(find, what, seconds, 0.5)
+    sh(f"input tap {n[1][0]} {n[1][1]}"); time.sleep(0.6)
+
+
+def front(): return APP in sh("dumpsys activity activities | grep -m1 -E 'topResumedActivity|ResumedActivity'")
+def key(k): sh(f"input keyevent {k}"); time.sleep(0.7)
+def launch(): sh(f"am start -W -n {APP}/org.khana.reader.MainActivity"); until(front, "the window in front")
+def status(): return page.js("return await jget('/api/read_status')")
+
+
+TEXT = "\n\n".join(f"بند {n}. پیرمرد کنار جوی آب نشسته بود و به صدای باد گوش می‌داد. باران که بند آمد، بچه‌ها بیرون دویدند." for n in range(1, 40))
+
+
+def start_reading():
+    page.js("await setSetting('autoPlay',false);await setSetting('eachPage',false);await setSetting('readAhead','now');await setSetting('backStep',-1);"
+            f"await openFile(new File([{json.dumps(TEXT)}],'آزمایش.txt',{{type:'text/plain'}}));for(let i=0;i<100&&!S.paras.length;i++)await new Promise(r=>setTimeout(r,50));readFrom(0);return 1")
+    return until(lambda: (lambda s: s if s.get("phase") == "playing" and s.get("elapsed", 0) > 0.2 else None)(status()), "the voice", 120)
+
+
+TESTS = []
+def test(f): TESTS.append(f); return f
+
+
+@test
+def screens_upright():
+    """the page's own tests, held upright"""
+    return in_page()
+
+
+@test
+def screens_sideways():
+    """the page's own tests, held sideways"""
+    sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1"); time.sleep(2)
+    try:
+        assert page.js("return innerWidth>innerHeight"), "the page did not turn"
+        return in_page(reading=False)
+    finally:
+        sh("settings put system user_rotation 0"); time.sleep(2)
+        assert page.js("return innerWidth<innerHeight"), "the page did not turn back"
+
+
+def in_page(reading=True):
+    page.js((HERE / "screens.js").read_text(encoding="utf-8") + "\nif(!window.__watch){window.__watch=1;window.__errors=window.__errors||[];addEventListener('error',e=>__errors.push(e.message));addEventListener('unhandledrejection',e=>__errors.push('unhandled: '+String(e.reason&&e.reason.message||e.reason)));}return 1")
+    names = page.js("return runScreenTests({list:true})")
+    bad = []
+    for n in names:
+        r = page.js(f"return (await runScreenTests({{exact:{json.dumps(n)},reading:{json.dumps(reading)}}}))[0]||null")
+        if r is None: continue
+        if not r["ok"]: bad.append(f"{n}: {r['detail']}"); page.shot(f"page-{len(bad)}-{'up' if reading else 'side'}")
+    assert not bad, f"{len(bad)} of {len(names)} failed\n    " + "\n    ".join(bad)
+    return f"{len(names)} tests"
+
+
+@test
+def reading_without_the_window():
+    """reading goes on with the app away and the screen off, and the headphone's buttons steer it"""
+    start_reading(); key("HOME")
+    until(lambda: not front(), "the app away")
+    a = status(); time.sleep(4); b = status()
+    assert b["active"] and not b["paused"] and (b["page"], b["para"], b["start"], b["elapsed"]) != (a["page"], a["para"], a["start"], a["elapsed"]), f"stood still: {a} {b}"
+    note = sh("dumpsys notification --noredact | grep -A60 'pkg=" + APP + "' | head -120")
+    assert "کتاب‌خوان" in note and "آزمایش" not in note, "the notification: " + note[:200]
+    key("POWER"); time.sleep(3); assert status()["active"] and not status()["paused"], "stopped with the screen off"
+    key("WAKEUP"); sh("wm dismiss-keyguard")
+    key("127"); until(lambda: status()["paused"], "paused by the headphone"); s = status(); assert s["pauseReason"], "no reason said"
+    key("126"); until(lambda: not status()["paused"], "going on")
+    p = status()["para"]; key("87"); until(lambda: status().get("para", -1) > p, "the next paragraph", 60)
+    until(lambda: status().get("elapsed", 0) > 0.3, "it is heard", 60); time.sleep(3); key("88")
+    until(lambda: status().get("phase") == "playing", "back", 60)
+    key("86"); until(lambda: not status()["active"], "stopped")
+    launch(); return f"stalls {b['stalls']}"
+
+
+@test
+def reading_goes_on_after_a_stop():
+    """play on the headphone continues the open book from where it stopped"""
+    start_reading(); key("87"); until(lambda: status().get("para", 0) >= 1 and status().get("phase") == "playing", "the second paragraph", 60)
+    key("86"); until(lambda: not status()["active"], "stopped"); key("126")
+    s = until(lambda: (lambda x: x if x["active"] and x.get("phase") == "playing" else None)(status()), "it goes on", 90)
+    assert s["para"] >= 1, f"from the start again: {s}"
+    page.js("stopReading();return 1"); until(lambda: not status()["active"], "stopped")
+
+
+@test
+def the_sleep_timer():
+    """the sleep timer pauses the reading by itself"""
+    start_reading(); page.js("await jpost('/api/read_sleep',{seconds:4});return 1")
+    s = until(lambda: (lambda x: x if x["paused"] else None)(status()), "the pause", 15); assert "خواب" in s["pauseReason"], s["pauseReason"]
+    page.js("stopReading();return 1")
+
+
+@test
+def back():
+    """Back shuts a window of the page first, and then leaves the app without ending it"""
+    page.js("closeCurrentDoc(true);openPanel('helpPanel');return 1"); key("BACK")
+    assert page.js("return document.getElementById('helpPanel').hidden") and front(), "Back did not shut the window"
+    pid = sh(f"pidof {APP}"); key("BACK"); until(lambda: not front(), "the app goes away"); assert sh(f"pidof {APP}") == pid, "the app ended"
+    launch()
+
+
+@test
+def open_with():
+    """a file from another app: refused while the switch is off, opened when it is on"""
+    (TMP / "from another app.txt").write_text("این متن از یک برنامه‌ی دیگر آمده است.", encoding="utf-8")
+    adb("push", str(TMP / "from another app.txt"), "/sdcard/Download/khana-test.txt", check=True)
+    sh("content call --uri content://media/ --method scan_file --arg /sdcard/Download/khana-test.txt")
+    row = until(lambda: re.search(r"_id=(\d+)", sh("content query --uri content://media/external/file --projection _id --where \"_display_name='khana-test.txt'\"")), "the file's address")
+    send = lambda kind: sh(f"am start -W --grant-read-uri-permission -a android.intent.action.{kind} -t text/plain "
+                           + (f"-d content://media/external/file/{row[1]}" if kind == "VIEW" else f"--eu android.intent.extra.STREAM content://media/external/file/{row[1]}") + f" -n {APP}/org.khana.reader.OpenWith")
+    page.js("closeCurrentDoc(true);await jpost('/api/open_with',{on:false});return 1")
+    r = send("VIEW"); assert "Error" in r or "does not exist" in r, "opened with the switch off: " + r
+    assert page.js("return (await jpost('/api/open_with',{on:true})).on") is True, "the switch"
+    done = []
+    for kind in ("VIEW", "SEND"):
+        page.js("closeCurrentDoc(true);return 1"); send(kind)
+        until(lambda: page.js("return !!(S.doc&&S.paras.join().includes('برنامه‌ی دیگر'))"), kind, 20); done.append(kind)
+    page.js("closeCurrentDoc(true);await jpost('/api/open_with',{on:false});return 1"); launch()
+
+
+@test
+def choose_a_file():
+    """«باز کردن» shows the phone's own file list, and the file chosen opens"""
+    page.js("closeCurrentDoc(true);return 1"); r = page.js("const b=document.getElementById('welcomeOpen');b.scrollIntoView({block:'center'});await new Promise(r=>setTimeout(r,300));const q=b.getBoundingClientRect();return [(q.left+q.width/2)*devicePixelRatio,(q.top+q.height/2)*devicePixelRatio]")
+    y = int((re.search(r"statusBars[^\n]*?frame=\[0,0\]\[\d+,(\d+)\]", sh("dumpsys window")) or [0, 0])[1])
+    sh(f"input tap {int(r[0])} {int(r[1]) + y}")
+    until(lambda: any("documentsui" in n[2] for n in ui()), "the file list", 20)
+    if not any("khana-test" in n[0] for n in ui()):
+        press(lambda n: n[0] in ("Show roots", "نمایش ریشه‌ها"), "the list of places"); press(lambda n: n[0] in ("Downloads", "بارگیری‌ها"), "Downloads")
+    # (its name; the picture above it has «Preview the file …», which opens another app)
+    press(lambda n: n[0] == "khana-test.txt", "the file")
+    until(lambda: page.js("return !!(S.doc&&S.paras.join().includes('برنامه‌ی دیگر'))"), "the file open", 20)
+
+
+def save_as(name):
+    until(lambda: any("documentsui" in n[2] for n in ui()), "the «save as» screen", 180, 1)
+    press(lambda n: n[0].upper() == "SAVE" or n[0] == "ذخیره", "its button")
+    until(front, "the app again")
+    have = until(lambda: [f for f in sh("ls -t /sdcard/Download /sdcard/Documents 2>/dev/null").splitlines() if f.endswith(name)], f"a file {name}", 20)
+    where = next(d for d in ("Download", "Documents") if have[0] in sh(f"ls /sdcard/{d}"))
+    until(lambda: int(sh(f"stat -c %s '/sdcard/{where}/{have[0]}'") or 0) > 200, "the file filled", 30)
+    time.sleep(1); out = TMP / ("saved" + name); adb("pull", f"/sdcard/{where}/{have[0]}", str(out), check=True); sh(f"rm '/sdcard/{where}/{have[0]}'")
+    return out
+
+
+@test
+def save_an_epub():
+    """an EPUB goes where the reader chooses"""
+    page.js("await openFile(new File(['سلام.\\n\\nاین یک کتاب کوتاه است.'],'کوتاه.txt',{type:'text/plain'}));openSave('epub');document.getElementById('mp3Start').click();return 1")
+    z = zipfile.ZipFile(save_as(".epub")); assert z.read("mimetype") == b"application/epub+zip" and any("کتاب کوتاه" in z.read(n).decode("utf-8", "ignore") for n in z.namelist()), "not the text"
+    page.js("document.querySelectorAll('.panel').forEach(p=>p.hidden=true);return 1")
+
+
+@test
+def save_a_translated_pdf():
+    """a translated page becomes a PDF, set by the phone"""
+    if not page.js("await openFile(new File(['The old teacher walked to the village every morning. He carried a lamp for the children.\\n\\nThe road was long and the winter was cold.'],'en.txt',{type:'text/plain'}));return S.doc.canTranslate"): return "a build without the translator"
+    page.js("openSave('pdf');document.getElementById('mp3Start').click();return 1")
+    d = save_as(".pdf").read_bytes(); assert d.startswith(b"%PDF") and b"%%EOF" in d[-20:] and len(d) > 5000, f"{len(d)} bytes"
+    if A.shots: os.makedirs(A.shots, exist_ok=True); pathlib.Path(A.shots, "translated.pdf").write_bytes(d)
+    page.js("document.querySelectorAll('.panel').forEach(p=>p.hidden=true);await setSetting('translate',false);return 1"); return f"{len(d)} bytes"
+
+
+@test
+def the_sound_file():
+    """a sound file made in the app plays, at another speed, pauses, moves and stops"""
+    page.js("await openFile(new File(['سلام. امروز هوا خوب است و باد آرامی می‌وزد. بچه‌ها در کوچه بازی می‌کنند.'],'صدا.txt',{type:'text/plain'}));openSave('mp3');document.getElementById('mp3Start').click();return 1")
+    n = until(lambda: page.js("const j=await jget('/api/library');const f=(j.files||[])[0];return job&&job.status!=='running'&&f?f.name:null"), "the file", 180, 1)
+    st = lambda: page.js("return await jget('/api/lib_play_status')")
+    page.js(f"document.querySelectorAll('.panel').forEach(p=>p.hidden=true);await jpost('/api/lib_play_start',{{name:{json.dumps(n)},speed:0.5}});return 1")
+    a = until(lambda: (lambda s: s if s.get("positionMs", 0) > 0 else None)(st()), "it plays"); assert a["name"] == n and a["durationMs"] > 1500, str(a)
+    page.js("await jpost('/api/lib_play_pause',{paused:true});return 1"); until(lambda: st().get("paused"), "paused")
+    page.js("await jpost('/api/lib_play_seek',{positionMs:1000});return 1"); until(lambda: 850 <= st().get("positionMs", 0) <= 1200, "moved")
+    page.js("await jpost('/api/lib_play_speed',{speed:1.5});await jpost('/api/lib_play_pause',{paused:false});return 1"); until(lambda: st().get("positionMs", 0) > 1300 or not st()["active"], "goes on")
+    page.js("await jpost('/api/lib_play_stop',{});return 1"); until(lambda: not st()["active"], "stopped")
+    page.js(f"await jpost('/api/library_delete?name='+encodeURIComponent({json.dumps(n)}),{{}});return 1"); return f"{a['durationMs']} ms"
+
+
+@test
+def a_voice_sample():
+    """a voice sample that is not WAV is decoded by the phone"""
+    wav = next(iter(sorted((ROOT / "voices").glob("*.wav"))), None)
+    if not wav or not os.path.exists("/usr/bin/afconvert"): return "no sample here"
+    subprocess.run(["/usr/bin/afconvert", "-f", "m4af", "-d", "aac", str(wav), str(TMP / "v.m4a")], check=True)
+    b = base64.b64encode((TMP / "v.m4a").read_bytes()).decode()
+    r = page.js(f"const b=Uint8Array.from(atob('{b}'),c=>c.charCodeAt(0));const send=async(d,n)=>{{try{{const r=await api('/api/myvoice?name='+n,{{method:'POST',body:d.buffer}});return [r.status,await r.text()]}}catch(e){{return [0,e.message]}}}};return [await send(b,'v.m4a'),await send(new Uint8Array(4000),'v.mp3')]")
+    assert r[0][0] == 200 and "error" not in r[0][1], f"the sample: {r[0]}"
+    assert "باز نشد" in r[1][1], f"a broken file: {r[1]}"
+    page.js("await jpost('/api/myvoice_delete',{}).catch(()=>0);return 1"); return r[0][1][:80]
+
+
+@test
+def lock_on_leaving():
+    """the lock set to «at once» shuts when the app is left, and the reading stops"""
+    page.js("await jpost('/api/lock_set',{password:'test-only-123'});await jpost('/api/lock_timeout',{timeout:0});return 1")
+    try:
+        start_reading(); key("HOME"); until(lambda: page.js("return (await jget('/api/lock_status')).locked"), "locked", 15); launch()
+        until(lambda: page.js("return document.body.classList.contains('locked')"), "the lock screen", 10)
+        assert page.js("const r=await fetch('/api/read_status',{headers:{'X-Khana-Token':TOKEN}});return r.status") == 423, "the reading still answers"
+    finally:
+        page.js("document.getElementById('lockPw').value='test-only-123';document.getElementById('lockGo').click();return 1")
+        until(lambda: not page.js("return document.body.classList.contains('locked')"), "unlocked", 40)
+        page.js("await jpost('/api/lock_off',{password:'test-only-123'});return 1")
+    assert not status()["active"], "still reading"
+
+
+@test
+def small_answers():
+    """what the shell itself answers: the bar's colours, the battery, the clipboard, strangers"""
+    r = page.js("""const st=async(p,o={})=>(await fetch(p,o)).status, T={'X-Khana-Token':TOKEN};
+      return {bar:(await jpost('/api/shellbar','x').catch(e=>'refused')), battery:(await jget('/api/battery_opt')).ignoring, clip:(await api('/api/clip',{method:'POST',body:new TextEncoder().encode('متن').buffer})).status,
+        stranger:await st('/api/read_status'), wrong:await st('/api/battery_opt',{headers:{'X-Khana-Token':'x'}}), pdfjs:await st('/pdfjs/frame.html').catch(()=>0), far:await fetch('https://example.org/').then(r=>r.status).catch(()=>'no'), none:await st('/api/read_nothing',{method:'POST',headers:T})}""")
+    assert isinstance(r["battery"], bool) and r["clip"] == 200 and r["stranger"] == 403 and r["wrong"] == 403 and r["pdfjs"] == 403 and r["far"] == "no" and r["none"] == 400, str(r)
+    assert "FLAG_SECURE" in sh(f"dumpsys window windows | grep -A40 '{APP}/org.khana.reader.MainActivity' | grep -m1 -o 'SECURE'") or "SECURE" in sh(f"dumpsys window windows | grep -A40 '{APP}/org.khana.reader.MainActivity'"), "the window can be photographed"
+
+
+@test
+def the_page_dies():
+    """the page's process ends (as when memory runs out): the page comes back"""
+    try: page.k.settimeout(5); page.call("Page.crash")
+    except Exception: pass
+    time.sleep(2); page.open(40); until(lambda: page.js("return typeof S==='object'&&!!S.settings&&!document.getElementById('welcome').hidden"), "the first page", 30)
+
+
+@test
+def closing_the_app():
+    """swiped away while it reads: the reading ends and the process with it; the next start is quick"""
+    start_reading(); t = re.search(r"\* Task\{\S+ #(\d+)[^\n]*" + re.escape(APP), sh("dumpsys activity activities")); assert t, "no task"
+    sh(f"am stack remove {t[1]}"); until(lambda: not sh(f"pidof {APP}"), "the process ends", 15)
+    a = time.time(); launch(); page.open(60); until(lambda: page.js("return typeof S==='object'&&!!S.settings"), "the page", 30); assert not status()["active"], "it reads again"
+    return f"{time.time() - a:.1f} s"
+
+
+def started(): launch(); page.open(600); until(lambda: page.js("return typeof S==='object'&&!!S.settings"), "the start", 300, 1)
+
+
+def update(locked):
+    """What a reader has in the app is made with the older version; the newer one is put over it; then everything is looked for."""
+    adb("uninstall", APP); adb("install", A.update_from, check=True, timeout=900)
+    sh("svc power stayon true; input keyevent WAKEUP; wm dismiss-keyguard"); started(); version = lambda: re.search(r"versionName=(\S+)", sh(f"dumpsys package {APP}"))[1]
+    old = version()
+    if locked: page.js("await jpost('/api/lock_set',{password:'test-only-123'});return 1")   # (first: setting it takes away the copies of recent books)
+    page.js("""S.settings.recentCopies=true;S.settings.fontSize=37;S.settings.speed=1.25;S.settings.lineHeight=2.6;S.settings=await jpost('/api/settings',S.settings);await jpost('/api/open_with',{on:true});
+      await openFile(new File(['سلام. کنار دیوار نشستم.\\n\\nباد از سمت کرمان می‌آمد.'],'به‌روزرسانی.txt',{type:'text/plain'}));for(let i=0;i<100&&!S.paras.length;i++)await new Promise(r=>setTimeout(r,50));
+      await sendEdit({kind:'word',from:'دیوار',to:'پنجره'});await saveLexicon({...(S.settings.lexicon||{}),'کرمان':'کِرمان'});await markHereNow();return 1""")
+    until(lambda: page.js("return marks.list.length===1"), "the bookmark"); page.js("marks.list[0].note='یادداشت من';await saveMarks();openSave('mp3');document.getElementById('mp3Start').click();return 1")
+    until(lambda: page.js("const j=await jget('/api/library');return job&&job.status!=='running'&&(j.files||[]).length===1"), "the sound file", 180, 1)
+    look = """const s=S.settings,l=await jget('/api/library');return {size:s.fontSize,speed:s.speed,line:s.lineHeight,said:s.lexicon['کرمان'],recent:recentList().map(r=>r.name),copies:(await jget('/api/recent')).keys.length,
+      sound:(l.files||[]).map(f=>[f.name,f.size]),openWith:(await jget('/api/open_with')).on,book:S.paras.join(' | '),marks:marks.list.map(m=>[m.page,m.para,m.note])}"""
+    time.sleep(1); before = page.js(look)
+    assert before["size"] == 37 and before["said"] and before["copies"] == 1 and len(before["sound"]) == 1 and before["openWith"] is True and "پنجره" in before["book"] and before["marks"][0][2] == "یادداشت من", f"not made: {before}"
+    adb("install", "-r", A.apk, check=True, timeout=900); started()
+    if locked:
+        until(lambda: page.js("return document.body.classList.contains('locked')"), "the lock screen", 10)
+        page.js("document.getElementById('lockPw').value='test-only-123';document.getElementById('lockGo').click();return 1"); until(lambda: not page.js("return document.body.classList.contains('locked')"), "unlocked", 40)
+    until(lambda: page.js("return !!document.querySelector('#recentBooks button')"), "the recent book on the first page"); page.js("document.querySelector('#recentBooks button').click();return 1")
+    until(lambda: page.js("return S.paras.length>0"), "the book", 20); page.js("await loadMarks();return 1"); after = page.js(look)
+    assert after == before, "not the same:\n  " + "\n  ".join(f"{k}: {before[k]} -> {after[k]}" for k in before if before[k] != after[k])
+    if locked: page.js("await jpost('/api/lock_off',{password:'test-only-123'});return 1")
+    return f"{old} -> {version()}"
+
+
+def main():
+    if A.update_from:
+        assert A.apk, "--update-from needs --apk"; bad = 0
+        for locked in (False, True):
+            try: print(f"ok   an update keeps what the reader has{', locked with a password' if locked else ''}: {update(locked)}", flush=True)
+            except Exception as e: bad += 1; print(f"FAIL an update{', locked' if locked else ''}: {type(e).__name__}: {e}", flush=True)
+        return 1 if bad else 0
+    if A.apk: print("installing…", flush=True); adb("install", "-r", A.apk, check=True, timeout=900); sh(f"pm clear {APP}")
+    adb("logcat", "-b", "crash", "-c"); sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS; svc power stayon true; input keyevent WAKEUP; wm dismiss-keyguard")
+    t = time.time(); started(); print(f"started in {time.time() - t:.0f} s", flush=True)
+    good = bad = 0
+    for f in TESTS:
+        if A.only and not any(o in f.__name__ for o in A.only.split(",")): continue
+        t = time.time()
+        try: d = f() or ""; ok = True
+        except Exception as e:
+            ok, d = False, f"{type(e).__name__}: {e}"
+            try: page.shot(f.__name__)
+            except Exception: pass
+            # (the next test starts from the app in front, with its page)
+            try:
+                key("WAKEUP")
+                if not front(): launch()
+                page.open(30); page.js("stopReading();document.querySelectorAll('.panel').forEach(p=>p.hidden=true);return 1")
+            except Exception as e: d += f" (and then: {e})"
+        good, bad = good + ok, bad + (not ok)
+        print(f"{'ok  ' if ok else 'FAIL'} {f.__doc__} ({time.time() - t:.0f} s){': ' + d if d else ''}", flush=True)
+    crash = sh(f"logcat -b crash -d | grep -E 'FATAL|{APP}|Exception' | head -20")
+    if APP in crash: bad += 1; print("FAIL the phone's crash log:\n" + crash)
+    print(f"{good} passed, {bad} failed"); return 1 if bad or not good else 0
+
+
+sys.exit(main())

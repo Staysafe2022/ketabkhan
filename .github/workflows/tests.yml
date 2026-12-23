@@ -1,0 +1,83 @@
+# The tests, on every change: the engine's own (cargo test), and the screens (tests/screens: the real page with the real engine, at the
+# size of a window, a phone, and a phone held sideways). They run on GitHub's own Macs with the engines and models of the Lite Mac
+# download of a release (that release must stay on GitHub); its checksum is written below, so nothing else can take its place.
+# Not tried here: the Android app itself, whose tests need a phone or an emulator (tests/screens/android.py), and the translator, whose
+# model is not in the Lite download.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# (the run may only read the repository, and is given no secret)
+permissions:
+  contents: read
+
+# (a newer change makes the run of the one before it pointless)
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ENGINES: https://github.com/Staysafe2022/ketabkhan/releases/download/v1.96/KetabKhan-Mac-lite.dmg
+  # (change it together with the address)
+  ENGINES_SHA256: d188dcc83799cb5cffa3fc3ab09a558fa867a0b6579cd85638933f8568d130b5
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Engines and models (kept from an earlier run)
+        id: kept
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            vendor/lib
+            models
+          key: engines-${{ env.ENGINES_SHA256 }}
+
+      - name: Engines and models (from the release)
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          dmg="$RUNNER_TEMP/lite.dmg"; at="$RUNNER_TEMP/lite"
+          curl -fsSL --retry 3 -o "$dmg" "$ENGINES"
+          echo "$ENGINES_SHA256  $dmg" | shasum -a 256 -c -
+          hdiutil attach "$dmg" -readonly -nobrowse -noautoopen -mountpoint "$at" > /dev/null
+          mkdir -p vendor/lib models
+          cp "$at"/*.app/Contents/Frameworks/*.dylib vendor/lib/
+          cp -R "$at"/*.app/Contents/Resources/models/ models/
+          hdiutil detach "$at" > /dev/null
+          rm "$dmg"
+
+      - name: No reporting code in the engines
+        run: bash tools/check_engines.sh vendor/lib/*.dylib
+
+      # (macOS takes DYLD_LIBRARY_PATH away from its own programs, bash among them: it is set inside the step, not in the step's «env»)
+      - name: Engine tests
+        run: |
+          export DYLD_LIBRARY_PATH="$PWD/vendor/lib" KHANA_MODELS="$PWD/models"
+          cargo test --locked --release --all-targets
+
+      - name: Screen tests
+        if: ${{ !cancelled() }}
+        env:
+          KHANA_TEST_SHOTS: ${{ runner.temp }}/screens
+        run: |
+          cargo build --locked --release --bin khana-cli
+          bash tests/screens/mac.sh
+
+      - name: Pictures of the screens that failed
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: ignore
+          retention-days: 7

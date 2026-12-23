@@ -1,0 +1,377 @@
+"use strict";
+/* The screen tests: run inside the real page (tests/screens/run.swift in the Mac's own web engine, tests/screens/android.py in the
+   Android app), against the real core. No library and nothing downloaded.
+
+   `tap` presses the way a finger does: the point where the button is drawn must belong to the button. So a button that is covered,
+   off the screen, of no size or switched off fails here, though a script could still «click» it.
+
+   runScreenTests({ only, exact, reading, list, patience }) answers [{ name, ok, detail, ms }] (list: only their names). */
+window.runScreenTests = async function (options = {}) {
+  const el = id => document.getElementById(id);
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const check = (ok, what) => { if (!ok) throw new Error(what); };
+  const same = (a, b, what) => check(a === b, `${what}: ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`);
+  // (long, for a slow or busy computer: a test that passes never waits for it)
+  const PATIENCE = options.patience || 30000;
+  async function until(test, what, ms = PATIENCE) {
+    for (const end = Date.now() + ms; ;) {
+      let r; try { r = await test(); } catch (e) { r = false; }
+      if (r) return r;
+      if (Date.now() > end) throw new Error("not within " + ms / 1000 + " s: " + what);
+      await wait(40);
+    }
+  }
+  const nameOf = e => (e.id ? "#" + e.id : e.tagName.toLowerCase() + (e.className && e.className.baseVal === undefined ? "." + e.className : "")) + " «" + (e.getAttribute("aria-label") || e.textContent || "").trim().slice(0, 30) + "»";
+  // (what lies in a closed menu still has a place of its own in WebKit: checkVisibility knows better)
+  const shown = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden" && (!e.checkVisibility || e.checkVisibility());
+  function reach(e) {
+    if (!shown(e)) return "not shown";
+    const r = e.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) return `too small (${Math.round(r.width)}×${Math.round(r.height)})`;
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return `off the screen (${Math.round(x)},${Math.round(y)} of ${innerWidth}×${innerHeight})`;
+    const hit = document.elementFromPoint(x, y);
+    if (hit && (e.contains(hit) || hit.contains(e) && hit.tagName === "LABEL" || e.labels && [...e.labels].some(l => l.contains(hit)))) return "";
+    return "covered by " + (hit ? nameOf(hit) : "nothing");
+  }
+  async function tap(e, what) {
+    if (typeof e === "string") { what = what || e; e = el(e); }
+    check(e, "missing: " + what);
+    // (a message over a button goes by itself after some seconds; touched, it may open what it speaks of)
+    if (reach(e).startsWith("covered by #toast")) el("toast").hidden = true;
+    if (reach(e)) { e.scrollIntoView({ block: "center", inline: "center" }); await wait(60); }
+    let why = reach(e);
+    // (a window or a menu may still be moving into its place)
+    for (let k = 0; why && k < 25; k++) { await wait(60); why = reach(e); }
+    check(!why, nameOf(e) + ": " + why);
+    check(!e.disabled, nameOf(e) + " is switched off");
+    const r = e.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerId: 1, isPrimary: true, pointerType: "touch" };
+    e.dispatchEvent(new PointerEvent("pointerdown", at)); e.dispatchEvent(new PointerEvent("pointerup", at));
+    e.click();
+    await wait(50);
+  }
+  const key = (k, more = {}) => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more }));
+  const type = (id, text, ev = "input") => { el(id).value = text; el(id).dispatchEvent(new Event(ev, { bubbles: true })); };
+  const phone = document.documentElement.classList.contains("android-reader");
+  const errors = window.__errors = window.__errors || [];
+
+  // everything shut, no book, nothing said
+  async function home() {
+    if (reader.active) stopReading();
+    for (let k = 0; k < 6 && khanaBack(); k++) await wait(20);
+    document.querySelectorAll(".confirm-back").forEach(c => c.remove());
+    if (S.editing) el("editBtn").click();
+    if (S.doc) closeCurrentDoc(true);
+    await until(() => !S.doc && shown(el("welcome")), "the first page");
+    scrollTo(0, 0);
+  }
+  const PARA = "پیرمرد کنار جوی آب نشسته بود و به صدای باد گوش می‌داد. باران که بند آمد، بچه‌ها بیرون دویدند. کتابخانه‌ی شهر ساختمانی قدیمی دارد.";
+  async function book(pages = 5) {
+    await home();
+    await setSetting("autoPlay", false);
+    // (each time another book: a known one, by its name and size, opens where it was left, with its bookmarks)
+    const mine = Date.now(), t = ["کتاب شماره‌ی " + mine + "."]; for (let n = 1; n <= pages * 12; n++) t.push(`بند ${n}. ` + PARA);
+    t[15] += " نشانی‌ویژه اینجاست.";
+    await openFile(new File([t.join("\n\n")], `آزمایش ${mine}.txt`, { type: "text/plain" }));
+    await until(() => S.doc && S.doc.pages >= 3 && S.paras.length && shown(el("textView")), "a book of three pages or more");
+    await until(() => !el("play").disabled, "the play button");
+    // (the page's number is set a moment before its buttons are drawn)
+    await until(() => el("prev").disabled === (S.page <= 1) && latinDigits(el("pageInput").value) === String(S.page), "the page's buttons");
+  }
+  async function menu(id) { if (!el(id).open) { await tap(el(id).querySelector("summary")); await until(() => el(id).open, id + " opens"); } }
+  async function shut(panel) { await tap(el(panel).querySelector("[data-close]")); await until(() => el(panel).hidden, panel + " shuts"); }
+  function fits(e, what) {
+    const r = e.getBoundingClientRect();
+    check(r.width > 40 && r.left >= -1 && r.right <= innerWidth + 1 && r.top < innerHeight && r.bottom > 0, `${what} does not fit the screen: ${[r.left, r.top, r.right, r.bottom].map(Math.round)} of ${innerWidth}×${innerHeight}`);
+  }
+  // something to see in it: words, a picture, or one made by its style (the shelf's button lies over the shelf in the big picture)
+  function showsSomething(b) {
+    if (b.innerText.trim() || b.id === "shelfSpot") return true;
+    return [b, ...b.querySelectorAll("*")].some(x => {
+      if (!shown(x)) return false;
+      const r = x.getBoundingClientRect(), c = getComputedStyle(x);
+      if (/^(svg|img|canvas)$/i.test(x.tagName) || /url\(/.test(c.backgroundImage) || (c.maskImage || c.webkitMaskImage || "none") !== "none") return r.width >= 5 && r.height >= 5;
+      return ["::before", "::after"].some(p => !/^(none|normal|""|)$/.test(getComputedStyle(x, p).content));
+    });
+  }
+  // each button that can be seen: a name to be said, a size, an icon that is drawn
+  function whole(where) {
+    const bad = [];
+    for (const b of where.querySelectorAll("button, summary, [role=button]")) {
+      if (!shown(b) || b.closest("[inert]") || b.classList.contains("sr-only")) continue;   // (sr-only: for a screen reader alone)
+      const said = (b.getAttribute("aria-label") || b.textContent || b.title || "").trim(), r = b.getBoundingClientRect();
+      if (!said) bad.push(nameOf(b) + " has no name");
+      if (r.width < 20 || r.height < 20) bad.push(nameOf(b) + ` is ${Math.round(r.width)}×${Math.round(r.height)}`);
+      if (!showsSomething(b)) bad.push(nameOf(b) + " shows nothing");
+      const pics = [...b.querySelectorAll("svg, img")].filter(p => getComputedStyle(p).display !== "none" && !p.closest("[hidden]"));
+      for (const p of pics) { const q = p.getBoundingClientRect(); if (q.width < 5 || q.height < 5) bad.push(nameOf(b) + " has an icon of no size"); else if (p.tagName === "IMG" && p.complete && !p.naturalWidth) bad.push(nameOf(b) + " has a broken picture"); }
+    }
+    check(!bad.length, bad.slice(0, 8).join("; "));
+  }
+  function noSideScroll(what) { const w = document.documentElement.scrollWidth; check(w <= innerWidth + 1, `${what}: the page is ${w} wide on a screen of ${innerWidth}`); }
+
+  const T = [];
+  const test = (name, run) => T.push([name, run]);
+
+  /* ---------------- the first page ---------------- */
+  test("the first page shows, with its buttons and pictures", async () => {
+    await home();
+    for (const id of ["welcomeOpen", "typeBtn2", "shelfSpot", "boardBio"]) check(shown(el(id)), id + " is not shown");
+    check(/^\d+\.\d+/.test(latinDigits(el("aboutVersion").textContent)), "no version: " + el("aboutVersion").textContent);
+    whole(document.body); noSideScroll("first page");
+    const broken = [...document.images].filter(i => shown(i) && i.complete && !i.naturalWidth).map(nameOf);
+    same(broken.join(), "", "broken pictures");
+  });
+  for (const [button, panel, inMenu] of [["aboutBtn", "aboutPanel"], ["settingsBtn", "settings", "moreTools"], ["helpBtn", "helpPanel", "moreTools"], ["typeBtn", "typePanel", "moreTools"],
+    ["visionBtn", "visionPanel", "moreTools"], ["togetherBtn", "togetherPanel", "moreTools"], ["pairsBtn", "pairsPanel", "moreTools"], ["libBtn", "libPanel", "moreTools"],
+    ["voiceMeterBtn", "voiceMeterPanel", "moreTools"], ["typeBtn2", "typePanel"], ["welcomeHelp", "helpPanel"]])
+    test(`«${button}» opens its window and the window shuts`, async () => {
+      await home();
+      if (inMenu) await menu(inMenu);
+      if (el(button).hidden) return "not on this device";
+      await tap(button);
+      await until(() => !el(panel).hidden, panel + " opens");
+      fits(el(panel).firstElementChild, panel); whole(el(panel));
+      check(!reach(el(panel).querySelector("[data-close]")), "the close button: " + reach(el(panel).querySelector("[data-close]")));
+      await shut(panel);
+      // (and the page under it can be used again)
+      await menu("moreTools"); khanaBack();
+    });
+  test("the shelf opens, lists the books, and shuts", async () => {
+    await home();
+    await tap("shelfSpot");
+    await until(() => !el("shelfView").hidden, "the shelf");
+    if (!el("shelfAsList").hidden && shown(el("shelfAsList"))) await tap("shelfAsList");
+    check(el("shelfBooks").querySelectorAll("button").length >= 30, "few books: " + el("shelfBooks").querySelectorAll("button").length);
+    await tap("shelfClose");
+    await until(() => el("shelfView").hidden, "the shelf shuts");
+  });
+  test("the blackboard opens, grows, shrinks and goes back", async () => {
+    await home();
+    await tap("boardBio");
+    await until(() => !el("bioPanel").hidden, "the biography");
+    const a = el("bioPct").textContent;
+    await tap("bioIn"); await tap("bioIn");
+    check(el("bioPct").textContent !== a, "«larger» does nothing");
+    await tap("bioOut");
+    check(khanaBack(), "Back"); await until(() => el("bioPanel").hidden, "Back shuts it");
+  });
+
+  /* ---------------- settings ---------------- */
+  test("every group of the settings shows its settings", async () => {
+    await home(); await menu("moreTools"); await tap("settingsBtn");
+    const seen = new Set();
+    for (const b of el("setTabs").querySelectorAll("button")) {
+      await tap(b);
+      const f = [...document.querySelectorAll("#settings .panel-body > .field")].filter(shown);
+      check(f.length, "an empty group: " + b.textContent);
+      f.forEach(x => seen.add(x)); whole(el("settings"));
+      fits(el("settings").firstElementChild, "settings");
+    }
+    const lost = [...document.querySelectorAll("#settings .panel-body > .field")].filter(f => !f.hidden && !seen.has(f)).map(f => f.id || f.textContent.trim().slice(0, 30));
+    same(lost.join(), "", "settings in no group");
+    type("setFind", "پس‌زمینه"); check(shown(el("themePick")), "the search does not find the background colour");
+    type("setFind", ""); await shut("settings");
+  });
+  test("theme, font and size change what is seen, and come back", async () => {
+    await book(3);
+    const p = () => getComputedStyle(el("textView").querySelector("p"));
+    const old = { theme: S.settings.theme, font: S.settings.font, fontSize: S.settings.fontSize, lineHeight: S.settings.lineHeight };
+    const looks = new Set();
+    for (const r of document.querySelectorAll("input[name=theme]")) { r.checked = true; r.onchange(); await wait(20); looks.add(getComputedStyle(document.body).backgroundColor + p().color); }
+    check(looks.size >= 3, "the backgrounds look alike: " + looks.size);
+    const fonts = new Set();
+    for (const r of document.querySelectorAll("input[name=font]")) { r.checked = true; r.onchange(); await wait(20); fonts.add(p().fontFamily); }
+    check(fonts.size >= 2, "the fonts look alike");
+    setSetting("fontSize", 18); await wait(20); const s = parseFloat(p().fontSize);
+    setSetting("fontSize", 40); await wait(20); check(parseFloat(p().fontSize) > s * 1.5, "the size does not change");
+    noSideScroll("very large text");
+    for (const k in old) setSetting(k, old[k]);
+  });
+  test("large text for poor sight goes on and off", async () => {
+    await book(3);
+    if (!shown(el("lowVisionTop"))) return "not on this screen";
+    const f = () => parseFloat(getComputedStyle(el("textView").querySelector("p")).fontSize), a = f();
+    await tap("lowVisionTop"); check(f() > a, "the text does not grow"); whole(document.body); noSideScroll("large text");
+    await tap("lowVisionTop"); same(f(), a, "the size afterwards");
+  });
+
+  /* ---------------- an open book ---------------- */
+  test("a book opened the moment another is closed stays open", async () => {
+    await home(); await setSetting("autoPlay", false);
+    for (let n = 1; n <= 25; n++) {
+      await openFile(new File(["سلام. این کتاب شماره‌ی " + n + " است."], `پشت سر هم ${Date.now()}.txt`, { type: "text/plain" }));
+      check(S.doc && S.paras.length, `the ${n}th opened as an empty page`); closeCurrentDoc(true);
+    }
+  });
+  test("the page tools turn the pages", async () => {
+    await book();
+    const last = S.doc.pages, on = n => until(() => S.page === n && S.paras.length && latinDigits(el("pageInput").value) === String(n), "page " + n);
+    const go = async (id, n) => { if (!shown(el(id)) && shown(el("quickPage"))) await tap("quickPage"); await tap(id); await on(n); };
+    check(el("prev").disabled && el("first").disabled, "«back» is not off on page 1");
+    await go("next", 2); await go("next", 3); await go("prev", 2); await go("last", last);
+    check(el("next").disabled && el("last").disabled, "«next» is not off on the last page");
+    await go("first", 1);
+    el("pageInput").value = "۳"; el("pageInput").dispatchEvent(new FocusEvent("blur")); await on(3);
+    key("ArrowLeft"); await on(4); key("ArrowRight"); await on(3);
+    whole(el("docTools")); noSideScroll("open book"); fits(el("docTools"), "the player");
+  });
+  test("the last line of a page is not under the player", async () => {
+    await book(3);
+    // (two seconds for the page to take its height and the player its own)
+    let p, d;
+    for (let k = 0; k < 14; k++) {
+      scrollTo(0, document.documentElement.scrollHeight); await wait(150);
+      p = [...el("textView").querySelectorAll("p[data-i]")].pop().getBoundingClientRect(); d = el("docTools").getBoundingClientRect();
+      if (p.bottom <= d.top + 2 || d.top < 5) break;
+    }
+    check(p.bottom <= d.top + 2 || d.top < 5, `the text ends at ${Math.round(p.bottom)}, the player starts at ${Math.round(d.top)}`);
+    scrollTo(0, 0);
+  });
+  test("speed and text size by their buttons", async () => {
+    await book(3);
+    if (!shown(el("faster")) && shown(el("quickSpeed"))) await tap("quickSpeed");
+    const v = () => Number(S.settings.speed); resetSpeed();
+    await tap("faster"); check(v() > 1, "faster: " + v()); await tap("slower"); await tap("slower"); check(v() < 1, "slower: " + v()); await tap("speedChip"); same(v(), 1, "speed again");
+    await menu("bookTools");
+    const a = S.settings.fontSize; await tap("fontUp"); check(S.settings.fontSize > a, "larger"); await tap("fontDown"); same(S.settings.fontSize, a, "smaller again");
+    khanaBack();
+  });
+  test("search on the page, in the book, and the contents", async () => {
+    await book();
+    await menu("bookTools"); type("q", "باران");
+    await until(() => el("textView").querySelectorAll("mark").length > 0, "marks on the page"); type("q", "");
+    await tap("bookSearchBtn"); await until(() => !el("bookSearchPanel").hidden, "the search window");
+    type("bsQ", "نشانی"); await tap("bsGo"); await until(() => el("bsList").querySelectorAll("button").length === 1, "one place found"); whole(el("bookSearchPanel"));
+    await shut("bookSearchPanel");
+    await menu("bookTools"); await tap("tocBtn"); await until(() => !el("tocPanel").hidden, "the contents");
+    await until(() => !el("tocStatus").textContent.includes("در جست‌وجوی"), "the chapters");
+    type("tocPage", "۲"); await tap("tocGo"); await until(() => S.page === 2 && el("tocPanel").hidden, "page 2");
+  });
+  test("every tool of the open book's menu can be pressed", async () => {
+    await book(3); await menu("bookTools");
+    el("toast").hidden = true;
+    const box = el("bookTools").querySelector(".book-menu"); fits(box, "the menu"); whole(box);
+    for (const b of box.querySelectorAll("button")) if (shown(b) && !b.disabled) {
+      b.scrollIntoView({ block: "center" }); await wait(30);
+      const why = reach(b); check(!why, nameOf(b) + ": " + why);
+    }
+    check(khanaBack() && !el("bookTools").open, "Back shuts the menu");
+  });
+  test("a paragraph is changed, and the change is taken back", async () => {
+    await book(3); await menu("bookTools"); await tap("editBtn");
+    await until(() => S.editing && !el("editBar").hidden, "editing"); whole(el("editBar"));
+    const p = el("textView").querySelector("p[data-i]"), was = p.textContent;
+    p.focus(); p.textContent = "متن تازه‌ی این بند."; p.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    await until(() => S.paras[0] === "متن تازه‌ی این بند.", "the new text");
+    await tap("edWordBtn"); await until(() => !el("wordPanel").hidden, "the word window"); whole(el("wordPanel")); await shut("wordPanel");
+    await tap("edUndo"); await until(() => S.paras[0] === was, "the old text");
+    await tap("edDone"); await until(() => !S.editing && el("editBar").hidden, "editing ends");
+  });
+  test("bookmarks: one is made, listed and gone to", async () => {
+    await book(); goToPage(2); await until(() => S.page === 2 && S.paras.length, "page 2");
+    await menu("bookTools");
+    if (el("bookmarkBtn").hidden) return "no bookmarks for this book";
+    await tap("bookmarkBtn"); await until(() => !el("bookmarkPanel").hidden, "the bookmarks");
+    // (a new book: until its own list is there, the panel shows the one of the book before)
+    await until(() => !el("marksList").querySelector("li"), "a new book without bookmarks"); await wait(300);
+    const n = el("marksList").querySelectorAll("li").length;
+    await tap("markHere"); await until(() => el("marksList").querySelectorAll("li").length === n + 1, "one more bookmark (" + n + " before; the page says: " + (el("toast").textContent || "nothing").slice(0, 60) + ")"); whole(el("bookmarkPanel"));
+    if (!el("bookmarkPanel").hidden) await shut("bookmarkPanel");
+  });
+  test("the sleep timer's menu", async () => {
+    await book(3);
+    if (!shown(el("sleepBtn")) && shown(el("readingToolsBtn"))) await tap("readingToolsBtn");
+    if (!shown(el("sleepBtn"))) return "shown only while reading";
+    await tap("sleepBtn"); await until(() => !el("sleepMenu").hidden, "the menu"); fits(el("sleepMenu"), "sleep menu"); whole(el("sleepMenu"));
+    el("toast").hidden = true;
+    const b = [...el("sleepMenu").querySelectorAll("button")].find(shown); check(!reach(b), "its first button: " + reach(b));
+    check(khanaBack() && el("sleepMenu").hidden, "Back shuts it");
+  });
+  test("the save windows, for sound and for EPUB", async () => {
+    await book(3);
+    for (const id of ["mp3Btn", "epubBtn"]) {
+      await menu("bookTools"); await tap(id); await until(() => !el("mp3").hidden, id); fits(el("mp3").firstElementChild, id); whole(el("mp3"));
+      const b = el("mp3Start"); b.scrollIntoView({ block: "center" }); await wait(50); check(!reach(b), "the start button: " + reach(b)); await shut("mp3");
+    }
+  });
+  test("a typed text opens to be read", async () => {
+    await home(); await tap("typeBtn2"); type("typeText", "سلام. امروز هوا خوب است."); whole(el("typePanel"));
+    el("typeRead").scrollIntoView({ block: "center" }); await wait(50);
+    check(!reach(el("typeRead")), "the read button: " + reach(el("typeRead")));
+    await openTyped(); await until(() => S.doc && S.doc.isTyped && /هوا خوب/.test(S.paras.join()), "the text"); check(el("typePanel").hidden, "the window stays");
+  });
+  test("the voices window", async () => {
+    await book(3);
+    const b = shown(el("dockVoiceBtn")) ? el("dockVoiceBtn") : null; if (!b) return "not on this screen";
+    await tap(b); await until(() => !el("voicePanel").hidden, "the voices"); check(el("voicePanelCards").children.length >= 2, "few voices"); whole(el("voicePanel")); await shut("voicePanel");
+  });
+
+  /* ---------------- a PDF ---------------- */
+  test("a PDF: its text, its picture, zoom and turning", async () => {
+    await home(); await setSetting("autoPlay", false);
+    const file = await (await api("/books/samad-05.pdf")).blob();
+    await openFile(new File([file], "کتاب.pdf", { type: "application/pdf" }));
+    await until(() => S.doc && S.doc.engine === "pdfjs" && S.doc.pages > 1, "the PDF", 40000);
+    goToPage(2); await until(() => S.page === 2 && S.paras.join("").length > 40, "the text of page 2", 30000);
+    await menu("bookTools"); await tap("viewPage");
+    await until(() => shown(el("pageImg")) && el("pageImg").naturalWidth > 200, "the picture of the page", 30000); noSideScroll("page picture");
+    const t = () => el("pageImg").style.transform;
+    for (const [id, test_] of [["zoomIn", v => /scale\(1\.1/.test(v)], ["zoomReset", v => v === ""], ["zoomOut", v => /scale\(0\.9/.test(v)], ["zoomReset", v => v === ""], ["rotRight", v => /rotate\(90deg/.test(v)], ["rotLeft", v => v === ""]]) {
+      if (!shown(el("zoomBtn"))) await menu("bookTools");
+      await tap("zoomBtn"); await until(() => !el("zoomMenu").hidden, "the zoom menu"); fits(el("zoomMenu"), "zoom menu"); await tap(id); check(test_(t()), id + " gives " + (t() || "nothing"));
+    }
+    if (el("bookTools").open) khanaBack();
+    if (!shown(el("next")) && shown(el("quickPage"))) await tap("quickPage");
+    const src = el("pageImg").src; await tap("next"); await until(() => S.page === 3 && el("pageImg").src !== src && el("pageImg").naturalWidth > 200, "the next picture", 30000);
+    await menu("bookTools"); await tap("viewText"); await until(() => shown(el("textView")), "the text again");
+  });
+
+  /* ---------------- reading aloud ---------------- */
+  if (options.reading !== false) test("reading starts, pauses, goes on, moves a sentence and stops", async () => {
+    await book(3); setSetting("readAhead", "now"); setSetting("eachPage", false);
+    await tap("play"); await until(() => reader.active, "reading");
+    await until(() => document.querySelector("#textView .now, #textView .w.now, #textView .reading"), "the word being said is marked", 90000);
+    check(el("play").getAttribute("aria-label").includes("مکث"), "the button does not say «pause»");
+    whole(el("docTools")); fits(el("docTools"), "the player");
+    const at = () => { const c = currentPiece(); return c ? c.p * 10000 + (c.start || 0) : -1; }, a = at();
+    if (!shown(el("sentNext")) && shown(el("readingToolsBtn"))) await tap("readingToolsBtn");
+    await tap(shown(el("sentNext")) ? "sentNext" : "stepFwd"); await until(() => at() > a, "the next sentence", 60000);
+    await tap("play"); await until(() => reader.paused, "paused"); await tap("play"); await until(() => reader.active && !reader.paused, "going on");
+    await tap("stop"); await until(() => !reader.active, "stopped"); check(el("stop").disabled, "«stop» stays on");
+  });
+  if (options.reading !== false) test("one page is made into a sound file, and the file is listed", async () => {
+    await home(); await openFile(new File(["سلام. امروز هوا خوب است."], "کوتاه.txt", { type: "text/plain" })); await until(() => S.doc && S.paras.length, "the text");
+    await menu("bookTools"); await tap("mp3Btn"); await tap("mp3Start");
+    await until(() => shown(el("mp3Reveal")), "the file is made", 120000); await shut("mp3");
+    const files = (await jget("/api/library")).files; check(files && files.length >= 1 && files[0].bytes !== 0, "no file in the list: " + JSON.stringify(files).slice(0, 200));
+  });
+
+  /* ---------------- the lock ---------------- */
+  test("the lock: on, shut, a wrong word, the right one, off", async () => {
+    await home(); await menu("moreTools"); await tap("settingsBtn");
+    await tap([...el("setTabs").querySelectorAll("button")].find(b => b.dataset.tab === "safe"));
+    await tap("lockOn"); el("lockNew").value = el("lockRep").value = "test-only-123"; await tap("lockFormOk"); await until(() => shown(el("lockNow")), "the lock is on", 30000);
+    await tap("lockNow"); await until(() => document.body.classList.contains("locked") && shown(el("lockPw")), "the lock screen");
+    let refused = false; try { const r = await fetch("/api/init", { headers: { "X-Khana-Token": TOKEN } }); refused = r.status === 423; } catch (e) {} check(refused, "the app still answers while locked");
+    check(!reach(el("lockGo")), "the unlock button: " + reach(el("lockGo")));
+    el("lockPw").value = "wrong"; await tap("lockGo"); await until(() => el("lockErr").textContent, "«wrong»", 30000); check(document.body.classList.contains("locked"), "a wrong password opens it");
+    await until(async () => { el("lockPw").value = "test-only-123"; if (!el("lockGo").disabled) el("lockGo").click(); await wait(700); return !document.body.classList.contains("locked"); }, "the right password", 40000);
+    if (el("settings").hidden) { await menu("moreTools"); await tap("settingsBtn"); }
+    await tap([...el("setTabs").querySelectorAll("button")].find(b => b.dataset.tab === "safe"));
+    await tap("lockOff"); el("lockCur").value = "test-only-123"; await tap("lockFormOk"); await until(() => shown(el("lockOn")), "the lock is off", 30000); await shut("settings");
+  });
+
+  if (options.list) return T.map(t => t[0]);
+  const out = [];
+  for (const [name, run] of T) {
+    if (options.only && !name.includes(options.only) || options.exact && name !== options.exact) continue;
+    const t = performance.now(), before = errors.length; let ok = true, detail = "";
+    try { detail = (await run()) || ""; } catch (e) { ok = false; detail = String(e && e.message || e); }
+    if (ok && errors.length > before) { ok = false; detail = "error in the page: " + errors.slice(before).join(" | ").slice(0, 400); }
+    out.push({ name, ok, detail, ms: Math.round(performance.now() - t) });
+    if (options.log) await options.log(out[out.length - 1]);
+  }
+  try { await home(); } catch (e) { /* (told above) */ }
+  return out;
+};
