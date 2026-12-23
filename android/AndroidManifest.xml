@@ -12,8 +12,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.khana.reader.next"
     android:targetSandboxVersion="2"
-    android:versionCode="82"
-    android:versionName="1.98">
+    android:versionCode="83"
+    android:versionName="1.99">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="37" />
 
