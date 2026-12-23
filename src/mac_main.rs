@@ -304,6 +304,12 @@ pub fn run() {
                 bridge.reset();
                 let _ = pdfview.load_url(PDF_URL);
             }
+            // (Finder's «Open With», a file dropped on the Dock icon, `open -a`: only a file of this Mac, never a web address)
+            Event::Opened { urls } => {
+                app.opened.offer(urls.iter().filter(|u| u.scheme() == "file").filter_map(|u| u.to_file_path().ok()).collect());
+                window.set_minimized(false);
+                let _ = webview.evaluate_script("window.khanaOpened && window.khanaOpened()");
+            }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 khana::ffi::network_guard::clear_transient();
                 bridge.reset();

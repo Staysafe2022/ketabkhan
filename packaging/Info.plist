@@ -2,6 +2,56 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- «Open With» in Finder and a file dropped on the Dock icon: the kinds of file the app reads (README.md) and no others.
+	     Alternate: Ketab Khan is offered for them, it does not take the place of the app that opens them now. (A kind that no other
+	     app on that Mac opens, often fb2, goes to Ketab Khan: macOS picks the only app there is.) -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Book or document</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>pdf</string>
+				<string>epub</string>
+				<string>fb2</string>
+				<string>docx</string>
+				<string>pptx</string>
+				<string>txt</string>
+				<string>text</string>
+				<string>md</string>
+				<string>doc</string>
+				<string>rtf</string>
+				<string>odt</string>
+				<string>html</string>
+				<string>htm</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Picture</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>png</string>
+				<string>jpg</string>
+				<string>jpeg</string>
+				<string>webp</string>
+				<string>gif</string>
+				<string>bmp</string>
+				<string>heic</string>
+				<string>tif</string>
+				<string>tiff</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Ketab Khan</string>
 	<key>CFBundleExecutable</key>

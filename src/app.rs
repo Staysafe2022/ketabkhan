@@ -1535,6 +1535,7 @@ pub struct App {
     jobs: Mutex<HashMap<String, Arc<Job>>>,
     engines: Arc<Engines>,
     pub lock: crate::lock::Lock,
+    pub opened: crate::opened::Opened,
 }
 
 pub fn query(q: &str) -> HashMap<String, String> {
@@ -1612,7 +1613,7 @@ pub fn sweep_temp(younger_too: bool) {
 impl App {
     pub fn new(engines: Engines) -> App {
         sweep_temp(false);
-        App { token: new_token(), docs: Mutex::new(None), jobs: Mutex::new(HashMap::new()), engines: Arc::new(engines), lock: crate::lock::Lock::new(data_dir().join("lock.json"), crate::lock::now()) }
+        App { token: new_token(), docs: Mutex::new(None), jobs: Mutex::new(HashMap::new()), engines: Arc::new(engines), lock: crate::lock::Lock::new(data_dir().join("lock.json"), crate::lock::now()), opened: Default::default() }
     }
 
     fn doc(&self, q: &HashMap<String, String>) -> Result<Arc<Document>, ApiError> {
@@ -1892,6 +1893,7 @@ impl App {
             }
             "forget_post" => {
                 *self.docs.lock().unwrap() = None;
+                self.opened.clear();
                 if let Some(eng) = speech().engine.lock().unwrap().as_ref() {
                     eng.g2p.clear_caches();
                 }
@@ -1933,6 +1935,8 @@ impl App {
                 }
                 Ok(reply_json(&json!({"ok": true})))
             }
+            // the file another program handed over (src/opened.rs): the page takes what waits, it cannot name a path
+            "opened_post" => Ok(Reply { status: 200, ctype: "application/octet-stream", body: self.opened.take(), headers: Vec::new() }),
             "open_post" => {
                 let name = q.get("name").cloned().unwrap_or_else(|| "document".into());
                 if body.len() > 300 * 1024 * 1024 {
@@ -2692,6 +2696,43 @@ mod tests {
         assert_eq!(*job.status.lock().unwrap(), "error");
         assert!(!job.error.lock().unwrap().is_empty());
     }
+
+    #[test]
+    fn an_opened_file_waits_behind_the_app_lock_and_the_page_names_no_path() {
+        let dir = crate::private_fs::TempDir::new().unwrap();
+        let file = dir.join("book.txt");
+        std::fs::write(&file, "متن").unwrap();
+        // (a lock file that cannot be understood: the app is locked)
+        std::fs::write(dir.join("lock.json"), "?").unwrap();
+        let app = |lock: &str| super::App {
+            token: "token".into(),
+            docs: Default::default(),
+            jobs: Default::default(),
+            engines: std::sync::Arc::new(crate::doc::Engines { ocr: None, translate: None }),
+            lock: crate::lock::Lock::new(dir.join(lock), crate::lock::now()),
+            opened: Default::default(),
+        };
+        let ask = |app: &super::App, token: &str, query: &str, body: &[u8]| {
+            let r = app.handle("POST", "/api/opened", query, Some(token), body, Path::new("."));
+            (r.status, String::from_utf8(r.body).unwrap())
+        };
+
+        let locked = app("lock.json");
+        locked.opened.offer(vec![file.clone()]);
+        let (status, body) = ask(&locked, "token", "", b"");
+        assert!(status == 423 && !body.contains("book"), "{status} {body}");
+        assert!(String::from_utf8(locked.opened.take()).unwrap().ends_with("متن"), "the file still waits");
+
+        let open = app("no-lock.json");
+        open.opened.offer(vec![file.clone()]);
+        assert_eq!(ask(&open, "another", "", b"").0, 403);
+        let (status, body) = ask(&open, "token", "", b"");
+        assert!(status == 200 && body.ends_with("متن"), "{status} {body}");
+        // (taken; and a path in the request is not looked at)
+        let path = file.to_string_lossy();
+        assert_eq!(ask(&open, "token", &format!("name={path}&path={path}"), path.as_bytes()), (200, "{\"files\":[]}\n".into()));
+    }
+
     use crate::asr;
     use crate::tts::{self, Engine};
     use crate::vocab::models_dir;

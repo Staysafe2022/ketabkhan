@@ -6,6 +6,9 @@ Ketab Khan (کتاب‌خوان) for Windows - EXPERIMENTAL, not yet tried on a 
 3. The window needs the Microsoft Edge WebView2 runtime. Windows 11 and an updated Windows 10 have it. If the window stays blank,
    install it from Microsoft ("WebView2 Runtime", Evergreen Standalone Installer).
 
+4. To open a book straight from its folder: right-click it, choose "Open with", "Choose another app", and pick KetabKhan.exe; or drop
+   the file on KetabKhan.exe.
+
 What works (checked by an automatic test on GitHub, not by a person): reading Farsi text aloud, typing or pasting a text, saving the
 reading as WAV, reading pictures, correcting the text. The FULL edition (KetabKhan-Windows-full-experimental.zip) also translates books
 from other languages into Farsi; the LIGHT edition has no translator.

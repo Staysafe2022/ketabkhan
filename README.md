@@ -101,6 +101,12 @@ suggested file name comes from the book's name, so rename it when saving. On And
 avoid "copy page text" for sensitive text there. What you type passes through the phone's keyboard app, and an app you gave the
 Accessibility permission can read the screen. A phone that no longer gets security updates protects all of this less.
 
+**Opening a file from another Android app ("Open with", "Share") is off as installed.** You can switch it on in Settings, «امنیت»,
+«باز کردن فایل از برنامه‌های دیگر». Know this first: while it is on, any app that asks the phone which apps open such files is told
+Ketab Khan's name, so it is easier to notice, and the app a file comes from can tell that you opened it with Ketab Khan. It adds no
+permission. Ketab Khan takes only the one file the other app hands over, never a web address, and with the app lock on it shows
+nothing of the file, not even its name, until you have unlocked. «پاک کردن همه‌ی اطلاعات» switches it off again.
+
 **Cafe Bazaar and other Iranian app stores.** Ketab Khan is **not** published on Cafe Bazaar, Myket or any other store; this GitHub page
 is its only official source, and a copy found elsewhere is not ours. We chose this because of what Bazaar's own documents say (read
 November 2026): an account is tied to a phone number or email; its [privacy policy](https://cafebazaar.ir/privacy?l=en) lists the
@@ -117,6 +123,8 @@ can follow this repository's releases (we did not make or audit it; ready-to-imp
 - **Lets you correct the text in the page itself:** «✎ ویرایش متن» makes every paragraph a box you can type in, select in and
   delete from; a word can be changed or removed in the whole book. Corrections reach the reading, the MP3 and the PDF.
 - **Opens** PDF, EPUB, FB2, PowerPoint (`.pptx`), Word (`.docx`) and plain text. On the Mac also older Word files, RTF, ODT and HTML.
+  A file can also be opened from another app: "Open With" in Finder or a drop on the Dock icon (Mac), "Open with" (Windows), and
+  "Open with" or "Share" on Android, where it is [off until you switch it on](#staying-safe-with-books-and-pdfs).
 - **Translates** from English, Dutch, German, French, Spanish, Italian, Portuguese, Turkish and Polish into Farsi, reads the
   translation, and can save it as a **Farsi PDF** (not in the Lite versions).
 - **Reads scanned pages** with OCR, and **opens password-protected PDFs** (the password is used to open the file and is never
@@ -182,7 +190,7 @@ GrapheneOS: the safety design of the PDF handling follows the [GrapheneOS PDF Vi
 ## Privacy
 
 - Your books stay on your device. There is no account, no analytics and no server, anywhere.
-- The Android app has no internet or storage permission. Android asks for microphone access only when you choose voice editing or recording (a Lite build can also be made without it). Files are opened and saved through Android's own screens.
+- The Android app has no internet or storage permission. Android asks for microphone access only when you choose voice editing or recording (a Lite build can also be made without it). Files are opened and saved through Android's own screens; another app can hand over a file only if you switch that on in Settings.
 - The text of the open book is kept in memory while it is open and overwritten when the book is closed.
 - **App lock** (Settings, «قفل برنامه»), like the screen lock of Signal and off unless you turn it on: the app asks for a password
   you chose when it starts and after the time you pick without being touched (1 minute to 1 hour, or only at start). While it is
@@ -308,6 +316,7 @@ GrapheneOS: the safety design of the PDF handling follows the [GrapheneOS PDF Vi
 **آنچه برنامه‌ی دیگر می‌تواند ببیند:**
 
 - **این‌که کتاب‌خوان روی گوشی نصب است.** هر فروشگاه و بسیاری از برنامه‌ها فهرست برنامه‌های نصب‌شده را می‌بینند. این را نمی‌شود پنهان کرد.
+- **اگر «باز کردن فایل از برنامه‌های دیگر» را روشن کنید، بیشتر.** این گزینه (تنظیمات ← «امنیت») از اول خاموش است. وقتی روشن است، هر برنامه‌ای که از گوشی بپرسد «چه برنامه‌هایی PDF باز می‌کنند؟» نام کتاب‌خوان را هم می‌شنود، پس آسان‌تر می‌فهمد که نصب است؛ و برنامه‌ای که فایل را از آن می‌فرستید می‌تواند بفهمد که آن را با کتاب‌خوان باز کرده‌اید. کتاب‌خوان برای این کار هیچ اجازه‌ی تازه‌ای نمی‌گیرد. فقط همان یک فایل را از برنامه‌ی دیگر می‌گیرد، نه نشانی اینترنتی، و اگر قفل برنامه روشن باشد، تا رمز را وارد نکنید هیچ چیز از فایل، حتی نامش را، نشان نمی‌دهد. «پاک کردن همه‌ی اطلاعات» آن را دوباره خاموش می‌کند. اگر لازمش ندارید، خاموش بگذارید.
 - **رونوشتی که از فایل‌ها بیرون می‌برید.** در اندروید، فایل صدایی که کتاب‌خوان می‌سازد داخل خودِ برنامه می‌ماند («🎧 فایل‌های من») و همان‌جا پخش می‌شود؛ هیچ برنامه‌ی دیگری آن را نمی‌بیند. اما اگر با «ذخیره در گوشی…» رونوشتی در حافظه‌ی مشترک (مثل پوشه‌ی Download یا Music) بگذارید، یا یک PDF ذخیره کنید: هر برنامه‌ای که «اجازه‌ی حافظه» یا «دسترسی به موسیقی و صدا» دارد می‌تواند **نام و محتوای** آن‌ها را بخواند. نام پیشنهادی فایل از نام کتاب ساخته می‌شود. روی اندروید ۱۰ و قدیمی‌تر این دسترسی گسترده‌تر است.
 - **متنی که با «کپی متن صفحه» کپی می‌کنید.** روی اندروید ۹ و قدیمی‌تر هر برنامه‌ای می‌تواند پنهانی حافظه‌ی کپی (کلیپ‌بورد) را بخواند.
 - **آنچه تایپ می‌کنید** (متنی که می‌نویسید، رمز PDF) از صفحه‌کلید گوشی می‌گذرد. صفحه‌کلیدی که خودتان نصب کرده‌اید می‌تواند آن را ببیند.
@@ -325,7 +334,7 @@ GrapheneOS: the safety design of the PDF handling follows the [GrapheneOS PDF Vi
 - متن فارسی را با صدای طبیعی **می‌خواند** (سه مدل صدا؛ دو تا را صاحبانشان به مالکیت عمومی بخشیده‌اند) و خواندن را به صورت **MP3** یا **WAV** ذخیره می‌کند.
 - **متنی که خودتان می‌نویسید** («✎ نوشتن متن») و متن **عکس‌ها** را هم می‌خواند.
 - **ویرایش در خودِ صفحه:** با «✎ ویرایش متن» هر بند جایی برای نوشتن می‌شود: انتخاب کنید، بنویسید، با کلید Delete پاک کنید. یک کلمه را می‌شود در همه‌ی کتاب عوض یا حذف کرد. ویرایش‌ها در خواندن، MP3 و PDF هم اثر می‌کنند.
-- PDF، EPUB، FB2، پاورپوینت، ورد و متن ساده را **باز می‌کند**؛ صفحه‌ی اسکن‌شده و PDF رمزدار را هم.
+- PDF، EPUB، FB2، پاورپوینت، ورد و متن ساده را **باز می‌کند**؛ صفحه‌ی اسکن‌شده و PDF رمزدار را هم. فایل را از برنامه‌های دیگر هم می‌شود به آن داد: با «Open With» در Finder یا انداختن روی نشان برنامه در Dock (مک)، با «Open with» (ویندوز)، و با «باز کردن با» یا «هم‌رسانی» (اندروید؛ از اول خاموش است و در تنظیمات، بخش «امنیت»، روشن می‌شود).
 - از انگلیسی، هلندی، آلمانی، فرانسوی، اسپانیایی، ایتالیایی، پرتغالی، ترکی و لهستانی به فارسی **ترجمه می‌کند** و ترجمه را به صورت **PDF فارسی** ذخیره می‌کند (در نسخه‌های سبک نیست).
 - می‌تواند با **صدای خود شما** بخواند («صدای من»). فقط صدای خودتان را به کار ببرید.
 - **قفل برنامه** (تنظیمات، «قفل برنامه»؛ مانند قفل صفحه‌ی سیگنال، و تا خودتان روشنش نکنید خاموش است): برنامه هنگام باز شدن و بعد از مدتی که انتخاب می‌کنید (از ۱ دقیقه تا ۱ ساعت، یا فقط هنگام باز شدن) رمزی را که خودتان گذاشته‌اید می‌پرسد. تا قفل است، خودِ برنامه همه‌ی درخواست‌ها را رد می‌کند، نه فقط صفحه. رمز هیچ‌جا نگه داشته نمی‌شود؛ فقط یک نمک تصادفی و چکیده‌ی PBKDF2-HMAC-SHA256 آن (۳۰۰٬۰۰۰ دور) در پرونده‌ای که فقط حساب خودتان می‌خواند. بعد از پنج رمز اشتباه باید صبر کنید (۳۰ ثانیه، و هر بار بیشتر تا یک ساعت)، و این صبر با بستن برنامه برنمی‌گردد. **این قفل جلوی استفاده‌ی دیگران از برنامه را روی دستگاهِ روشن و بازِ شما می‌گیرد؛ فایل‌های برنامه را رمزگذاری نمی‌کند** (برای آن، FileVault یا رمزگذاری خودِ گوشی را روشن کنید). رمزِ فراموش‌شده را نمی‌شود بازیابی کرد: صفحه‌ی قفل «پاک کردن همه‌ی اطلاعات و شروع دوباره» را دارد که اطلاعات برنامه (ویرایش‌ها، صدای ضبط‌شده، تنظیمات، فایل‌های صدایی که داخل خودِ برنامه‌اند) و خودِ قفل را پاک می‌کند و به کتاب‌ها و فایل‌هایی که جای دیگر دارید دست نمی‌زند.

@@ -55,6 +55,8 @@ fn allow_shots(app: &App) -> bool {
 pub fn run() {
     khana::ffi::lower_priority();
     let app = Arc::new(App::new(khana::engines::engines()));
+    // (the page asks for the file when it has started: web/app.js, takeOpened)
+    app.opened.offer_argument(std::env::args_os().nth(1));
     let web = khana::vocab::web_dir();
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();

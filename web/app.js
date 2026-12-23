@@ -2183,6 +2183,7 @@ async function openFile(file, images) {
   if (!file) return;
   if (S.opening) return toast("لطفاً صبر کنید تا فایل باز شود.");
   setOpening(true);
+  await leaveParagraph();
   stopReading();
   clearPageImgCache();
   note(`در حال باز کردن «${file.name}»…`);
@@ -2612,6 +2613,80 @@ addEventListener("drop", e => {
   const fs = [...e.dataTransfer.files];
   if (fs.length > 1 && fs.every(isImage)) openFile(fs[0], fs); else openFile(fs[0]);
 });
+
+/* ---------------- a file from another app ----------------
+   «Open With» and the Dock on the Mac, the first argument on Windows (src/opened.rs), «باز کردن با» and «هم‌رسانی» on Android
+   (Opened.java). The app keeps the file until this page asks for it, and gives it once: a line of JSON, then the bytes. This page
+   names no address. While the app is locked the answer is no, and the file waits for the password. */
+const opened = { started: false, waiting: true, busy: false };
+const OPENED_PROBLEMS = {
+  size: "فایل خیلی بزرگ است (بیشتر از ۳۰۰ مگابایت).",
+  read: "این فایل خوانده نشد؛ شاید بزرگ‌تر از ۳۰۰ مگابایت است یا برنامه‌ی دیگر آن را نداد. آن را روی دستگاه ذخیره کنید و از داخل کتاب‌خوان باز کنید.",
+  nofile: "کتاب‌خوان از برنامه‌های دیگر فقط فایل می‌گیرد، نه متن و نشانی اینترنتی.",
+};
+const appLocked = () => document.body.classList.contains("locked");
+// (work in a window that would be lost with it: a question, a word being corrected, a password, a recording)
+const halfDone = () => !!(document.querySelector(".confirm-back, #wordPanel:not([hidden]), #pronPanel:not([hidden]), #lockForm:not([hidden])") || rec || sttRec || sttBusy);
+// (the app says so when a file comes; the page asks by itself when it has started and after the lock)
+window.khanaOpened = () => { opened.waiting = true; takeOpened(); };
+async function takeOpened() {
+  if (!opened.started || opened.busy) return;
+  opened.busy = true;
+  try {
+    while (opened.waiting && !appLocked()) {
+      opened.waiting = false;
+      const files = await askOpened();
+      if (!files) continue;
+      let told = false;
+      while (appLocked() || S.opening || halfDone()) {
+        if (!told && !appLocked() && halfDone()) { told = true; toast("فایلی از برنامه‌ی دیگر رسید. کار این پنجره را تمام کنید یا آن را ببندید تا باز شود."); }
+        await sleep(300);
+      }
+      if (opened.waiting) continue;  // (a newer file has come meanwhile)
+      await leaveParagraph();
+      if (document.activeElement) document.activeElement.blur();  // (a note being written is saved)
+      while (window.khanaBack());  // (menus and windows are closed)
+      ensureAudio();
+      await openFile(files[0], files.length > 1 ? files : undefined);
+    }
+  } finally { opened.busy = false; }
+}
+// The files that wait, or null: nothing waits, the app is locked, or what is wrong was said
+async function askOpened() {
+  const stop = new AbortController();
+  let mine = false, problem = "";
+  // (another app may be slow, or never answer: the reader can stop waiting)
+  const slow = setTimeout(() => {
+    if (S.opening || appLocked()) return;
+    mine = true;
+    setOpening(true);
+    note("در حال گرفتن فایل از برنامه‌ی دیگر…", false, { label: "انصراف", onClick: () => { problem = "stopped"; stop.abort(); } });
+  }, 200);
+  const limit = setTimeout(() => stop.abort(), 5 * 60000);
+  try {
+    const all = await (await api("/api/opened", { method: "POST", signal: stop.signal })).blob();
+    const head = new Uint8Array(await all.slice(0, 65536).arrayBuffer()), end = head.indexOf(10);
+    const line = JSON.parse(new TextDecoder().decode(head.slice(0, end)));
+    if (line.files) {
+      let at = end + 1;
+      const files = line.files.map(f => {
+        const from = at;
+        at = f.size === undefined ? all.size : at + f.size;  // (Android gives one file and not its size: it is the rest)
+        return new File([all.slice(from, at)], f.name);
+      });
+      return files.length ? files : null;
+    }
+    problem = line.problem;
+  } catch (e) {
+    if (appLocked()) { opened.waiting = true; return null; }
+    problem = problem || "read";
+  } finally {
+    clearTimeout(slow); clearTimeout(limit);
+    if (mine) { setOpening(false); $("note").hidden = true; }
+  }
+  if (OPENED_PROBLEMS[problem]) note(OPENED_PROBLEMS[problem], true);
+  return null;
+}
 
 /* ---------------- pages ---------------- */
 const pageCache = new Map();  // "page|rev|yeh|tr" -> Promise<paragraphs>
@@ -5481,6 +5556,8 @@ async function init() {
     if (r.job?.status === "running") resumeExport(r.job);
     else if (S.settings.startSound !== false) startChime();
     offerSpokenButtons();
+    opened.started = true;
+    takeOpened();
   } catch (e) { note("برنامه درست اجرا نشد: " + e.message, true); }
 }
 // (after every script has run: web/lock.js comes after this one)
@@ -5490,12 +5567,12 @@ if (document.readyState === "loading") addEventListener("DOMContentLoaded", init
 /* ---------------- editing the text: a paragraph changed or taken out, a word changed everywhere ---------------- */
 // The corrections are kept on this computer, per book, and reach the reading, the MP3 and the PDF.
 const editQuery = () => `doc=${S.doc.id}&rev=${!!S.settings.reversed}&yeh=${!!S.settings.persianYeh}&tr=${translating()}`;
-let editGen = 0, lastFound = null;
+let editGen = 0, lastFound = null, lastSave = null;
 async function sendEdit(body, keep) {
   if (!S.doc) return false;
   const doc = S.doc.id, page = S.page, query = editQuery();
   try {
-    const r = await jpost(`/api/edit?${query}`, { n: page, ...body });
+    const r = await (lastSave = jpost(`/api/edit?${query}`, { n: page, ...body }));
     if (r.error) { toast(r.error); return false; }
     if (!S.doc || S.doc.id !== doc) return false;
     editGen++;
@@ -5514,6 +5591,12 @@ async function sendEdit(body, keep) {
     $("edUndo").disabled = !r.canUndo;
     return true;
   } catch (e) { toast(e.message); return false; }
+}
+// Before another book takes this one's place: the paragraph being edited is saved, and the save is waited for.
+// (A press of «باز کردن» leaves the paragraph, which saves it; a file dropped on the window, or one from another app, does not.)
+async function leaveParagraph() {
+  saveParagraph(document.activeElement && document.activeElement.closest("#textView p[data-i]"));
+  try { await lastSave; } catch (e) { /* (sendEdit has said so) */ }
 }
 
 // editing a paragraph: a window with a large box, over the page
@@ -5538,8 +5621,8 @@ function armParagraphs() {
     p.setAttribute("aria-label", `بند ${fa(+p.dataset.i + 1)}، قابل ویرایش`);
   });
 }
-$("textView").addEventListener("focusout", async e => {
-  const p = e.target.closest && e.target.closest("p[data-i]");
+$("textView").addEventListener("focusout", e => { saveParagraph(e.target.closest && e.target.closest("p[data-i]")); });
+async function saveParagraph(p) {
   if (!S.editing || !p || p.dataset.shown === undefined) return;
   if (!S.doc || p.dataset.doc !== S.doc.id) return;
   const shown = p.dataset.shown;
@@ -5550,7 +5633,7 @@ $("textView").addEventListener("focusout", async e => {
   // leaves the paragraph was answered «no» by the window itself, and the text came back)
   if (await sendEdit({ kind: "paragraph", shown, text })) toast(text ? "بند ذخیره شد." : "بند حذف شد. با «برگرداندن آخرین تغییر» آن را برگردانید.");
   else renderText();   // (not saved: the page shows what is kept, not what was typed)
-});
+}
 $("textView").addEventListener("keydown", e => {
   const p = e.target.closest && e.target.closest("p[data-i]");
   if (S.editing && p && e.key === "Escape") { p.textContent = p.dataset.shown; p.blur(); }
@@ -6299,6 +6382,7 @@ window.khanaOnUnlock = () => {
     if ($("fileName")) $("fileName").textContent = shownName(S.doc.name);
     loadPage(S.page).catch(() => {});
   }
+  takeOpened();
 };
 
 // One line explaining the voice engine's takes: work per stage, sections, retries and why takes were

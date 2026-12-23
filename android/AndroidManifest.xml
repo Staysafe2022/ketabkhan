@@ -6,7 +6,9 @@
      (asked when first used; WebView also needs MODIFY_AUDIO_SETTINGS for it; a Lite build made with
      KHANA_NO_MIC=1 leaves both out); the wake lock and the foreground service only to keep a long MP3/PDF job running.
      Open to the system only: the home-screen widget (it shows the reading's state and page, never the book's name) and
-     AutoService, which only Android Auto, the system's media controls and Bluetooth may connect to. -->
+     AutoService, which only Android Auto, the system's media controls and Bluetooth may connect to.
+     Open to other apps only if the reader switches it on in Settings: OpenWith, which takes one file from another app («باز کردن با»,
+     «هم‌رسانی»). It is off as installed, because an app that says it opens files is easier for other apps to notice. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.khana.reader.next"
     android:targetSandboxVersion="2"
@@ -44,16 +46,70 @@
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
         <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
 
+        <!-- (persistNever: the phone keeps the intent that opened a window for its list of recent apps; with OpenWith below that holds a
+             file's address, so it is not written to the phone's storage) -->
         <activity
             android:name="org.khana.reader.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:persistableMode="persistNever"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection|fontWeightAdjustment|mcc|mnc|colorMode|touchscreen|grammaticalGender">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- «باز کردن با» and «هم‌رسانی» from other apps. Off as installed; Settings › امنیت switches it on and off (Opened.java).
+             Only content:// (a file another app lends), no file:// and no web address; only the types the app reads (README.md),
+             the same list as in Opened.java. -->
+        <activity-alias
+            android:name="org.khana.reader.OpenWith"
+            android:targetActivity="org.khana.reader.MainActivity"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/x-fictionbook" />
+                <data android:mimeType="application/fb2" />
+                <data android:mimeType="text/fb2+xml" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/jpeg" />
+                <data android:mimeType="image/webp" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/bmp" />
+                <data android:mimeType="image/x-ms-bmp" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/x-fictionbook" />
+                <data android:mimeType="application/fb2" />
+                <data android:mimeType="text/fb2+xml" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/jpeg" />
+                <data android:mimeType="image/webp" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/bmp" />
+                <data android:mimeType="image/x-ms-bmp" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name="org.khana.reader.ReadService"

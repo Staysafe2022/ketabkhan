@@ -31,6 +31,7 @@ pub mod vowels;
 pub mod mp3;
 pub mod stretch;
 pub mod app;
+pub mod opened;
 pub mod pdfview;
 #[cfg(target_os = "macos")]
 pub mod mac;

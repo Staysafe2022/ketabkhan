@@ -40,7 +40,8 @@ import java.io.File;
  * app's own address {@code https://khana.invalid}, every navigation refused. There is no JavaScript
  * interface: the page reaches the app only through its requests (and the body port, Server).
  * Files are opened with the system's picker (ACTION_OPEN_DOCUMENT) and saved with its «save as»
- * screen (ACTION_CREATE_DOCUMENT, Exporter): the app has no storage permission.
+ * screen (ACTION_CREATE_DOCUMENT, Exporter): the app has no storage permission. A file also comes from
+ * another app, but only when the reader has switched that on (Opened).
  */
 public final class MainActivity extends Activity implements Exporter.Asker {
     private static final String START = Server.ORIGIN + "/";
@@ -140,6 +141,8 @@ public final class MainActivity extends Activity implements Exporter.Asker {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         current = this;
+        // (a window made again by the phone gets its old intent again: that file is not opened a second time)
+        if (saved == null) takeFile(getIntent());
         // Hardware accelerated window for smooth WebView rendering and 60/120Hz scrolling
         getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
         // (secure from the first moment; applyScreenGuard lifts it only if the reader chose so)
@@ -217,6 +220,17 @@ public final class MainActivity extends Activity implements Exporter.Asker {
                 else { showPage(); if (!isFinishing()) Exporter.setAsker(this); }
             });
         }, "khana-start").start();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        takeFile(intent);
+    }
+
+    /** A file from another app (Opened) waits there until the page asks for it: when it has started, after the app lock, or told so here. */
+    private void takeFile(Intent intent) {
+        if (Opened.receive(this, intent) && web != null) web.evaluateJavascript("window.khanaOpened && window.khanaOpened();", null);
     }
 
     private TextView message(String text) {
@@ -697,7 +711,11 @@ public final class MainActivity extends Activity implements Exporter.Asker {
             try { unregisterReceiver(screenOffReceiver); } catch (Throwable ignored) { }
             screenOffReceiver = null;
         }
-        if (current == this) current = null;
+        if (current == this) {
+            current = null;
+            // (what another app lent this window ends with it; a newer window's file is left alone)
+            if (isFinishing()) Opened.clear();
+        }
         if (server != null) server.clearBodies();
         Exporter.setAsker(null);
         if (isFinishing()) {

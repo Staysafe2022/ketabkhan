@@ -107,6 +107,25 @@
     tip.textContent = "خاموش (پیش‌فرض، امن‌تر): هیچ برنامه‌ی دیگری نمی‌تواند از صفحه‌ی کتاب‌خوان عکس یا فیلم بگیرد و در فهرست برنامه‌های اخیر هم متن دیده نمی‌شود. خودتان هم نمی‌توانید اسکرین‌شات بگیرید؛ برای آن، این را روشن کنید.";
     f.append(lab, tip);
     forget.parentNode.insertBefore(f, forget);
+
+    // «باز کردن با» and «هم‌رسانی» from other apps (Opened.java): off unless the reader switches it on here. The phone itself keeps
+    // this switch (not the settings, nor a backup), so it is asked each time the settings are opened.
+    const share = document.createElement("div");
+    share.className = "field";
+    share.dataset.set = "safe";
+    share.innerHTML = `<label class="check"><input type="checkbox" id="openWith" aria-describedby="openWithNote"> <span>باز کردن فایل از برنامه‌های دیگر</span></label>
+      <p class="editnote" id="openWithNote">خاموش (پیش‌فرض، امن‌تر): فایل‌ها فقط از داخل خودِ کتاب‌خوان باز می‌شوند. روشن: کتاب‌خوان در فهرست «باز کردن با» و «هم‌رسانی» برنامه‌های دیگر هم می‌آید، مثلاً در برنامه‌ی فایل‌ها. بدانید: وقتی روشن است، برنامه‌های دیگر آسان‌تر می‌فهمند که کتاب‌خوان روی این گوشی نصب است، و برنامه‌ای که فایل را از آن می‌فرستید می‌تواند بفهمد که آن را با کتاب‌خوان باز کرده‌اید. اگر قفل برنامه روشن باشد، فایل تا وارد کردن رمز منتظر می‌ماند.</p>`;
+    forget.parentNode.insertBefore(share, forget);
+    const openWith = share.querySelector("input");
+    openWith.onchange = async () => {
+      const on = openWith.checked;
+      try { openWith.checked = (await jpost("/api/open_with", { on })).on; }
+      catch (e) { openWith.checked = !on; }
+      if (openWith.checked !== on) toast("این تنظیم عوض نشد. دوباره امتحان کنید.");
+    };
+    new MutationObserver(() => {
+      if (!$("settings").hidden) jget("/api/open_with").then(r => { openWith.checked = r.on; }, () => {});
+    }).observe($("settings"), { attributes: true, attributeFilter: ["hidden"] });
     applySetTabs();
     // (the settings come after this page is built: the box follows them whenever they are applied)
     const applied = window.applySettings;

@@ -248,6 +248,17 @@ final class Server {
                 MainActivity.openBatterySettings();
                 return json(200, "{\"ok\":true}");
             }
+            // «باز کردن فایل از برنامه‌های دیگر» (Opened): the switch in Settings, and the file that waits, once. The page names no address.
+            if ("/api/open_with".equals(path) || "/api/opened".equals(path)) {
+                if (!tokenOk(tok)) return json(403, "{}");
+                if (isLocked()) return json(423, "{\"locked\":true}");
+                if ("/api/opened".equals(path)) {
+                    java.io.InputStream file = "POST".equals(method) ? Opened.take(ctx) : null;
+                    return file == null ? json(200, "{\"files\":[]}\n") : new WebResourceResponse("application/octet-stream", null, 200, "OK", noStore(), file);
+                }
+                if ("POST".equals(method) && body != null) Opened.set(ctx, Native.text(body).replace(" ", "").contains("\"on\":true"));
+                return json(200, "{\"on\":" + Opened.on(ctx) + "}");
+            }
             if ("POST".equals(method) && "/api/clip".equals(path)) {
                 if (!tokenOk(tok)) return json(403, "{}");
                 if (isLocked()) { // (the app lock: this request does not go through the core, so it asks)
@@ -272,6 +283,7 @@ final class Server {
             if (r.status == 200 && "POST".equals(method) && ("/api/forget".equals(path) || "/api/lock_erase".equals(path))) {
                 Exporter.clearAll(ctx);
                 MainActivity.clearWebData();
+                Opened.set(ctx, false);
             }
             if (r.status == 423 || (r.status == 200 && "POST".equals(method) && ("/api/settings".equals(path) || "/api/forget".equals(path) || "/api/unlock".equals(path) || "/api/lock_now".equals(path)))) {
                 MainActivity.applyScreenGuard();
