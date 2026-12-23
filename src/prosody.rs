@@ -16,9 +16,20 @@ pub enum Kind {
 const WH_WORDS: &[&str] = &[
     "چرا", "کجا", "کجاست", "چگونه", "چطور", "چه", "چه‌طور", "چه‌گونه",
     "کی", "کیست", "چیست", "کدام", "چند", "چقدر", "چه‌قدر", "چه‌کسی", "چه‌چیزی",
+    "کو", "کجایی", "کجایند", "کجاها", "کیستی", "کیستند", "چیستند", "چندمین", "چندم", "چندتا", "چند‌تا",
+    // as people say them in dialogue
+    "چی", "چیه", "چیا", "کیه", "کیا", "کدوم", "کدام‌یک", "کدومشون", "چطوری", "چه‌طوری", "چجوری", "چه‌جوری", "چه‌جور", "چقد",
+    "چه‌کار", "چیکار", "چی‌کار", "چکار", "چته", "چشه",
 ];
 
 const POLAR_WORDS: &[&str] = &["آیا", "مگر", "نکند", "یعنی"];
+
+/// «آیا …؟», «مگر نگفتی …؟»: a yes/no question, also with a question word further on («مگر نمی‌دانی چرا رفت؟»); but with the
+/// question word right after it, that word is the question: «یعنی چه؟», «مگر چه شده؟»
+fn is_polar(text: &str) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.iter().enumerate().any(|(i, w)| has_word(w, POLAR_WORDS) && !words.get(i + 1).is_some_and(|n| has_word(n, WH_WORDS)))
+}
 
 fn has_word(text: &str, list: &[&str]) -> bool {
     text.split_whitespace().any(|raw| {
@@ -34,7 +45,7 @@ pub fn kind_of(text: &str) -> Kind {
     }
     match t.chars().last() {
         Some('؟' | '?') => {
-            if has_word(t, POLAR_WORDS) {
+            if is_polar(t) {
                 Kind::YesNoQuestion
             } else if has_word(t, WH_WORDS) {
                 Kind::WhQuestion
@@ -321,4 +332,19 @@ pub fn shape_clause(x: Vec<f32>, sample_rate: usize) -> Vec<f32> {
         },
         |_, _| 1.0,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_question_word_gives_its_own_melody() {
+        for t in ["یعنی چه؟", "یعنی چی؟", "مگر چه شده؟", "کلاهم کو؟", "این کیه؟", "کدوم کتاب را می‌خواهی؟", "داری چه‌کار می‌کنی؟", "چرا رفتی؟", "«تو کیستی؟»"] {
+            assert_eq!(kind_of(t), Kind::WhQuestion, "{t}");
+        }
+        for t in ["آیا می‌دانی کجا رفت؟", "مگر نمی‌دانی چرا رفت؟", "یعنی نمی‌آیی؟", "خوبی؟", "کتاب را خواندی؟"] {
+            assert_eq!(kind_of(t), Kind::YesNoQuestion, "{t}");
+        }
+    }
 }

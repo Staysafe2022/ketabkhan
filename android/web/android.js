@@ -315,8 +315,8 @@ if (window.KHANA_NO_MIC) {
     const initReason = opts.reason || 'در حال آماده‌سازی صدا…';
     if (window.setReadingWait) window.setReadingWait(initReason);
     try {
-      const selectedReadAhead = ['now', 'pages', 'all'].includes(opts.readAhead) ? opts.readAhead :
-        (['now', 'pages', 'all'].includes(settings.readAhead) ? settings.readAhead : 'now');
+      const selectedReadAhead = ['now', 'page', 'pages', 'all'].includes(opts.readAhead) ? opts.readAhead :
+        (['now', 'page', 'pages', 'all'].includes(settings.readAhead) ? settings.readAhead : 'now');
       // Full-document OCR is reserved for the legacy "all" mode. In the rolling mode, prepare
       // the starting scan and OCR later pages alongside speech generation and playback.
       let scanQueue = [];
@@ -338,7 +338,7 @@ if (window.KHANA_NO_MIC) {
       const announceTitle = false;
       if (reader.run !== run) return;
       const request = { doc: doc.id, pages: doc.pages, page: first, para, start: offset, isTyped: !!doc.isTyped,
-        voice: settings.voice, speed: Number(settings.speed) || 1, sentencePause: settings.sentencePause || 'normal', smoothBuffer: settings.smoothBuffer || 'normal', readAhead: selectedReadAhead, preparePages: 3, tr: !!(doc.canTranslate && settings.translate && !doc.isFinglish),
+        voice: settings.voice, speed: Number(settings.speed) || 1, sentencePause: settings.sentencePause || 'normal', smoothBuffer: settings.smoothBuffer || 'normal', readAhead: selectedReadAhead, eachPage: settings.readAhead === 'page', tr: !!(doc.canTranslate && settings.translate && !doc.isFinglish),
         rev: !!settings.reversed, yeh: !!settings.persianYeh, autoNext: settings.autoNext !== false, announceEnd: !doc.isTyped, announceTitle, exact, reason: initReason };
       control = control.catch(() => {}).then(() => reader.run === run ? jpost('/api/read_start', request) : null);
       await control;

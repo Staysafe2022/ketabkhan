@@ -10,7 +10,10 @@ use std::collections::HashMap;
 pub const STRONG_GAP: f64 = 0.3;
 pub const PHRASE_GAP: f64 = 0.2;
 pub const SENTENCE_GAP: f64 = 0.45;
-pub const CHUNK_GAP: f64 = 0.12;
+/// A long phrase cut where nothing is written: a breath, not a stop
+pub const JOIN_GAP: f64 = 0.09;
+/// Two pieces of one phrase: only as long as a word's own closing sound
+pub const CHUNK_GAP: f64 = 0.02;
 const CHUNK_TOKENS: usize = 12;
 const CHUNK_HEADROOM: usize = 2;
 const TAIL_MERGE_CAP: usize = 14;
@@ -166,14 +169,14 @@ pub fn plan_phrases(sentence: &str, g2p: &LexiconG2P, tok: &SentencePiece) -> Re
         } else {
             split_long_phrase(&tp, 9)
         };
-        for q in parts {
+        for (k, q) in parts.into_iter().enumerate() {
             let ph = if q == tp { ph_tp.clone() } else { g2p.phonemise(&q, true)? };
             if ph.is_empty() {
                 continue;
             }
             let ph = number_rhythm(&ph);
             let strong = prev_tp.as_deref().is_some_and(strong_end);
-            out.push((ph, if strong { STRONG_GAP } else { PHRASE_GAP }));
+            out.push((ph, if k > 0 { JOIN_GAP } else if strong { STRONG_GAP } else { PHRASE_GAP }));
             prev_tp = Some(q);
         }
     }

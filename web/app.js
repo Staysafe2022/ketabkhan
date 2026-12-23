@@ -209,9 +209,11 @@ function applySettings() {
   if ($("poetryMode")) $("poetryMode").checked = !!s.poetryMode;
   if ($("showWaitReason")) $("showWaitReason").checked = s.showWaitReason !== false;
   if ($("smoothExtra")) $("smoothExtra").checked = s.smoothBuffer === "extra";
-  if ($("androidReadAhead")) {
-    $("androidReadAhead").hidden = !/Android/i.test(navigator.userAgent);
-    const readAhead = ["now", "pages", "all"].includes(s.readAhead) ? s.readAhead : "now";
+  if ($("readAheadBox")) {
+    // («pages» and «all» are the phone's own; on a computer «smoothExtra» does the first)
+    const phone = /Android/i.test(navigator.userAgent);
+    document.querySelectorAll("#readAheadBox .phone-only").forEach(el => { el.hidden = !phone; });
+    const readAhead = (phone ? ["now", "page", "pages", "all"] : ["now", "page"]).includes(s.readAhead) ? s.readAhead : "now";
     document.querySelectorAll('input[name="readAhead"]').forEach(r => r.checked = r.value === readAhead);
   }
   const trq = document.querySelector(`input[name=trQuality][value="${s.trQuality === "accurate" ? "accurate" : "fast"}"]`);
@@ -295,14 +297,16 @@ async function restartNow(gen, reason = "") {
             if (wait > 0.05) await sleep(wait * 1000);
             if (!reader.active || reader.run !== run || gen !== restartGen) return;
           }
-          if (reader.paused) { readFrom(next.p, next.start, { reason }); actx.suspend(); reader.paused = true; setPlayButton(); return; }
-          readFrom(next.p, next.start, { reason });
+          if (reader.paused) { readFrom(next.p, next.start, { reason, readAhead: "now" }); actx.suspend(); reader.paused = true; setPlayButton(); return; }
+          readFrom(next.p, next.start, { reason, readAhead: "now" });
           return;
         } catch (e) { if (!reader.active || reader.run !== run || gen !== restartGen) return; }
       }
     }
     if (piece && piece.page !== S.page) showPage(piece.page, reader.pageParas[piece.page], !reader.partial[piece.page]);
-    if (piece && piece.p >= 0) readFrom(piece.p, piece.start, { reason }); else readFrom(0, 0, { reason });
+    // (still preparing the page, nothing heard yet: the page is prepared again in the new way; otherwise the reading just goes on)
+    const readAhead = reader.next === 0 ? undefined : "now";
+    if (piece && piece.p >= 0) readFrom(piece.p, piece.start, { reason, readAhead }); else readFrom(0, 0, { reason, readAhead });
     if (wasPaused) { actx.suspend(); reader.paused = true; setPlayButton(); }
   }
 }
@@ -1741,7 +1745,7 @@ async function listenToGuide(cards) {
     await loadPage(1);
     // (readFrom settles only when the reading is over: the hint is given first)
     announce("راهنما خوانده می‌شود. با کلید فاصله مکث کنید؛ با شیفت و فلش بالا به عقب برگردید.");
-    readFrom(0, 0, { reason: "در حال ساختن صدای راهنما…" });
+    readFrom(0, 0, { reason: "در حال ساختن صدای راهنما…", readAhead: "now" });
   } catch (e) { toast(e.message || "خواندن راهنما شروع نشد."); }
 }
 {
@@ -4267,6 +4271,44 @@ function applyCursor(size) {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// «این صفحه اول آماده شود»: the sound of a whole page is made before any of it is heard, for a computer that makes speech
+// more slowly than it is said. Each next page the same way, while the one before is still being heard. A very long page (a
+// chapter of an EPUB) starts after five minutes of sound: more would fill the memory.
+const PAGE_PREP_SECONDS = 300;
+async function preparePage(run) {
+  const page = reader.queue[reader.next].page, first = reader.next === 0;
+  let k = reader.next, seconds = 0;
+  while (reader.run === run && seconds < PAGE_PREP_SECONDS) {
+    if (reader.restarting) { await sleep(200); continue; }
+    const q = reader.queue[k];
+    if (!q || q.page !== page) {
+      if (!reader.partial[page]) break;
+      // still being translated: wait for its next paragraphs
+      const r = await pageSoFar(page);
+      if (reader.run !== run) return;
+      const old = reader.pageParas[page] || [];
+      if (r.paragraphs.length > old.length) {
+        reader.pageParas[page] = r.paragraphs;
+        reader.queue.push(...piecesFor(page, r.paragraphs, old.length));
+      }
+      if (r.done) reader.partial[page] = false;
+      growPage(page, r.paragraphs, r.done);
+      if (!r.done && r.paragraphs.length <= old.length) await sleep(600);
+      continue;
+    }
+    if (first || reader.lastEnd <= actx.currentTime + 0.08) {
+      const all = reader.queue.filter(u => u.page === page), letters = a => a.reduce((n, u) => n + u.text.length, 0);
+      const done = letters(all.slice(0, all.indexOf(q))) / Math.max(1, letters(all));
+      setReadingWait(`در حال آماده‌سازی همه‌ی صفحه‌ی ${fa(page)} پیش از خواندن…`, reader.partial[page] ? -1 : Math.round(done * 100));
+    }
+    for (let j = 1; j <= 6; j++) if (reader.queue[k + j]) speechBuffer(reader.queue[k + j].text, run, false, reader.queue[k + j].near).catch(() => {});
+    try { q.buf = await speechBuffer(q.text, run, true, q.near); }
+    catch (e) { if (reader.run === run && isDropped(e)) { await sleep(100); continue; } throw e; }
+    if (reader.run !== run) { q.buf = null; return; }
+    seconds += q.buf.duration + (q.pause || 0); k++;
+  }
+}
+
 // fromOff: start at the sentence holding this offset of paragraph i (a click on it); the book's
 // name is said only when reading starts at the very beginning
 async function readFrom(i, fromOff = 0, opts = {}) {
@@ -4284,6 +4326,8 @@ async function readFrom(i, fromOff = 0, opts = {}) {
   setPlayButton();
   setReadingWait(opts.reason || "در حال ساختن صدای جمله‌ی اول…");
   requestAnimationFrame(() => tick(run));
+  // the pages whose sound is ready, or was not to be waited for (a step, or a new voice in the middle of the reading)
+  const prepared = new Set(opts.readAhead === "now" ? [S.page] : []);
   try {
     let ended = false;
     while (reader.run === run) {
@@ -4347,14 +4391,20 @@ async function readFrom(i, fromOff = 0, opts = {}) {
           sleepNow();
         }
       }
+      if (S.settings.readAhead === "page" && piece.p >= 0 && !prepared.has(piece.page)) {
+        prepared.add(piece.page);
+        await preparePage(run);
+        if (reader.run !== run) return;
+        continue;
+      }
       if (reader.next === 0) setReadingWait(opts.reason || "در حال ساختن صدای جمله‌ی اول…");
       else if (reader.lastEnd <= actx.currentTime + 0.08) setReadingWait("در حال آماده‌سازی جمله‌ی بعدی برای ادامه‌ی روان… (پردازش آفلاین روی دستگاه)");
       const lowBuffer = reader.next < 3 || (reader.lastEnd - actx.currentTime) < 10;
-      const bufP = speechBuffer(piece.text, run, lowBuffer, piece.near);
+      const bufP = piece.buf ? Promise.resolve(piece.buf) : speechBuffer(piece.text, run, lowBuffer, piece.near);
       const lookahead = S.settings.smoothBuffer === "extra" ? 8 : 6;
-      for (let k = 1; k <= lookahead; k++) if (reader.queue[reader.next + k]) speechBuffer(reader.queue[reader.next + k].text, run, reader.next + k < 4, reader.queue[reader.next + k].near).catch(() => {});
+      for (let k = 1; k <= lookahead; k++) if (reader.queue[reader.next + k] && !reader.queue[reader.next + k].buf) speechBuffer(reader.queue[reader.next + k].text, run, reader.next + k < 4, reader.queue[reader.next + k].near).catch(() => {});
       // On older laptops/PCs with "smoothBuffer: extra", pre-buffer the first 3 clauses before starting audio
-      if (reader.next === 0 && S.settings.smoothBuffer === "extra" && !(S.doc && S.doc.isTyped)) {
+      if (reader.next === 0 && !piece.buf && S.settings.smoothBuffer === "extra" && !(S.doc && S.doc.isTyped)) {
         const target = Math.min(3, reader.queue.length);
         let ready = 0;
         const warms = [];
@@ -4386,7 +4436,7 @@ async function readFrom(i, fromOff = 0, opts = {}) {
         const k = reader.sources.indexOf(src);
         if (k >= 0) reader.sources.splice(k, 1);
         try { src.buffer = null; } catch (e) {}
-        piece.words = null; piece.para = null; piece.weights = null;
+        piece.buf = null; piece.words = null; piece.para = null; piece.weights = null;
       };
       reader.lastEnd = piece.t1; reader.next++;
     }
@@ -4431,7 +4481,7 @@ window.skipSentence = async function (dir) {
     }
     if (reader.run === undefined || !reader.active) return;
     if (page !== S.page) showPage(page, await parasOf(page), !(translating() && reader.partial && reader.partial[page]));
-    readFrom(para, start, { reason: way > 0 ? "رفتن به جمله‌ی بعد…" : way < 0 ? "رفتن به جمله‌ی قبل…" : "تکرار جمله…" });
+    readFrom(para, start, { reason: way > 0 ? "رفتن به جمله‌ی بعد…" : way < 0 ? "رفتن به جمله‌ی قبل…" : "تکرار جمله…", readAhead: "now" });
   } catch (e) { toast(e.message); }
   finally { skipping = false; }
 };
@@ -4465,7 +4515,7 @@ async function readAt(page, para, start, reason) {
     const paras = reader.pageParas && reader.pageParas[page] || await getParas(page);
     if (reader.active) showPage(page, paras, true); else await loadPage(page);
   }
-  readFrom(para, start, { reason });
+  readFrom(para, start, { reason, readAhead: "now" });
 }
 const parasOfPage = async n => (reader.pageParas && reader.pageParas[n]) || (n === S.page ? S.paras : await getParas(n));
 // a paragraph, page or chapter back (-1) or on (+1); near the start of one, «back» goes to the one before
@@ -4541,7 +4591,7 @@ window.stepBack = async function () {
     const paras = reader.pageParas && reader.pageParas[at.page] || (at.page === S.page ? S.paras : await getParas(at.page));
     if (reader.run === undefined || !reader.active) return;
     if (at.page !== S.page) showPage(at.page, paras, true);
-    readFrom(at.p, at.start, { reason: `برگشت ${fa(step)} ثانیه به عقب…` });
+    readFrom(at.p, at.start, { reason: `برگشت ${fa(step)} ثانیه به عقب…`, readAhead: "now" });
   } catch (e) { toast(e.message); }
   finally { skipping = false; }
 };
@@ -4589,7 +4639,7 @@ window.replayParagraph = async function () {
   try {
     const paras = reader.pageParas && reader.pageParas[piece.page] || (piece.page === S.page ? S.paras : await getParas(piece.page));
     if (piece.page !== S.page) showPage(piece.page, paras, true);
-    readFrom(piece.p, 0, { reason: "خواندن دوباره‌ی این بند…" });
+    readFrom(piece.p, 0, { reason: "خواندن دوباره‌ی این بند…", readAhead: "now" });
   } catch (e) { toast(e.message); }
   finally { skipping = false; }
 };
@@ -4682,6 +4732,7 @@ function stopReading(keepPending = false) {
   reader.run++; reader.active = false; reader.paused = false;
   reader.sources.forEach(s => { try { s.stop(); } catch (e) {} });
   reader.sources = []; reader.playing = [];
+  (reader.queue || []).forEach(q => { q.buf = null; });
   if (actx && actx.state === "suspended") actx.resume();
   audio.pause();
   clearReadingMarks();

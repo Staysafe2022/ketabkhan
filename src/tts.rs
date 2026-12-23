@@ -4,7 +4,7 @@ use crate::asr;
 use crate::audio::{self, median, rms};
 use crate::lexicon::LexiconG2P;
 use crate::onnx;
-use crate::planner::{self, Chunker, CHUNK_GAP, SENTENCE_GAP};
+use crate::planner::{self, Chunker, CHUNK_GAP, JOIN_GAP, SENTENCE_GAP};
 use crate::pyre::*;
 use crate::spm::SentencePiece;
 use ort::{Session, Tensor};
@@ -1203,6 +1203,8 @@ impl Engine {
         out
     }
 
+    /// A gap below zero is a join inside a phrase, where nothing is written: the two takes' own silence there goes and only the
+    /// gap is left (with it, each join was heard as a stop of a quarter of a second in the middle of a phrase).
     fn stitch(&self, segments: Vec<(Vec<f32>, f64)>) -> Vec<f32> {
         if segments.is_empty() {
             return Vec::new();
@@ -1211,7 +1213,12 @@ impl Engine {
         let target = if levels.is_empty() { 0.0 } else { median(&mut levels) };
         let f = ((0.008 * RATE as f64) as usize).max(1);
         let mut out = Vec::new();
-        for (mut p, gap) in segments {
+        let joined: Vec<bool> = segments.iter().map(|(_, g)| *g < 0.0).chain([false]).collect();
+        for (i, (mut p, gap)) in segments.into_iter().enumerate() {
+            let gap = gap.abs();
+            if joined[i] || joined[i + 1] {
+                p = trim_join(p, joined[i], joined[i + 1]);
+            }
             let r = rms(&p);
             if r > 1e-6 && target > 1e-6 {
                 let g = (target / r).clamp(0.4, 2.5) as f32;
@@ -1797,7 +1804,8 @@ impl Engine {
         for (si, (_, plan, _)) in sentences.iter().enumerate() {
             for (pi, (phrase, pgap)) in plan.iter().enumerate() {
                 for (ci, chunk) in chunker.chunk_phonemes(strip(phrase)).into_iter().enumerate() {
-                    let gap = if pi == 0 && ci == 0 { 0.0 } else if ci == 0 { *pgap * comma_pause() } else { CHUNK_GAP * comma_pause() };
+                    // (below zero: a join where nothing is written, see `stitch`; the pause chosen for commas is not for it)
+                    let gap = if pi == 0 && ci == 0 { 0.0 } else if ci > 0 { -CHUNK_GAP } else if *pgap == JOIN_GAP { -JOIN_GAP } else { *pgap * comma_pause() };
                     jobs.push((si, pi, chunk, gap));
                 }
             }
@@ -1875,7 +1883,7 @@ impl Engine {
                         for k in 0..phrase_chunks.len() {
                             let pi = phrase_chunks[k].0;
                             let is_phrase_end = k + 1 < phrase_chunks.len() && phrase_chunks[k + 1].0 != pi;
-                            if is_phrase_end && pi + 1 < n_phrases {
+                            if is_phrase_end && pi + 1 < n_phrases && phrase_chunks[k + 1].2 >= 0.0 {
                                 let audio_chunk = std::mem::take(&mut phrase_chunks[k].1);
                                 phrase_chunks[k].1 = prosody::shape_clause(audio_chunk, RATE);
                             }
@@ -2093,6 +2101,19 @@ fn has_latent_stutter(latents: &[Vec<f32>]) -> bool {
         }
     }
     false
+}
+
+/// The quiet edge of a take taken off at the start and / or the end; a little is left, so a soft first or last consonant stays
+fn trim_join(p: Vec<f32>, start: bool, end: bool) -> Vec<f32> {
+    let h = RATE / 200;
+    let levels: Vec<f64> = p.chunks(h).map(rms).collect();
+    let mut sorted = levels.clone();
+    sorted.sort_by(f64::total_cmp);
+    let floor = sorted.get(sorted.len() * 9 / 10).copied().unwrap_or(0.0) * 0.03;
+    let (Some(a), Some(b)) = (levels.iter().position(|l| *l > floor), levels.iter().rposition(|l| *l > floor)) else { return p };
+    let from = if start { a.saturating_sub(2) * h } else { 0 };
+    let to = if end { ((b + 5) * h).min(p.len()) } else { p.len() };
+    if to <= from + RATE / 10 { p } else { p[from..to].to_vec() }
 }
 
 fn window_mean(x: &[f32], w: usize) -> Vec<f32> {
@@ -2440,5 +2461,25 @@ mod decoder_window_check {
         assert!(audio.iter().all(|v| v.is_finite()));
         frames.push(vec![0.12; engine.ldim]);
         assert_eq!(engine.decode_all(&frames, &|| false).unwrap_err(), "speech decoder context limit exceeded");
+    }
+}
+
+#[cfg(test)]
+mod join_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_quiet_edge_at_a_join_goes() {
+        let ms = RATE / 1000;
+        let voice = |n: usize| (0..n * ms).map(|i| (i as f32 * 0.05).sin() * 0.3).collect::<Vec<f32>>();
+        let take: Vec<f32> = [vec![0.0; 150 * ms], voice(400), vec![0.0; 200 * ms]].concat();
+        let both = trim_join(take.clone(), true, true).len() / ms;
+        assert!((400..=440).contains(&both), "{both} ms");
+        let end = trim_join(take.clone(), false, true).len() / ms;
+        assert!((550..=590).contains(&end), "{end} ms");
+        assert_eq!(trim_join(take.clone(), false, false).len(), take.len());
+        // nothing but silence, or a very short sound: left as it is
+        assert_eq!(trim_join(vec![0.0; 300 * ms], true, true).len(), 300 * ms);
+        assert_eq!(trim_join(Vec::new(), true, true).len(), 0);
     }
 }

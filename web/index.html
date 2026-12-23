@@ -689,14 +689,16 @@
       <label class="check"><input id="poetryMode" type="checkbox"><span>حالت شعر (خواندن مصراع‌به‌مصراع با ریتم آرام‌تر)<br><span class="hint">برای کتاب‌های شعر و غزل: هر مصراع را جداگانه، با سرعت کمی آرام‌تر و مکث منظم می‌خواند.</span></span></label>
       <label class="check"><input id="showWaitReason" type="checkbox"><span>نمایش علت آماده‌سازی یا مکث هنگام شروع خواندن<br><span class="hint">نشان می‌دهد برنامه در حال آماده‌سازی صدا، ترجمه یا تشخیص متن است (مناسب برای دسترس‌پذیری).</span></span></label>
       <label class="check"><input id="smoothExtra" type="checkbox"><span>آماده‌سازی بیشتر قبل از خواندن (برای مکث کمتر)<br><span class="hint">صدای آغازین بیشتری آماده می‌شود. اگر ساخت صدا روی دستگاه از پخش کندتر باشد، ممکن است مکث باقی بماند.</span></span></label>
-      <div id="androidReadAhead">
+      <div id="readAheadBox">
         <span class="lbl">آماده‌سازی صدای خواندن</span>
         <div class="hlpick grid2" role="radiogroup" aria-label="زمان آماده‌سازی صدای خواندن">
           <label><input type="radio" name="readAhead" value="now"><span>شروع سریع؛ ممکن است برای ساخت صدا مکث کند</span></label>
-          <label><input type="radio" name="readAhead" value="pages"><span>شروع روان‌تر؛ آماده‌سازی کوتاه و پیوسته</span></label>
-          <label><input type="radio" name="readAhead" value="all"><span>آماده‌سازی همهٔ صفحه‌های باقی‌مانده پیش از پخش</span></label>
+          <label><input type="radio" name="readAhead" value="page"><span>اول کل صفحه آماده شود، بعد خوانده شود</span></label>
+          <label class="phone-only"><input type="radio" name="readAhead" value="pages"><span>شروع روان‌تر؛ آماده‌سازی کوتاه و پیوسته</span></label>
+          <label class="phone-only"><input type="radio" name="readAhead" value="all"><span>آماده‌سازی همهٔ صفحه‌های باقی‌مانده پیش از پخش</span></label>
         </div>
-        <span class="hint">«شروع روان‌تر» چند جمله را روی همین دستگاه آماده می‌کند و ساخت صدا را هنگام پخش ادامه می‌دهد؛ دستگاه کند ممکن است باز هم مکث کند. گزینهٔ سوم از جای فعلی تا پایان کتاب را پیش از پخش آماده می‌کند. اگر ادامهٔ خودکار خاموش باشد، فقط همین صفحه آماده می‌شود. برای کتاب بلند، انتظار ممکن است چند ساعت طول بکشد. فایل موقت در پایان یا توقف پاک می‌شود.</span>
+        <span class="hint">«اول کل صفحه آماده شود»: برای دستگاه کند. صدای صفحه پیش از شروع ساخته می‌شود تا میان جمله‌ها مکث نیفتد؛ صفحه‌ی بعد هنگام شنیدن همین صفحه آماده می‌شود. صفحه‌ی خیلی بلند پس از چند دقیقه صدای آماده شروع می‌شود.</span>
+        <span class="hint phone-only">«شروع روان‌تر» چند جمله را روی همین دستگاه آماده می‌کند و ساخت صدا را هنگام پخش ادامه می‌دهد؛ دستگاه کند ممکن است باز هم مکث کند. گزینهٔ آخر از جای فعلی تا پایان کتاب را پیش از پخش آماده می‌کند. اگر ادامهٔ خودکار خاموش باشد، فقط همین صفحه آماده می‌شود. برای کتاب بلند، انتظار ممکن است چند ساعت طول بکشد. فایل موقت در پایان یا توقف پاک می‌شود.</span>
         <div id="batteryOptBox" hidden>
           <span class="hint">محدودیت باتری اندروید می‌تواند خواندن در پس‌زمینه یا ساخت MP3 طولانی را متوقف کند. در تنظیمات گوشی، باتری «کتاب‌خوان» را روی نامحدود (Unrestricted) بگذارید.</span>
           <button type="button" id="batteryOptBtn">باز کردن تنظیمات باتری</button>

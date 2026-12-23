@@ -273,6 +273,8 @@ public final class ReadService extends Service {
             // (at the very beginning of the book: says the first sentence again)
         }
         JSONObject q = new JSONObject(r.request.toString()).put("page", toPage).put("para", toPara).put("start", toStart)
+            // (a step moves at once: it does not wait for the whole page again)
+            .put("readAhead", "page".equals(r.request.optString("readAhead")) ? "now" : r.request.optString("readAhead", "now"))
             .put("exact", false).put("reason", reason != null ? reason : dir > 0 ? "رفتن به جمله‌ی بعد…" : dir < 0 ? "رفتن به جمله‌ی قبل…" : "تکرار جمله…");
         final int newPage = toPage, newPara = toPara, newStart = toStart;
         CountDownLatch done = new CountDownLatch(1);
@@ -431,6 +433,10 @@ public final class ReadService extends Service {
         volatile int waitProgress = -1;
         volatile int needPicturePage = 0;
         volatile File cacheFile;
+        // («اول کل صفحه آماده شود»: the page whose sound is being made before any of it is heard, 0 when none; how far, in %)
+        volatile int gatherPage, gathered;
+        // letters before each paragraph of a page, and in all: to say how much of it is ready
+        final java.util.concurrent.ConcurrentHashMap<Integer, int[]> pageLetters = new java.util.concurrent.ConcurrentHashMap<>();
         volatile String failureMessage;
         volatile AudioTrack track;
         Thread feeder, player;
@@ -665,6 +671,11 @@ public final class ReadService extends Service {
                     JSONArray paras = result.getJSONArray("paragraphs");
                     pageDone = !translating || result.optBoolean("done", true);
                     int totalParas = result.optInt("total", paras.length());
+                    if (pageDone && q.optBoolean("eachPage")) {
+                        int[] letters = new int[paras.length() + 1];
+                        for (int p = 0; p < paras.length(); p++) letters[p + 1] = letters[p] + paras.getString(p).length();
+                        r.pageLetters.put(page, letters);
+                    }
                     if (translating && !pageDone && paras.length() <= fedPara) {
                         if (beginning || bufferedSeconds(r) < 1.0) {
                             r.phase = "loading_page";
@@ -707,7 +718,7 @@ public final class ReadService extends Service {
                     }
                     if (!pageDone && !r.cancelled) Thread.sleep(120);
                 }
-                if (!"now".equals(q.optString("readAhead", "now"))) {
+                if (q.optBoolean("eachPage") || !"now".equals(q.optString("readAhead", "now"))) {
                     final int boundaryPage = page;
                     FutureTask<Sound> pageEnd = new FutureTask<>(() -> { Sound s = new Sound(); s.page = boundaryPage; s.endOfPage = true; return s; });
                     pageEnd.run();
@@ -723,12 +734,44 @@ public final class ReadService extends Service {
             }
         } catch (InterruptedException ignored) { } catch (Exception e) { android.util.Log.w("KhanaRead", "feed error: " + e.getClass().getSimpleName()); fail(r); }
     }
+    /** Says that a whole page is being prepared; not while the page before is still heard. */
+    private static void showGather(Run r, boolean initial) {
+        if (r.paused || r.needPicturePage > 0 || (!initial && trackSecondsAhead(r) > 0.3)) return;
+        boolean known = r.pageLetters.containsKey(r.gatherPage);
+        // (at the start a page still being translated or loaded has its own words for it, from the feeder)
+        if (initial && !known) return;
+        r.phase = "preparing_pages";
+        r.waitProgress = known ? r.gathered : -1;
+        r.waitReason = "در حال آماده‌سازی همه‌ی صفحه‌ی " + Widget.digits(r.gatherPage) + " پیش از خواندن…";
+    }
+    /** Takes the sounds of a whole page, up to its end or ten minutes of sound (about 30 MB), so that it is heard without waiting. */
+    private void gatherPage(Run r, ArrayDeque<Sound> ready, int page, boolean initial) throws Exception {
+        r.gatherPage = page; r.gathered = 0;
+        try {
+            double seconds = 0;
+            int from = -1;
+            while (!r.cancelled && seconds < 600) {
+                Sound s = nextSound(r, initial);
+                if (s == null) return;
+                ready.addLast(s);
+                if (s.endOfPage || s.endOfBook) return;
+                seconds += s.duration + s.gap;
+                int[] letters = r.pageLetters.get(s.page);
+                if (letters != null && s.para >= 0 && s.para < letters.length - 1) {
+                    if (from < 0) from = letters[s.para] + s.start;
+                    r.gathered = Math.max(0, Math.min(99, (letters[s.para] + s.end - from) * 100 / Math.max(1, letters[letters.length - 1] - from)));
+                }
+                showGather(r, initial);
+            }
+        } finally { r.gatherPage = 0; }
+    }
     private Sound nextSound(Run r, boolean initialBuffer) throws Exception {
         while (!r.cancelled) {
             Future<Sound> candidate = r.queue.poll(180, TimeUnit.MILLISECONDS);
             if (candidate == null) {
                 if (!initialBuffer) pauseTrackBeforeUnderrun(r);
-                if (!r.paused) {
+                if (r.gatherPage > 0) showGather(r, initialBuffer);
+                else if (!r.paused) {
                     r.phase = initialBuffer ? "preparing_buffer" : "buffering";
                     if (!initialBuffer) r.waitProgress = -1;
                     if (r.waitReason == null || r.waitReason.isEmpty()) {
@@ -747,7 +790,8 @@ public final class ReadService extends Service {
                     if (sound == null) skipClause = true;
                 } catch (TimeoutException ignored) {
                     if (!initialBuffer) pauseTrackBeforeUnderrun(r);
-                    if (!r.paused) {
+                    if (r.gatherPage > 0) showGather(r, initialBuffer);
+                    else if (!r.paused) {
                         r.phase = initialBuffer ? "preparing_buffer" : "buffering";
                         if (!initialBuffer) r.waitProgress = -1;
                         if (initialBuffer) r.waitReason = "در حال آماده‌سازی صدای شروع…";
@@ -842,7 +886,11 @@ public final class ReadService extends Service {
 
             // A short rolling runway gives synthesis time to catch up without making users wait
             // for the entire book. Once playback starts, the feeder keeps filling the bounded queue.
-            if (!preparePages) {
+            if ("page".equals(readAhead)) {
+                r.phase = "preparing_pages";
+                r.waitProgress = -1;
+                gatherPage(r, ready, r.request.getInt("page"), true);
+            } else if (!preparePages) {
                 final boolean longerRunway = "pages".equals(readAhead) || "extra".equals(r.request.optString("smoothBuffer"));
                 final double targetSeconds = longerRunway ? 4.5 : 2.5;
                 final int targetClauses = longerRunway ? 2 : 1;
@@ -892,7 +940,15 @@ public final class ReadService extends Service {
                     else sound = nextSound(r, false);
                 }
                 if (r.cancelled || sound == null) break;
-                if (sound.endOfPage) { sound.wipe(); continue; }
+                if (sound.endOfPage) {
+                    sound.wipe();
+                    // (not when the sleep timer stops at the next page)
+                    if (r.request.optBoolean("eachPage") && !"all".equals(readAhead) && ready.isEmpty() && (sleepUntilPage == 0 || sound.page + 1 < sleepUntilPage)) {
+                        gatherPage(r, ready, sound.page + 1, false);
+                        waitFrom = SystemClock.elapsedRealtime();
+                    }
+                    continue;
+                }
                 long waited = SystemClock.elapsedRealtime() - waitFrom;
                 // Resume with the next verified segment as soon as it is ready. Gathering
                 // additional segments here prolongs silence after an underrun; the feeder
