@@ -24,7 +24,7 @@ grep -v '^#' MODELS.sha256 | shasum -a 256 -c | grep -vc ': OK$'   # 0 = all fil
 
 ## 3. Reproducibly Build & Compare Android APKs
 
-`android/build.sh` pins timestamps (`SOURCE_DATE_EPOCH=1762128000`, `TZ=UTC`, `LC_ALL=C`), sorts archive entries, strips local `$HOME` paths (`--remap-path-prefix`), uses vendored Rust crates (`vendor/crates`), and uses deterministic R8/aapt2/zipalign settings:
+`android/build.sh` pins timestamps (`SOURCE_DATE_EPOCH=1762128000`, `TZ=UTC`, `LC_ALL=C`), sorts archive entries, strips local `$HOME` paths (`--remap-path-prefix`), uses vendored Rust crates (`vendor/crates`), compiles the Kotlin shell with one fixed compiler (Kotlin 2.4.0, in `android/toolchain/kotlinc`), and uses deterministic R8/aapt2/zipalign settings:
 
 ```bash
 export KHANA_ANDROID_SIGNING_DIR="/path/to/test-or-release-keystore"

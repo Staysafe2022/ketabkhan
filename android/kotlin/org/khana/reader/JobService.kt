@@ -1,0 +1,121 @@
+package org.khana.reader
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+
+/**
+ * While an MP3 or a translated PDF is being made (hours for a book), the phone stays awake (not the
+ * screen) and Android keeps the app running: a foreground service with a partial wake lock, as the
+ * Mac app holds an IOKit power assertion. It ends itself when the Rust core has no job running, after
+ * taking the finished files into Download.
+ */
+internal class JobService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var lock: PowerManager.WakeLock? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val ch = NotificationChannel(CHANNEL, "ساختن MP3 و PDF", NotificationManager.IMPORTANCE_LOW)
+        ch.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+        ch.setShowBadge(false)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("کتاب‌خوان")
+            .setContentText("در حال ساختن فایل صوتی یا PDF…")
+            .setContentIntent(open)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setOngoing(true)
+            .build()
+        // («special use»: a job can take longer than the 6 hours Android 15 and newer allow a data-sync
+        // or media-processing service)
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        else startForeground(1, n)
+        // The foreground job owns this lock until onDestroy, including after the screen turns off.
+        lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "khana:job").also { it.acquire() }
+        MainActivity.setKeepScreenOn(true)
+        handler.postDelayed(::check, CHECK_MS)
+    }
+
+    private fun check() {
+        Thread({
+            tellBattery()
+            tellHeat()
+            if (!Server.isLocked()) Exporter.drain(this)
+            if (Native.busy()) {
+                MainActivity.setKeepScreenOn(true)
+                handler.postDelayed(::check, CHECK_MS)
+            } else {
+                if (!Server.isLocked()) Exporter.drain(this)
+                // (1.29 deep check: asked again on the main thread; a job started in between kept its service)
+                handler.post { if (Native.busy()) handler.postDelayed(::check, CHECK_MS) else stopSelf() }
+            }
+        }, "khana-job-check").start()
+    }
+
+    /** The battery's state for the core: a long job waits while it is at 20 % or less and not charging (tts::wait_for_power). */
+    private fun tellBattery() {
+        try {
+            val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return
+            val level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            if (level < 0 || scale <= 0) return
+            val charging = b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            Native.send("POST", "/api/power", "percent=${100 * level / scale}&charging=${if (charging) 1 else 0}", Native.token(), Native.utf8("{}"))
+        } catch (_: Throwable) {
+            // (no battery state: the job goes on)
+        }
+    }
+
+    /** Refresh thermal state for an hours-long export even when its Activity is stopped. */
+    private fun tellHeat() {
+        if (Build.VERSION.SDK_INT < 29) return
+        try {
+            val status = getSystemService(PowerManager::class.java).currentThermalStatus
+            Native.send("POST", "/api/heat", "level=${MainActivity.heatLevel(status)}", Native.token(), Native.utf8("{}"))
+        } catch (_: Throwable) {
+            // Keep the last known state if this Android device has no thermal service.
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+
+    /** 1.29: Khana closed by the owner (swiped away): the file being made is not finished in the background (the owner's wish). */
+    override fun onTaskRemoved(root: Intent?) {
+        stopSelf()
+        Closed.endSoon()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        MainActivity.setKeepScreenOn(false)
+        lock?.let { if (it.isHeld) it.release() }
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        private const val CHANNEL = "jobs"
+        private const val CHECK_MS = 3000L
+
+        fun start(ctx: Context) {
+            ctx.startForegroundService(Intent(ctx, JobService::class.java))
+        }
+    }
+}

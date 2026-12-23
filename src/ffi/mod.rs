@@ -8,7 +8,7 @@
 //! - Apple Vision (OCR) through native/vision.m, IOKit (keeping the Mac awake) and CoreText (the
 //!   translated PDF, native/typeset.c): Apple's own system frameworks, with no Rust versions.
 //! (PDFs are read by pdf.js in the window's sandboxed frame, not here.)
-//! - On Android: the Java shell's calls into the app (jni.rs, byte arrays in and out only); there
+//! - On Android: the Kotlin shell's calls into the app (jni.rs, byte arrays in and out only); there
 //!   Apple's frameworks are not used (platform.rs says what the shell does instead).
 //!
 //! Rules kept in this folder: each `unsafe` block has a SAFETY note; every pointer a library hands

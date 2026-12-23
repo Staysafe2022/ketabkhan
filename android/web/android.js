@@ -2,7 +2,7 @@
 /* Ketab Khan on Android: the Mac app's reader page (app.js) unchanged, with the few differences of
    the phone. Loaded after app.js only on Android (src/app.rs adds it to the page there).
 
-   Requests: Android's WebView answers the page's requests inside the app (the Java shell hands them
+   Requests: Android's WebView answers the page's requests inside the app (the Kotlin shell hands them
    to the same Rust code as the Mac window; there is no network), but it does not pass a request's
    body on. So a body goes first through a private message channel the shell gives this page (and
    only this page: the pdf.js frame never has it), in pieces, and the request then names it. */
@@ -108,7 +108,7 @@
     f.append(lab, tip);
     forget.parentNode.insertBefore(f, forget);
 
-    // «باز کردن با» and «هم‌رسانی» from other apps (Opened.java): off unless the reader switches it on here. The phone itself keeps
+    // «باز کردن با» and «هم‌رسانی» from other apps (Opened.kt): off unless the reader switches it on here. The phone itself keeps
     // this switch (not the settings, nor a backup), so it is asked each time the settings are opened.
     const share = document.createElement("div");
     share.className = "field";

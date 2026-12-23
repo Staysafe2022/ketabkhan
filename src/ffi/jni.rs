@@ -1,4 +1,4 @@
-//! The Java shell's calls into the app (android/java/org/khana/reader/Native.java). Only byte arrays
+//! The Android shell's calls into the app (android/kotlin/org/khana/reader/Native.kt). Only byte arrays
 //! cross: each is copied into Rust memory at once, and every answer is a new Java byte array. What
 //! the calls do is safe Rust in crate::android; this file only moves bytes and keeps a panic from
 //! crossing into Java.

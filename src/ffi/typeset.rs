@@ -21,7 +21,7 @@ pub enum Block<'a> {
 }
 
 /// The blocks as records: each a kind byte ('T', 'S', 'H', 'P') and its UTF-8 text, separated by
-/// 0x1E (on Android the Java shell lays these out, android/java/.../FarsiPdf.java).
+/// 0x1E (on Android the Kotlin shell lays these out, android/kotlin/.../FarsiPdf.kt).
 pub fn records(blocks: &[Block]) -> Vec<u8> {
     let mut recs = Vec::new();
     for b in blocks {

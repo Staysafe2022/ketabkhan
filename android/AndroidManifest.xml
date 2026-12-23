@@ -60,9 +60,9 @@
             </intent-filter>
         </activity>
 
-        <!-- «باز کردن با» and «هم‌رسانی» from other apps. Off as installed; Settings › امنیت switches it on and off (Opened.java).
+        <!-- «باز کردن با» and «هم‌رسانی» from other apps. Off as installed; Settings › امنیت switches it on and off (Opened.kt).
              Only content:// (a file another app lends), no file:// and no web address; only the types the app reads (README.md),
-             the same list as in Opened.java. -->
+             the same list as in Opened.kt. -->
         <activity-alias
             android:name="org.khana.reader.OpenWith"
             android:targetActivity="org.khana.reader.MainActivity"

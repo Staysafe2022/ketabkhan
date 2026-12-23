@@ -1,6 +1,6 @@
 //! A file another program hands to the app: Finder's «Open With», the Dock icon and `open -a` on the Mac, the first argument on
 //! Windows. Only its path waits here. The page asks for the file itself (`POST /api/opened`) and gets it once; it cannot name a path
-//! of its own, and the app lock refuses the request until the reader has unlocked. (The Android shell keeps its own: Opened.java.)
+//! of its own, and the app lock refuses the request until the reader has unlocked. (The Android shell keeps its own: Opened.kt.)
 
 use serde_json::{json, Value};
 use std::ffi::OsString;

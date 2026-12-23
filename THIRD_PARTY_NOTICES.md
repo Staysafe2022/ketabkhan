@@ -99,6 +99,7 @@ download carries exactly these files. Model files are data (numbers and tables);
 | [Vosk](https://github.com/alphacep/vosk-api) | Language data and listening checks | Alpha Cephei | Apache 2.0 |
 | [LAME](https://lame.sourceforge.io/) | Saving MP3s | The LAME project | LGPL, source and licence in `vendor/lame` |
 | [Vazirmatn](https://github.com/rastikerdar/vazirmatn) | The Farsi font | Saber Rastikerdar | SIL Open Font License 1.1 |
+| [Kotlin standard library](https://github.com/JetBrains/kotlin) 2.4.0 | The parts of it that the Android app's Kotlin code uses | JetBrains and contributors | Apache 2.0 |
 | Rust libraries | See `Cargo.lock` for the full list and versions | Their authors | Mainly MIT and Apache 2.0, some Zlib, Unicode-3.0 and MPL-2.0 |
 
 ## Using a voice

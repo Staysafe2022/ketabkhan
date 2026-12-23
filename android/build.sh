@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the new Android app (arm64 phones, Android 8 or newer).
-# No Gradle: the Rust core (libkhana.so) with cargo and the NDK, the Java shell with javac and d8,
-# the APK with aapt2, zipalign and apksigner. Everything it uses is in android/toolchain (JDK 17,
+# No Gradle: the Rust core (libkhana.so) with cargo and the NDK, the Kotlin shell with kotlinc and R8,
+# the APK with aapt2, zipalign and apksigner. Everything it uses is in android/toolchain (JDK 17, Kotlin 2.4.0,
 # Android SDK platform 37 and build-tools 35, NDK r27c, CTranslate2 4.9.4's source); nothing is fetched while building.
 # Reproducible, as GrapheneOS builds its apps: the same sources and toolchain give the same APK, byte
 # for byte (fixed times, a sorted order of the added files, no build paths in the Rust code; R8,
@@ -63,27 +63,26 @@ fi
 (cd "$ROOT" && cargo rustc --locked --release --lib --target aarch64-linux-android --crate-type cdylib "${VENDOR_ARGS[@]+"${VENDOR_ARGS[@]}"}")
 "$NDKB/llvm-strip" --strip-unneeded -o "$OUT/jniLibs/arm64-v8a/libkhana.so" "$ROOT/target/aarch64-linux-android/release/libkhana.so"
 
-# 3. the Java shell
+# 3. the Kotlin shell
 rm -rf "$OUT/classes" "$OUT/dex"
 mkdir -p "$OUT/classes" "$OUT/dex"
-JAVA_SRC="$HERE/java/org/khana/reader"
+KT="$T/kotlinc/lib"
+KT_SRC="$HERE/kotlin"
 if [ -n "${KHANA_DEV:-}" ] && [ -z "${KHANA_PUBLIC:-}" ]; then
-  # (KHANA_DEV=1: a developer's build with the speed test and UI checks; never for distribution: its APK is named KetabKhan-dev.apk)
-  JAVA_SRC="$OUT/java-dev"
-  rm -rf "$JAVA_SRC"; mkdir -p "$JAVA_SRC"
-  cp "$HERE"/java/org/khana/reader/*.java "$JAVA_SRC/"
-  sed -i '' 's/static final boolean DEV_TOOLS = false;/static final boolean DEV_TOOLS = true;/' "$JAVA_SRC/MainActivity.java"
-  grep -q 'DEV_TOOLS = true;' "$JAVA_SRC/MainActivity.java" || { echo "DEV_TOOLS switch not found"; exit 1; }
+  # (KHANA_DEV=1: a developer's build whose page can be driven over USB, for tests/screens; never for distribution: its APK is named KetabKhan-dev.apk)
+  KT_SRC="$OUT/kotlin-dev"
+  rm -rf "$KT_SRC"; cp -R "$HERE/kotlin" "$KT_SRC"
+  sed -i '' 's/const val DEV_TOOLS = false$/const val DEV_TOOLS = true/' "$KT_SRC/org/khana/reader/MainActivity.kt"
+  grep -q 'const val DEV_TOOLS = true$' "$KT_SRC/org/khana/reader/MainActivity.kt" || { echo "DEV_TOOLS switch not found"; exit 1; }
+else
+  # (any other build: that door is shut in the source itself, and the compiler leaves its code out)
+  grep -q 'const val DEV_TOOLS = false$' "$KT_SRC/org/khana/reader/MainActivity.kt" || { echo "DEV_TOOLS IS ON IN THE SOURCE"; exit 1; }
 fi
-if [ -n "${KHANA_PUBLIC:-}" ]; then
-  # (the public download: the developer's USB tests are compiled out, so no other app on the phone can start them)
-  JAVA_SRC="$OUT/java-public"
-  rm -rf "$JAVA_SRC"; mkdir -p "$JAVA_SRC"
-  cp "$HERE"/java/org/khana/reader/*.java "$JAVA_SRC/"
-  sed -i '' 's/static final boolean DEV_TOOLS = true;/static final boolean DEV_TOOLS = false;/' "$JAVA_SRC/MainActivity.java"
-  grep -q 'DEV_TOOLS = false;' "$JAVA_SRC/MainActivity.java" || { echo "DEV_TOOLS switch not found"; exit 1; }
-fi
-javac --release 11 -Xlint:-options -encoding UTF-8 -classpath "$JAR" -d "$OUT/classes" "$JAVA_SRC"/*.java
+# (no checks of what the system hands over: they would put the names of our parameters into the app; the sources take null where it can come)
+java -cp "$KT/kotlin-compiler.jar:$KT/kotlin-stdlib.jar:$KT/kotlin-script-runtime.jar:$KT/kotlin-reflect.jar:$KT/kotlinx-coroutines-core-jvm.jar:$KT/annotations-13.0.jar" \
+  org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -Werror -jvm-target 11 \
+  -Xno-param-assertions -Xno-call-assertions -Xno-receiver-assertions \
+  -cp "$KT/kotlin-stdlib.jar:$JAR" -d "$OUT/classes" "$KT_SRC"
 jar cf "$OUT/classes.jar" -C "$OUT/classes" .
 
 # 4. the assets: the reader page (as on the Mac, plus android.js), the models, the PDF font
@@ -153,13 +152,16 @@ PG_PUBLIC=()
 if [ -z "${KHANA_DEV:-}" ] || [ -n "${KHANA_PUBLIC:-}" ]; then
   PG_PUBLIC=(--pg-conf "$HERE/proguard-public.pro")
 fi
-java -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api "$API" --lib "$JAR" \
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api "$API" --lib "$JAR" --lib "$KT/annotations-13.0.jar" \
   --pg-conf "$OUT/aapt-rules.pro" --pg-conf "$HERE/proguard-rules.pro" "${PG_PUBLIC[@]+"${PG_PUBLIC[@]}"}" --pg-map-output "$OUT/mapping.txt" \
-  --output "$OUT/dex" "$OUT/classes.jar"
+  --output "$OUT/dex" "$OUT/classes.jar" "$KT/kotlin-stdlib.jar"
+# (only classes.dex is packed below: a second one would be missing from the app)
+[ ! -e "$OUT/dex/classes2.dex" ] || { echo "MORE THAN ONE classes.dex"; exit 1; }
+python3 -I "$HERE/tools/check_calls.py" "$BT/dexdump" "$SDK/platforms/android-37.0/data/api-versions.xml" "$OUT/dex/classes.dex" "$API"
 if [ -z "${KHANA_DEV:-}" ] || [ -n "${KHANA_PUBLIC:-}" ]; then
-  # (checked, not hoped: no reference to Android's log, nor to the developer's tests, is left in non-dev code)
+  # (checked, not hoped: no reference to Android's log, nor to the developer's door into the page, is left in non-dev code)
   if LC_ALL=C grep -q -a 'Landroid/util/Log;' "$OUT/dex/classes.dex"; then echo "RELEASE BUILD STILL CALLS android.util.Log"; exit 1; fi
-  if LC_ALL=C grep -q -a 'KhanaBench' "$OUT/dex/classes.dex"; then echo "RELEASE BUILD STILL HAS THE DEVELOPER TESTS"; exit 1; fi
+  if LC_ALL=C grep -q -a 'setWebContentsDebuggingEnabled' "$OUT/dex/classes.dex"; then echo "RELEASE BUILD CAN STILL BE DRIVEN OVER USB"; exit 1; fi
 fi
 mkdir -p "$OUT/extra/lib"
 rm -rf "$OUT/extra/lib/arm64-v8a"
