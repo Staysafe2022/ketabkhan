@@ -1,5 +1,6 @@
 #!/bin/bash
 # The screen tests on this Mac: the real page, the real core, at three sizes at the same time (a window, a phone, a phone held sideways).
+# The last one has scroll bars that always show, as on a Mac with a mouse (and as on GitHub): they take room from the page.
 #   tests/screens/mac.sh [only]     (a part of a test's name)
 # KHANA_TEST_SHOTS=folder: a picture of each screen that failed. KHANA_TEST_LOG=file: every test's line, with its time.
 # Needs target/release/khana-cli (cargo build --release), the models and the libraries. Uses empty folders of its own, no real data.
@@ -15,9 +16,10 @@ port=${KHANA_TEST_PORT:-18765}
 for size in "1100 800" "390 844" "844 390"; do
   read -r w h <<< "$size"
   mkdir -p "$W/$w/Downloads"
+  bars=(); [ "$w" = 844 ] && bars=(-AppleShowScrollBars Always)
   HOME="$W/$w" KHANA_LIBRARY_DIR="$W/$w/Downloads" ./target/release/khana-cli serve $port 2> "$W/$w.serve" & pids+=($!)
   (for _ in $(seq 100); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.1; done
-   "$W/run" "http://127.0.0.1:$port/" tests/screens/screens.js "$w" "$h" "${1:-}") > "$W/$w.out" 2>&1 & runs+=($!)
+   "$W/run" "http://127.0.0.1:$port/" tests/screens/screens.js "$w" "$h" "${1:-}" ${bars[@]+"${bars[@]}"}) > "$W/$w.out" 2>&1 & runs+=($!)
   port=$((port + 1))
 done
 bad=0

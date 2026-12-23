@@ -6345,14 +6345,6 @@ window.khanaBack = function () {
   return false;
 };
 
-// Keep the last lines of a document and transient messages above the entire player on every screen size.
-if (typeof ResizeObserver !== "undefined") {
-  const dockObserver = new ResizeObserver(() => {
-    document.documentElement.style.setProperty("--dock-height", Math.ceil($("docTools").getBoundingClientRect().height) + "px");
-  });
-  dockObserver.observe($("docTools"));
-}
-
 // Track the visual viewport rather than hiding editing controls behind the soft keyboard.
 (function () {
   let normalHeight = window.innerHeight;
@@ -6455,7 +6447,8 @@ function askConfirm(message) {
   });
 }
 
-// Keep --dock-height synced to the live bottom player height so text never hides under it on any screen/orientation.
+// Keep --dock-height synced to the live bottom player height so text and messages never hide under it on any screen/orientation.
+// (In the next frame, not at once: the room made at the page's end can bring a scroll bar, which narrows the player itself.)
 (function () {
   const dock = $("docTools");
   if (!dock) return;
@@ -6463,7 +6456,7 @@ function askConfirm(message) {
     const h = dock.hidden ? 0 : Math.ceil(dock.getBoundingClientRect().height);
     document.documentElement.style.setProperty("--dock-height", h + "px");
   };
-  if (window.ResizeObserver) new ResizeObserver(syncDockHeight).observe(dock);
+  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(syncDockHeight)).observe(dock);
   addEventListener("resize", syncDockHeight);
   syncDockHeight();
 })();
