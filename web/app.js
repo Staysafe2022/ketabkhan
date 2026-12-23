@@ -36,6 +36,8 @@ const jget = async p => (await api(p)).json();
 const jpost = async (p, body) => (await api(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
 
 const S = { settings: {}, voices: [], doc: null, page: 1, view: "text", paras: [], loadSeq: 0 };
+// The last «close» sent to the app. The next book waits until it is answered: coming late, it shut the book opened after it (an empty page).
+let closing = Promise.resolve();
 // the best group (the reader's own voice and voice 2) comes first in every voice list
 const VOICE_GROUPS = [["best", "مدل‌های صدا"], ["mine", "صدای من"], ["natural", "صداهای دیگر"]];
 // voice 14: the main voice
@@ -1731,6 +1733,7 @@ async function listenToGuide(cards) {
   if (!text) return;
   try {
     stopReading();
+    await closing;
     const d = await (await api("/api/open?source=typed&finglish=0&name=" + encodeURIComponent("راهنمای کتاب‌خوان.txt"), { method: "POST", body: new TextEncoder().encode(text).buffer })).json();
     if (d.error) return toast(d.error);
     resetPdfFrame();
@@ -2242,6 +2245,7 @@ async function openFile(file, images) {
   if (!file) return;
   if (S.opening) return toast("لطفاً صبر کنید تا فایل باز شود.");
   setOpening(true);
+  await closing;
   await leaveParagraph();
   stopReading();
   clearPageImgCache();
@@ -2675,7 +2679,7 @@ addEventListener("drop", e => {
 
 /* ---------------- a file from another app ----------------
    «Open With» and the Dock on the Mac, the first argument on Windows (src/opened.rs), «باز کردن با» and «هم‌رسانی» on Android
-   (Opened.java). The app keeps the file until this page asks for it, and gives it once: a line of JSON, then the bytes. This page
+   (Opened.kt). The app keeps the file until this page asks for it, and gives it once: a line of JSON, then the bytes. This page
    names no address. While the app is locked the answer is no, and the file waits for the password. */
 const opened = { started: false, waiting: true, busy: false };
 const OPENED_PROBLEMS = {
@@ -5855,7 +5859,7 @@ window.syncTypeControls = syncTypeControls;
 function closeCurrentDoc(clearTypedBox = false, toastMsg = "") {
   resetPdfFrame();
   picturesGiven.clear();
-  const wasTyped = !!(S.doc && S.doc.isTyped);
+  const wasTyped = !!(S.doc && S.doc.isTyped), which = S.doc ? "?doc=" + S.doc.id : "";
   stopReading(false);
   if (clearTypedBox || wasTyped) {
     if (clearTypedBox && $("typeText")) $("typeText").value = "";
@@ -5881,7 +5885,7 @@ function closeCurrentDoc(clearTypedBox = false, toastMsg = "") {
   syncChrome();
   setPlayButton();
   syncTypeControls("");
-  jpost("/api/close", {}).catch(() => {});
+  closing = closing.then(() => jpost("/api/close" + which, {})).catch(() => {});
   if (toastMsg) toast(toastMsg);
 }
 if ($("closeDocBtn")) $("closeDocBtn").onclick = () => {
@@ -5901,6 +5905,7 @@ async function openTyped(stayInPanel = false) {
   const fg = $("typeFinglish") && $("typeFinglish").checked ? "1" : "0";
   if (stayInPanel) syncTypeControls("در حال آماده‌سازی صدا…");
   else stopReading();
+  await closing;
   const d = await (await api("/api/open?source=typed&finglish=" + fg + "&name=" + encodeURIComponent("متن من.txt"), { method: "POST", body: new TextEncoder().encode(t).buffer })).json();
   if (d.error) { syncTypeControls(""); toast(d.error); return false; }
   resetPdfFrame();

@@ -1929,7 +1929,8 @@ impl App {
                 Ok(reply_json(&json!({"ok": true})))
             }
             "close_post" => {
-                *self.docs.lock().unwrap() = None;
+                // (the book it names, or whichever is open: coming late, it must not take the book opened after that one)
+                self.docs.lock().unwrap().take_if(|d| q.get("doc").is_none_or(|id| *id == d.id));
                 if let Some(eng) = speech().engine.lock().unwrap().as_ref() {
                     eng.g2p.clear_caches();
                 }
@@ -2697,6 +2698,36 @@ mod tests {
         assert!(!job.error.lock().unwrap().is_empty());
     }
 
+    // an app with no book, no engines, and the lock kept in this file
+    fn app_with(lock: std::path::PathBuf) -> super::App {
+        super::App {
+            token: "token".into(),
+            docs: Default::default(),
+            jobs: Default::default(),
+            engines: std::sync::Arc::new(crate::doc::Engines { ocr: None, translate: None }),
+            lock: crate::lock::Lock::new(lock, crate::lock::now()),
+            opened: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_late_close_leaves_the_book_opened_after_it() {
+        let dir = crate::private_fs::TempDir::new().unwrap();
+        let app = app_with(dir.join("no-lock.json"));
+        let book = || super::open_document("a.txt", "سلام.".as_bytes(), app.engines.clone()).unwrap();
+        let close = |query: &str| {
+            assert_eq!(app.handle("POST", "/api/close", query, Some("token"), b"{}", Path::new(".")).status, 200);
+            app.docs.lock().unwrap().as_ref().map(|d| d.id.clone())
+        };
+        let (first, second) = (book(), book());
+        *app.docs.lock().unwrap() = Some(second.clone());
+        assert_eq!(close(&format!("doc={}", first.id)), Some(second.id.clone()));
+        assert_eq!(close(&format!("doc={}", second.id)), None);
+        // (the shell, when the page is gone, names none)
+        *app.docs.lock().unwrap() = Some(second);
+        assert_eq!(close(""), None);
+    }
+
     #[test]
     fn an_opened_file_waits_behind_the_app_lock_and_the_page_names_no_path() {
         let dir = crate::private_fs::TempDir::new().unwrap();
@@ -2704,26 +2735,18 @@ mod tests {
         std::fs::write(&file, "متن").unwrap();
         // (a lock file that cannot be understood: the app is locked)
         std::fs::write(dir.join("lock.json"), "?").unwrap();
-        let app = |lock: &str| super::App {
-            token: "token".into(),
-            docs: Default::default(),
-            jobs: Default::default(),
-            engines: std::sync::Arc::new(crate::doc::Engines { ocr: None, translate: None }),
-            lock: crate::lock::Lock::new(dir.join(lock), crate::lock::now()),
-            opened: Default::default(),
-        };
         let ask = |app: &super::App, token: &str, query: &str, body: &[u8]| {
             let r = app.handle("POST", "/api/opened", query, Some(token), body, Path::new("."));
             (r.status, String::from_utf8(r.body).unwrap())
         };
 
-        let locked = app("lock.json");
+        let locked = app_with(dir.join("lock.json"));
         locked.opened.offer(vec![file.clone()]);
         let (status, body) = ask(&locked, "token", "", b"");
         assert!(status == 423 && !body.contains("book"), "{status} {body}");
         assert!(String::from_utf8(locked.opened.take()).unwrap().ends_with("متن"), "the file still waits");
 
-        let open = app("no-lock.json");
+        let open = app_with(dir.join("no-lock.json"));
         open.opened.offer(vec![file.clone()]);
         assert_eq!(ask(&open, "another", "", b"").0, 403);
         let (status, body) = ask(&open, "token", "", b"");
