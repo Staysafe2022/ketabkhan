@@ -93,6 +93,14 @@ html.android-reader:root body.has-doc.keyboard-open.editing-text .dock { display
 
 /* the page and speed panels open above the dock: the dock must not clip them (web/app.css clips its corners) */
 .android-reader .dock { overflow: visible; }
+/* (on a phone web/app.css also gives the dock a height limit that scrolls, with a stronger rule than the one above:
+   it cut the open panel off, so its page arrows and speed buttons could not be touched) */
+.android-reader body.has-doc.quick-page-open .dock,
+.android-reader body.has-doc.quick-speed-open .dock { overflow: visible; max-height: none; }
+@media (max-width: 680px) {
+  .android-reader body.has-doc.quick-page-open .dock .pager,
+  .android-reader body.has-doc.quick-speed-open .dock .speedctl { max-block-size: max(120px, calc(var(--visual-height, 100dvh) - var(--dock-height, 110px) - 70px)); overflow-y: auto; }
+}
 
 /* the top bar stays at the top of the screen while the book scrolls (web/app.css makes it scroll away on phones) */
 html.android-reader:root .bar { position: sticky; top: 0; z-index: 50; }

@@ -1206,7 +1206,9 @@ function openPanel(id) {
   panelStack.push($(id));
   syncModalState();
   if (id === "settings") syncBatteryOpt();
-  $(id).querySelector("button,select,input")?.focus();
+  addListenButtons($(id));
+  // (the close button, not «گوش دادن» beside it, is where a window starts)
+  $(id).querySelector("button:not(.listen-set),select,input")?.focus();
 }
 // said by a screen reader, shown nowhere
 function announce(msg) { sayUi(String(msg), { after: true }); const n = $("srLive"); n.textContent = ""; setTimeout(() => { n.textContent = msg; }, 50); }
@@ -1214,6 +1216,7 @@ document.querySelectorAll(".panel").forEach(p => {
   new MutationObserver(() => {
     syncModalState();
     if (!p.hidden) return;
+    if (listeningButton && p.contains(listeningButton)) { stopUiSpeech(); markListening(null); }
     const back = panelOpener.get(p.id);
     panelOpener.delete(p.id);
     if (document.body.classList.contains("locked")) return;
@@ -1796,29 +1799,26 @@ const SHELF = [
 // His friends' books, on a row of their own, grouped by writer (their dates of writing are not known)
 const FRIENDS = [
   ["بهروز دهقانی", [["ملخ‌ها", "friend-01.pdf", 39, "بهروز دهقانی"], ["مقاله‌ها و نقدها", "friend-02.pdf", 24, "بهروز دهقانی"]]],
-  ["علیرضا نابدل", [["آذربایجان و مسئله ملی", "friend-04.pdf", 51, "علیرضا نابدل"], ["آذربایجان و مسئله ملی (اسکن)", "friend-03.pdf", 38, "علیرضا نابدل"]]],
 ];
 // Where each book's text comes from: under it in the list, at the foot of the shelf, and in the line shown when it
 // is opened (the full record is THIRD_PARTY_NOTICES.md)
 const SOURCES = {};
 {
   const from = (text, ...files) => { for (const f of files) SOURCES[typeof f === "number" ? `samad-${String(f).padStart(2, "0")}.pdf` : f] = text; };
-  const wiki = "متن از ویکی‌نبشته (fa.wikisource.org)", kargari = "نشر کارگری سوسیالیستی", site = "PDF از سایت پیشین samadbehrangi.com";
+  const wiki = "متن از ویکی‌نبشته (fa.wikisource.org)", site = "PDF از سایت پیشین samadbehrangi.com";
   from(wiki, 1);
   from(`از کتاب «قصه‌های بهرنگ»؛ ${wiki}`, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 23);
   from(`از کتاب «تلخون»؛ ${wiki}`, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21);
-  from(`${kargari}؛ ${site}`, 22, 33);
+  from(site, 22, 33);
   from(`برگرفته از samad-behrangi.blogspot.com؛ ${site}`, 24);
-  from(`${kargari}؛ ${site} (نسخه‌ی بایگانی اینترنت)`, 25, 26, 27, 28, 29);
+  from(`${site} (نسخه‌ی بایگانی اینترنت)`, 25, 26, 27, 28, 29);
   from("اسکن کتاب چاپی، از ویکی‌انبار (commons.wikimedia.org)", 30);
-  from(`${kargari} (نشر رایگان)`, 31, 32);
+  from("نسخه‌ی رایگان PDF", 31, 32);
   from("اسکن چاپ اول، انتشارات شمس، تبریز، ۱۳۴۸", 34);
   from("چاپ دوم، انتشارات نیل، ۱۳۴۸؛ متن از روی تصویر صفحه‌ها", 35);
   from("چاپ انتشارات نیل، ۱۳۴۸؛ متن از روی تصویر صفحه‌ها", 36);
   from("چاپ انتشارات امیرکبیر، ۱۳۵۷؛ متن از روی تصویر صفحه‌ها", 37);
-  from("مجلد تایپی آثار بهروز دهقانی، گردآوری «فعالین جنبش نوین کمونیستی ایران»", 38, "friend-01.pdf", "friend-02.pdf");
-  from("اسکن جزوه‌ی چاپی، تیر ۱۳۵۲؛ از ویکی‌انبار (commons.wikimedia.org)، برگرفته از آرشیو اسناد اپوزیسیون ایران (iran-archive.com)؛ متن خواندنی زیر تصویرها از روی همین اسکن تایپ شده است", "friend-03.pdf");
-  from("تایپ‌شده از روی اسکن جزوه‌ی چاپی، تیر ۱۳۵۲", "friend-04.pdf");
+  from("مجلد تایپی آثار بهروز دهقانی", 38, "friend-01.pdf", "friend-02.pdf");
   from("siahkal.com، به نقل از «مجموعه‌ی کامل آثار صمد بهرنگی» گردآوری اسد بهرنگی، جلد ۱، ص ۳۵۴", 39);
   from("مقاله‌ی یونس لیثی دریلو، «نامه‌ای فراموش‌شده از صمد بهرنگی به ایرج افشار»، فصلنامه‌ی «مطالعات تاریخ آذربایجان و ترک»، شماره‌ی ۷، بهار ۱۴۰۴", 40);
 }
@@ -1929,6 +1929,16 @@ const SOURCES = {};
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); all[0].focus(); }
     } });
     window.khanaCloseShelf = close;
+  }
+}
+// Samad Behrangi's life on the blackboard: a tap opens it in larger letters, with «گوش دادن» (the tap stays on the
+// board: it does not also show the picture's sentence)
+{
+  const board = $("boardBio");
+  $("bioOpen2").onclick = () => openPanel("bioPanel");
+  if (board) {
+    board.addEventListener("click", e => { e.stopPropagation(); openPanel("bioPanel"); });
+    board.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); });
   }
 }
 
@@ -3503,6 +3513,124 @@ function setSpeakUi(on) {
   if (on) sayUi(`گفتن دکمه‌ها روشن شد. با کلید تب میان دکمه‌ها بروید و با کلید فاصله یا اینتر بزنید. ${cmdWord()} و آی می‌گوید کجا هستید. ${cmdWord()} و شیفت و وی گفتن دکمه‌ها را خاموش می‌کند.`, { now: true, force: true });
   else { stopUiSpeech(); sayUi("گفتن دکمه‌ها خاموش شد.", { now: true, force: true }); }
 }
+/* «گوش دادن» in the settings and the other windows of choices, for someone who cannot see them: each section's name,
+   what it says, what can be chosen and what is chosen now, said in the book's voice over the open window (the book
+   itself is not touched; a book being read is paused). A second press stops. */
+const LISTEN_PANELS = ["settings", "visionPanel", "voicePanel", "togetherPanel", "pairsPanel", "voiceMeterPanel", "aboutPanel", "lockForm", "bioPanel"];
+const LISTEN_ICON = '<svg class="gl-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+function spokenText(el) {
+  const c = el.cloneNode(true);
+  c.querySelectorAll("svg, input, select, textarea, .listen-set, [hidden], [aria-hidden=true]").forEach(x => x.remove());
+  c.querySelectorAll("*").forEach(x => x.after(" "));  // (a name and its tag, side by side, are two words)
+  return uiClean(c.textContent.replace(/«\s*▶\s*»/g, "«پخش»").replace(/[▶●■↺−+]/g, " ")).replace(/\s+([،؛:.!؟»])/g, "$1");
+}
+function spokenParts(root) {
+  const out = [];
+  const add = t => { t = String(t || "").replace(/\s+/g, " ").trim(); if (/[\p{L}\p{N}]/u.test(t)) out.push(/[.!?؟:…]$/.test(t) ? t : t + "."); };
+  const shown = el => !el.hidden && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden";
+  const walk = el => {
+    if (el.matches(".listen-set, .guide-listen, .panel-head, .scale, svg, script, style, [aria-hidden=true]") || !shown(el)) return;
+    if (el.matches("details:not([open])")) { const s = el.querySelector("summary"); if (s) add(`منوی «${spokenText(s)}» بسته است`); return; }
+    if (el.matches("label") && el.querySelector("input[type=checkbox]")) {
+      const c = el.cloneNode(true), hint = c.querySelector(".hint"), more = hint ? spokenText(hint) : "";
+      if (hint) hint.remove();
+      add(`${spokenText(c)}: ${el.querySelector("input[type=checkbox]").checked ? "روشن است" : "خاموش است"}`);
+      add(more);
+      return;
+    }
+    if (el.matches("[role=radiogroup], [role=group], .hlpick")) {
+      // (the choices themselves: a choice's own small buttons, as «▶» on a voice, are left out)
+      let items = [...el.querySelectorAll("label, [role=radio]")].filter(shown);
+      if (!items.length) items = [...el.querySelectorAll("button")].filter(shown);
+      if (items.length) {
+        const name = i => uiClean(i.getAttribute("aria-label") || (i.querySelector("input[aria-label]") || { getAttribute: () => "" }).getAttribute("aria-label") || spokenText(i));
+        add("گزینه‌ها: " + items.map(name).filter(Boolean).join("، "));
+        const chosen = items.filter(i => i.querySelector("input:checked") || i.matches("[aria-checked=true], [aria-pressed=true], .on"));
+        if (chosen.length) add("اکنون: " + chosen.map(name).join("، "));
+        return;
+      }
+    }
+    if (el.matches("select")) return add("اکنون: " + ((el.selectedOptions[0] || {}).textContent || ""));
+    if (el.matches("input[type=password]")) return add("کادر رمز");
+    if (el.matches("input[type=range], input[type=file], input[type=checkbox], input[type=radio]")) return;  // said by their label
+    if (el.matches("input, textarea")) return add("کادر نوشتن: " + (el.getAttribute("aria-label") || el.placeholder || ""));
+    if (el.matches("button, .btn")) { const n = uiClean(el.getAttribute("aria-label") || spokenText(el)); return n && add("دکمه‌ی " + n); }
+    if (el.matches("p, h2, h3, h4, li, summary, label, span, output, .lbl, .hint, .say") && !el.querySelector("button, input, select, textarea, details")) return add(spokenText(el));
+    for (const n of el.childNodes) { if (n.nodeType === 3) add(uiClean(n.textContent)); else if (n.nodeType === 1) walk(n); }
+  };
+  for (const r of root) walk(r);
+  return out;
+}
+// (pieces short enough for one take of the voice: cut at the ends of sentences, a very long one at its commas)
+function spokenPieces(parts, max = 220) {
+  const out = [];
+  let cur = "";
+  for (const part of parts) for (const sentence of part.match(/[^.!?؟]+[.!?؟]*/g) || [part]) {
+    for (const s of sentence.length > max ? sentence.match(/[^،؛,]+[،؛,]?/g) || [sentence] : [sentence]) {
+      if (cur && cur.length + s.length > max) { out.push(cur.trim()); cur = ""; }
+      cur += s + " ";
+    }
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+let listeningButton = null;
+function markListening(button) {
+  if (listeningButton) { listeningButton.classList.remove("on"); listeningButton.setAttribute("aria-pressed", "false"); }
+  listeningButton = button;
+  if (button) { button.classList.add("on"); button.setAttribute("aria-pressed", "true"); }
+}
+async function listenTo(button, roots) {
+  if (listeningButton === button) { stopUiSpeech(); markListening(null); return; }
+  const pieces = spokenPieces(spokenParts(roots));
+  if (!pieces.length) return;
+  if (reader.active && !reader.paused) $("play").click();  // one voice at a time
+  stopUiSpeech();
+  markListening(button);
+  const gen = uiSpeech.gen;
+  try {
+    const ctx = uiCtx();
+    for (let i = 0; i < pieces.length && gen === uiSpeech.gen; i++) {
+      const bytes = await uiSound(pieces[i]);
+      if (i + 1 < pieces.length) uiSound(pieces[i + 1]).catch(() => {});  // made while this one is heard
+      if (gen !== uiSpeech.gen) break;
+      if (bytes.byteLength <= 44) continue;
+      const buf = await ctx.decodeAudioData(bytes.slice(0));
+      if (gen !== uiSpeech.gen) break;
+      await new Promise(done => {
+        const src = ctx.createBufferSource();
+        src.buffer = buf; src.connect(ctx.destination);
+        uiSpeech.src = src;
+        src.onended = () => { if (uiSpeech.src === src) uiSpeech.src = null; done(); };
+        src.start();
+      });
+    }
+  } catch (e) { toast(e.message || "خواندن شروع نشد."); }
+  if (listeningButton === button) markListening(null);
+}
+function listenButton(label, roots) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "listen-set";
+  b.setAttribute("aria-pressed", "false"); b.setAttribute("aria-label", label);
+  b.innerHTML = LISTEN_ICON + "<span>گوش دادن</span>";
+  b.onclick = e => { e.preventDefault(); listenTo(b, roots()); };
+  return b;
+}
+// (made when a window opens: some of its parts are added after the app starts, as on Android)
+function addListenButtons(panel) {
+  if (!panel || !LISTEN_PANELS.includes(panel.id)) return;
+  const body = panel.querySelector(".panel-body"), head = body && body.querySelector(".panel-head");
+  if (!head) return;
+  if (!head.querySelector(".listen-set")) head.insertBefore(listenButton("گوش دادن به همه‌ی این صفحه", () => [...body.children].filter(x => x !== head)), head.querySelector("[data-close]"));
+  if (panel.id !== "settings" && panel.id !== "visionPanel") return;
+  for (const field of body.querySelectorAll(":scope > .field, :scope > section")) {
+    if (field.querySelector(":scope > .listen-set")) continue;
+    const title = field.querySelector("h3, .lbl, label, summary");
+    const name = title ? spokenText(title).replace(/[:：].*$/, "").slice(0, 40) : "";
+    field.prepend(listenButton(name ? `گوش دادن به «${name}»` : "گوش دادن به این بخش", () => [field]));
+  }
+}
+
 // sound may start only from a key press or a click: the first one after the app opens wakes the spoken buttons' sound
 for (const type of ["keydown", "pointerdown"]) addEventListener(type, () => { if (S.settings && S.settings.speakUi) uiCtx(); }, true);
 // Keys that work anywhere, even with a window open: ⌘⇧V (Ctrl+Shift+V) or F2 turn the spoken buttons on or off,

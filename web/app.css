@@ -4713,6 +4713,8 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
   padding: 0; border-radius: 50%;
 }
 .welcome .shelf-open svg { flex: none; width: 24px; height: 24px; }
+/* the biography for screen readers: unseen, and shown when the Tab key reaches it */
+.welcome .bio-open:focus-visible { position: static; display: block; width: auto; height: auto; margin: 10px auto 0; padding: 8px 16px; overflow: visible; clip-path: none; white-space: normal; }
 
 /* the guide, heard: «گوش دادن به همه‌ی راهنما» in its title bar and «گوش دادن» under each card's title */
 #helpPanel .panel-head .guide-listen-all { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; border-radius: var(--r-pill); padding: 5px 14px; font-weight: 700; font-size: calc(14px * var(--ui-scale)); }
@@ -4720,7 +4722,40 @@ html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size:
 #helpPanel .gl-ic { inline-size: 18px; block-size: 18px; flex: none; color: var(--lapis); }
 html[data-lowvision="1"] #helpPanel .guide-listen, html[data-lowvision="1"] #helpPanel .guide-listen-all { min-height: 52px; border: 2px solid var(--line); }
 
-/* «نمی‌بینید؟ کلید F2…» on the start page */
+/* «گوش دادن» at the top of each setting, and in the title bar of the windows of choices */
+.panel .listen-set { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 3px 12px; border-radius: var(--r-pill); font-size: calc(13px * var(--ui-scale)); font-weight: 700; white-space: nowrap; }
+.panel .listen-set .gl-ic { inline-size: 18px; block-size: 18px; flex: none; color: var(--lapis); }
+.panel .listen-set.on { border: 2px solid var(--lapis); background: var(--tone); }
+.panel .field > .listen-set, .panel section > .listen-set { justify-self: end; align-self: start; margin-block-end: -4px; }
+.panel .panel-head .listen-set { margin-inline-start: auto; margin-inline-end: 8px; min-height: 44px; }
+html[data-lowvision="1"] .panel .listen-set { min-height: 52px; border: 2px solid var(--line); }
+@media (max-width: 400px) { .panel .panel-head .listen-set span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+
+/* Samad Behrangi's life, on the blackboard of the start-page picture (sizes follow the picture's width) */
+.jump-art { container-type: inline-size; }
+.jump-art #boardBio.board-bio {
+  position: absolute; left: 53%; top: 17.2%; width: 35.6%; height: 22.6%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  min-width: 0; min-height: 0; padding: 0 .5%; margin: 0; overflow: hidden;
+  border: 0; border-radius: 6px; background: transparent; box-shadow: none; transform: none;
+  -webkit-appearance: none; appearance: none; cursor: zoom-in;
+  color: #F2ECDF; text-align: center; direction: rtl; line-height: 1.45; font-weight: 500;
+  font-size: clamp(7px, 1.1vw, 16px); font-size: clamp(5px, 1.18cqw, 21px);
+  text-shadow: 0 0 2px rgba(0, 0, 0, .35);
+}
+.jump-art #boardBio.board-bio:hover { background: rgba(255, 244, 220, .08); border: 0; box-shadow: none; }
+.jump-art #boardBio.board-bio:active { background: rgba(255, 244, 220, .12); border: 0; box-shadow: none; transform: none; }
+.jump-art #boardBio.board-bio:focus-visible { outline: 3px solid var(--lapis); outline-offset: 2px; }
+.board-bio > span { display: block; white-space: nowrap; }
+.board-bio .bio-name { font-size: 1.35em; font-weight: 800; margin-block-end: .2em; }
+.board-bio .bio-tap { display: none; }
+/* (on a narrow screen the lines would be too small to read: the name and an invitation to tap, larger) */
+@media (max-width: 640px) {
+  .jump-art #boardBio.board-bio { font-size: clamp(9px, 3vw, 18px); font-size: clamp(9px, 3cqw, 18px); }
+  .board-bio .bio-line, .board-bio .bio-years { display: none; }
+  .board-bio .bio-tap { display: block; }
+}
+.bio-card p { font-size: calc(17px * var(--ui-scale)); line-height: 2; margin-block: 0 8px; }
 .speak-ui-hint kbd { font: inherit; font-weight: 700; padding: 0 5px; border: 1px solid var(--line); border-radius: 6px; }
 
 /* A phone on its side (short and wide): the reading bar had three rows and left one line of text to see. Its parts

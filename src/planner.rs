@@ -82,9 +82,16 @@ fn split_long_phrase(tp: &str, max_words: usize) -> Vec<String> {
                 || NF_HUNDREDS.contains(&c)
                 || ["صفر", "هزار", "میلیون", "میلیارد", "تریلیون"].contains(&c)
         };
-        cut = (4..words.len().saturating_sub(3))
-            .filter(|&i| words[i] == "و" && !(num_like(words[i - 1]) && num_like(words[i + 1])))
-            .min_by_key(|&i| i.abs_diff(mid));
+        // («دور و بر», «گرد و غبار» are one thing: cut apart, their first word is read as another)
+        let pair = |a: &str, b: &str| {
+            [("دور", "بر"), ("گرد", "غبار"), ("گرد", "خاک"), ("خرت", "پرت"), ("پرس", "جو"), ("جنب", "جوش"), ("سر", "سر")]
+                .iter().any(|(x, y)| a == *x && b.starts_with(y))
+        };
+        let joins = |i: usize| words[i] == "و" && !(num_like(words[i - 1]) && num_like(words[i + 1]));
+        let near_mid = |at: &usize| at.abs_diff(mid);
+        cut = (4..words.len().saturating_sub(3)).filter(|&i| joins(i) && !pair(words[i - 1], words[i + 1])).min_by_key(near_mid);
+        // the only «و» is inside such a pair: cut after the pair, not inside it (nor at some word further on)
+        cut = cut.or_else(|| (4..words.len().saturating_sub(3)).filter(|&i| joins(i) && pair(words[i - 1], words[i + 1])).map(|i| i + 2).filter(|&c| c + 3 <= words.len()).min_by_key(near_mid));
         if cut.is_none() {
             cut = (max_words.min(words.len() - 3)..words.len().saturating_sub(2)).find(|&i| {
                 words[i] != "و"

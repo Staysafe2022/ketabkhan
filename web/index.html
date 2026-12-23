@@ -135,9 +135,18 @@
         <circle cx="29.5" cy="44" r="2.7" fill="#0B0B0C"/>
         <circle cx="28.4" cy="42.8" r=".9" fill="#FFFFFF"/>
       </g></svg>
-      <div class="jump-art" id="jumpArt" role="button" tabindex="0" aria-expanded="false" aria-controls="waterQuote" aria-label="تصویر: کلاسی در یک خانه‌ی روستایی؛ معلم و بچه‌ها روی فرش نشسته‌اند، یکی از بچه‌ها عینک دارد، دمپایی چند بچه کنارشان روی فرش است، و روی تخته نام کتاب‌های داستان نوشته شده. از پنجره، دود و آتش جنگ روی روستا دیده می‌شود و از در، رودخانه‌ای که ماهی سیاهی از آن بیرون می‌پرد. در طاقچه عکس صمد بهرنگی و کتاب‌های داستان است. برای دیدن جمله‌ی ماهی سیاه کوچولو، روی تصویر بزنید">
+      <div class="jump-art" id="jumpArt" role="button" tabindex="0" aria-expanded="false" aria-controls="waterQuote" aria-label="تصویر: کلاسی در یک خانه‌ی روستایی؛ معلم و بچه‌ها روی فرش نشسته‌اند، یکی از بچه‌ها عینک دارد، دمپایی چند بچه کنارشان روی فرش است، و روی تخته زندگی‌نامه‌ی کوتاه صمد بهرنگی نوشته شده. از پنجره، دود و آتش جنگ روی روستا دیده می‌شود و از در، رودخانه‌ای که ماهی سیاهی از آن بیرون می‌پرد. در طاقچه عکس صمد بهرنگی و کتاب‌های داستان است. برای دیدن جمله‌ی ماهی سیاه کوچولو، روی تصویر بزنید">
         <img class="welcome-artwork" src="./welcome-illustrated-clean.jpg" alt="" width="1774" height="887" decoding="async">
         <button type="button" class="shelf-spot" id="shelfSpot" aria-haspopup="dialog" aria-controls="shelfView" aria-label="طاقچه: کتاب‌های داستان"></button>
+        <button type="button" class="board-bio" id="boardBio" aria-haspopup="dialog" aria-controls="bioPanel" aria-label="تخته‌سیاه: زندگی‌نامه‌ی صمد بهرنگی؛ برای خواندن با نوشته‌ی درشت و شنیدن آن بزنید">
+          <span class="bio-name">صمد بهرنگی<span class="bio-years"> (۱۳۱۸ – ۱۳۴۷)</span></span>
+          <span class="bio-line">دوم تیر ۱۳۱۸ در تبریز، در خانواده‌ای تهی‌دست به دنیا آمد.</span>
+          <span class="bio-line">از هجده‌سالگی تا پایان عمر، معلم روستاهای آذربایجان بود.</span>
+          <span class="bio-line">برای بچه‌ها داستان نوشت: «ماهی سیاه کوچولو» و «اولدوز و کلاغ‌ها»</span>
+          <span class="bio-line">و افسانه‌های آذربایجان را با بهروز دهقانی گرد آورد.</span>
+          <span class="bio-line">در شهریور ۱۳۴۷، در ۲۹ سالگی، در رود ارس غرق شد.</span>
+          <span class="bio-tap">برای خواندن زندگی‌نامه بزنید</span>
+        </button>
         <p class="water-quote" id="waterQuote" dir="rtl" lang="fa" aria-hidden="true" hidden>البته اگر یک وقتی ناچار با مرگ روبه‌رو شوم که می‌شوم، مهم نیست؛ مهم این است که زندگی یا مرگ من چه اثری در زندگی دیگران داشته باشد.</p>
       </div>
       <div class="shelf-view" id="shelfView" role="dialog" aria-modal="true" aria-labelledby="shelfTitle" dir="rtl" lang="fa" hidden>
@@ -166,7 +175,9 @@
         <button type="button" class="primary big" id="welcomeOpen"><svg class="ui-icon home-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h4l2 2h6a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 10h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>انتخاب متن برای خواندن</button>
         <button type="button" class="big" id="typeBtn2" aria-describedby="typeHint"><svg class="ui-icon home-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4.5h9l4 4V14M14 4.5v4h4M8 12h4M8 16h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="m14 17.5 4.9-4.9a1.6 1.6 0 0 1 2.3 2.3l-4.9 4.9-3.4 1.1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>نوشتن متن</button>
       </div>
-      <button type="button" class="shelf-open" id="shelfOpen2" aria-haspopup="dialog" aria-controls="shelfView" aria-label="کتاب‌های داستان و مقاله — ۴۳ کتاب آماده‌ی خواندن" title="کتاب‌های داستان"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h4v14H5zM9 6h4v12H9zM14.2 6.6l3.7-1 3.2 11.6-3.7 1zM3 20.5h18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
+      <button type="button" class="shelf-open" id="shelfOpen2" aria-haspopup="dialog" aria-controls="shelfView" aria-label="کتاب‌های داستان و مقاله — ۴۲ کتاب آماده‌ی خواندن" title="کتاب‌های داستان"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h4v14H5zM9 6h4v12H9zM14.2 6.6l3.7-1 3.2 11.6-3.7 1zM3 20.5h18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
+      <!-- (the picture is one button to a screen reader, which hides the blackboard inside it: this one is found) -->
+      <button type="button" class="sr-only bio-open" id="bioOpen2" aria-haspopup="dialog" aria-controls="bioPanel">زندگی‌نامه‌ی صمد بهرنگی (نوشته‌ی روی تخته‌سیاه)</button>
       <p class="welcome-safe"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 10V8a5 5 0 0 1 10 0v2M6 10h12v10H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>بدون اینترنت کار می‌کند؛ کتاب‌ها و فایل‌های صوتی فقط روی همین دستگاه می‌مانند.</span></p>
       <div class="resume-hint" id="resumeHint" role="note" hidden>
         <p>برای ادامه، همان کتاب را دوباره انتخاب کنید؛ از جایی که مانده بودید ادامه می‌دهد.</p>
@@ -243,6 +254,20 @@
         <button id="faster" type="button" aria-label="تندتر" title="تندتر (⌘])">+</button>
       </div>
 </nav>
+
+<!-- Samad Behrangi's life in larger letters, from the blackboard of the start-page picture -->
+<div class="panel" id="bioPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="bioTitle">
+    <div class="panel-head"><h2 id="bioTitle">زندگی‌نامه‌ی صمد بهرنگی</h2><button type="button" data-close>بستن</button></div>
+    <section class="field bio-card">
+      <p>صمد بهرنگی دوم تیر ۱۳۱۸ در تبریز، در خانواده‌ای تهی‌دست به دنیا آمد.</p>
+      <p>پس از دانشسرای مقدماتی تبریز، از هجده‌سالگی آموزگار شد و تا پایان عمر در روستاهای آذربایجان، مانند آذرشهر، ممقان و گوگان، درس داد. هم‌زمان در دانشگاه تبریز ادبیات انگلیسی خواند.</p>
+      <p>برای بچه‌ها داستان نوشت، از جمله «تلخون»، «اولدوز و کلاغ‌ها» و «ماهی سیاه کوچولو»، و درباره‌ی آموزش کودکان کتاب «کندوکاو در مسائل تربیتی ایران» را نوشت.</p>
+      <p>افسانه‌های آذربایجان را با دوستش بهروز دهقانی گرد آورد.</p>
+      <p>در شهریور ۱۳۴۷، در ۲۹ سالگی، در رود ارس غرق شد. آرامگاه او در گورستان امامیه‌ی تبریز است و بر سنگ مزارش نوشته‌اند: «دوست ازدست‌رفته‌ی بچه‌ها».</p>
+    </section>
+  </div>
+</div>
 
 <div class="panel" id="sourcePanel" hidden>
   <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="sourceTitle">
@@ -383,6 +408,7 @@
 <div class="panel" id="helpPanel" hidden>
   <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
     <div class="panel-head"><h2 id="helpTitle">راهنمای کتاب‌خوان</h2><button type="button" id="guideListenAll" class="guide-listen-all" title="همه‌ی راهنما با صدای بلند خوانده می‌شود؛ با دکمه‌های خواندن می‌توانید مکث کنید یا به عقب برگردید"><svg class="gl-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>گوش دادن به همه‌ی راهنما</button><button type="button" data-close>بستن</button></div>
+    <section class="field guide-card"><h3>شنیدن تنظیمات</h3><p>در «تنظیمات» و «دسترس‌پذیری»، بالای هر بخش دکمه‌ی «گوش دادن» هست: کتاب‌خوان نام آن بخش، توضیحش، گزینه‌ها و آنچه اکنون انتخاب شده را می‌خواند. دکمه‌ی «گوش دادن» بالای پنجره همه‌ی آن صفحه را می‌خواند. با زدن دوباره، خواندن قطع می‌شود. زندگی‌نامه‌ی صمد بهرنگی را هم از روی تخته‌سیاهِ صفحه‌ی اول باز کنید و گوش دهید.</p></section>
     <section class="field guide-card"><h3>ذخیره برای بعد</h3><p>با دکمه‌ی «ذخیره‌ی صدا» می‌توانید از متن یک فایل صوتی بسازید؛ در پنجره‌ی ذخیره، کل متن یا چند صفحه از آن را انتخاب کنید. اگر دستگاه شما قدیمی است یا خواندن با مکث پیش می‌رود، می‌توانید گزینه‌ی «آماده‌سازی بیشتر قبل از خواندن» را در تنظیمات روشن کنید، یا اول از متن یک فایل MP3 بسازید و بعد به آن گوش کنید. ساختن فایل کمی طول می‌کشد، ولی پس از آن صدا بی‌وقفه پخش می‌شود. برای فایل‌های طولانی در گوشی یا تبلت، دستگاه را به شارژر وصل کنید، صفحه را روشن و برنامه را باز نگه دارید (با صفحه‌ی خاموش، ساختن فایل همیشه کندتر است)، قاب را بردارید و دستگاه را روی سطحی خنک و سفت مثل میز بگذارید، نه روی قالی و فرش یا رختخواب.</p></section>
     <section class="field guide-card"><h3>تایمر خواب و کتاب‌های اخیر</h3><p>دکمه‌ی ماه کنار «مدل صدا» تایمر خواب است: زمانی را انتخاب کنید تا خواندن در پایانش آرام قطع شود، یا «پایان این فصل» را بزنید (وقتی فصل‌های کتاب پیدا شده باشند). با «ادامه» از همان جا خواندن ادامه پیدا می‌کند. زمانِ تقریبیِ شنیدن تا پایان فصل و کتاب، با همان سرعتی که انتخاب کرده‌اید، در نوار خواندن نوشته می‌شود (در گوشی، با زدن «صفحه»). «کتاب‌های اخیر» برای حفظ حریم خصوصی خاموش است. اگر در تنظیمات، بخش «امنیت»، روشنش کنید، پنج کتاب آخر در صفحه‌ی اول می‌مانند تا با یک لمس از همان جای قبلی باز شوند.</p></section>
     <section class="field guide-card"><h3>نشانه‌ها و یادداشت‌ها</h3><p>برای نشانه گذاشتن روی یک جمله، انگشت را روی آن نگه دارید (در رایانه انتخابش کنید) و «نشانه‌گذاری» را بزنید. دکمه‌ی «نشانه‌ها» فهرست آن‌ها را نشان می‌دهد؛ آنجا می‌توانید یادداشت بنویسید، به همان صفحه بروید یا نشانه را پاک کنید. در رایانه می‌توانید فهرست را در یک فایل متنی ذخیره کنید و در گوشی آن را کپی کنید. اگر دوست دارید کلمه‌ی در حال خواندن همیشه وسط صفحه بماند، آن را در تنظیمات روشن کنید.</p></section>
@@ -566,11 +592,11 @@
       <span class="lbl">قلم متن</span>
       <span class="hint">قلم‌های ساده و بدون تزئین، مثل «وزیر»، برای خواندن آسان‌ترند؛ به‌ویژه برای کسانی که خوانش‌پریشی (دیسلکسی) دارند. «نسخ» شکل خوشنویسی دارد.</span>
       <div class="hlpick" role="radiogroup" aria-label="قلم متن">
-        <label><input type="radio" name="font" value="vazir"><span class="font-sample f-vazir">کتاب فارسی را بخوانید</span></label>
-        <label><input type="radio" name="font" value="vazirbold"><span class="font-sample f-vazirbold">کتاب فارسی را بخوانید</span> <small>پررنگ</small></label>
-        <label><input type="radio" name="font" value="vazirlight"><span class="font-sample f-vazirlight">کتاب فارسی را بخوانید</span> <small>نازک</small></label>
-        <label><input type="radio" name="font" value="naskh"><span class="font-sample f-naskh">کتاب فارسی را بخوانید</span> <small>نسخ</small></label>
-        <label><input type="radio" name="font" value="system"><span class="font-sample f-system">کتاب فارسی را بخوانید</span> <small>قلم دستگاه</small></label>
+        <label><input type="radio" name="font" value="vazir" aria-label="قلم وزیر"><span class="font-sample f-vazir">کتاب فارسی را بخوانید</span></label>
+        <label><input type="radio" name="font" value="vazirbold" aria-label="قلم وزیر پررنگ"><span class="font-sample f-vazirbold">کتاب فارسی را بخوانید</span> <small>پررنگ</small></label>
+        <label><input type="radio" name="font" value="vazirlight" aria-label="قلم وزیر نازک"><span class="font-sample f-vazirlight">کتاب فارسی را بخوانید</span> <small>نازک</small></label>
+        <label><input type="radio" name="font" value="naskh" aria-label="قلم نسخ"><span class="font-sample f-naskh">کتاب فارسی را بخوانید</span> <small>نسخ</small></label>
+        <label><input type="radio" name="font" value="system" aria-label="قلم خودِ دستگاه"><span class="font-sample f-system">کتاب فارسی را بخوانید</span> <small>قلم دستگاه</small></label>
       </div>
     </div>
     <div class="field" data-set="look"><label class="check"><input type="checkbox" id="lowVisionSwitch"> حالت دید کم: متن درشت و پررنگ</label><p class="hint">متن کتاب و دکمه‌ها بزرگ‌تر و پررنگ‌تر می‌شوند و رنگ صفحه به زرد یا سفید روی سیاه می‌رود. با خاموش کردن حالت، تنظیمات قبلی برمی‌گردند.</p><div class="hlpick" role="radiogroup" aria-label="رنگ نمایش درشت و پررنگ"><label><input type="radio" name="lvColor" value="yellow"><span class="sw sw-black">زرد روی سیاه</span></label><label><input type="radio" name="lvColor" value="white"><span class="sw sw-lvwhite">سفید روی سیاه</span></label></div><label class="check"><input type="checkbox" id="text3d" aria-describedby="text3dHint"> <span>نوشته‌ی سه‌بعدی</span></label><p class="hint" id="text3dHint">عنوان‌ها و دکمه‌ها برجسته دیده می‌شوند. متن کتاب و حالت دید کم ساده می‌مانند.</p></div>

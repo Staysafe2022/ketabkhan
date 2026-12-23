@@ -29,7 +29,7 @@ env:
   # (SHA-512 of that NuGet package, as nuget.org's catalogue lists it: change it together with ORT_VERSION)
   ORT_SHA512: "aDzUYFe+9m2OyjLXEyQfLw3kMGB0CUWSuTSIaNGOuymyG5u12UZqnSdCK1IWP4ygLz6x9PFtIXQPcE0sgFj25A=="
   CT2_VERSION: "4.5.0"
-  MODELS_RELEASE: v1.89
+  MODELS_RELEASE: v1.93
 
 jobs:
   build:
@@ -64,7 +64,7 @@ jobs:
           $apk = if ("${{ matrix.edition }}" -eq "full") { "KetabKhan-Android.apk" } else { "KetabKhan-Android-lite.apk" }
           gh release download $env:MODELS_RELEASE --repo $env:GITHUB_REPOSITORY -p $apk -D apk
           if ($LASTEXITCODE -ne 0) { throw "Model package download failed" }
-          $expected = if ("${{ matrix.edition }}" -eq "full") { "af00fb33e1a6a2c5f8528669d6529e1044b6db907329237d664f47147e0d2529" } else { "5563d45ca661f53cce2e197907835aba33d1c0d269bad9392b602a53e08ee664" }
+          $expected = if ("${{ matrix.edition }}" -eq "full") { "e3f2f5c59c0268a618341781881cf47e164a7b141baef714ad40620637d5ee35" } else { "8c526f73c67a2016cf7621012a559156f9a43c32db7ff4889ceb2cc0bf43936a" }
           if ((Get-FileHash "apk/$apk" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw "Model package checksum mismatch" }
           Move-Item "apk/$apk" apk/models.zip
           Expand-Archive apk/models.zip -DestinationPath apk/x
@@ -77,7 +77,7 @@ jobs:
             Copy-Item "apk/x/assets/app/models/translate/nllb-200-600M" "pack/models/translate/nllb-200-600M" -Recurse
           }
           Remove-Item apk -Recurse -Force
-          # (ParisaOCR, which reads scanned pages, comes from the repository: the models release is older than it)
+          # (ParisaOCR, which reads scanned pages, comes from the repository too, so that an older models release has it)
           New-Item -ItemType Directory -Force pack/models/ocr/parisaocr-fa | Out-Null
           Copy-Item ocr-models/parisaocr-fa/* pack/models/ocr/parisaocr-fa/
           Get-ChildItem pack/models | Select-Object Name

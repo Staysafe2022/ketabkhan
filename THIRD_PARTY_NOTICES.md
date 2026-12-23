@@ -124,13 +124,6 @@ issue 7, spring 2025. The pages of samad-38 to 40 were set anew for this app.
 
 friend-01 and friend-02: stories, essays and reviews by Behruz Dehqani (died 1971), from the same typed volume as samad-38.
 Only his own writing is included; the pages were set anew for this app.
-friend-03: «آذربایجان و مسئله ملی» by Alireza Nabdel (died 1972), a scan of the pamphlet printed in Tir 1352 (1973), from Wikimedia
-Commons (marked public domain there; its source is iran-archive.com). Only Nabdel's essay (pages 3 to 40) is included, one
-book page to a page; the cover and the publisher's introduction are left out. The typed text of friend-04 lies invisibly
-behind the page pictures, so that the app reads these words and does not have to recognise the faded print.
-
-friend-04: the same essay, typed out from those scanned pages so that it is read correctly, and set anew for this app. The
-author's wording and spelling are kept, with half-spaces added; a few words too faded to read are shown as «...».
 
 ## Noto Naskh Arabic (web/NotoNaskhArabic-Regular.ttf, web/NotoNaskhArabic-Bold.ttf)
 

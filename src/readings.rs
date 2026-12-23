@@ -11,7 +11,7 @@ const STEMS: &[(&str, &str)] = &[
     ("رفت", "raft"), ("رفتم", "raftam"), ("رفته", "rafte"), ("رفتی", "rafti"), ("رفتیم", "raftim"), ("رفتید", "raftid"), ("رفتند", "raftand"), ("نشست", "neSast"), ("نشسته", "neSaste"), ("می‌رفت", "miraft"), ("می‌رفتم", "miraftam"), ("می‌رفتیم", "miraftim"), ("می‌رفتند", "miraftand"),
     ("نمیرد", "namirad"), ("ببرم", "bebaram"), ("نچینی", "naCini"), ("بخند", "bexand"), ("بخشکم", "bexoSkam"),
     ("می‌جویدند", "mijavidand"), ("می‌رویاند", "miruyAnad"), ("بجود", "bejavad"), ("نیافته", "nayAfte"), ("پلکید", "pelekid"), ("می‌پلکیدند", "mipelekidand"),
-    ("توپید", "tupid"), ("تپید", "tapid"), ("سرید", "sorid"), ("نمودن", "nemudan"), ("می‌کشمش", "mikoSamaS"),
+    ("توپید", "tupid"), ("می‌پلکم", "mipelekam"), ("می‌پلکد", "mipelekad"), ("می‌پلکند", "mipelekand"), ("تپید", "tapid"), ("سرید", "sorid"), ("نمودن", "nemudan"), ("می‌کشمش", "mikoSamaS"),
     // everyday words
     ("بز", "boz"), ("تف", "tof"), ("لب", "lab"), ("کرت", "kart"), ("کور", "kur"), ("قدم", "qadam"), ("دره", "darre"), ("تکه", "tekke"), ("کله", "kalle"),
     ("کپه", "koppe"), ("حقه", "hoqqe"), ("بته", "botte"), ("گنده", "gonde"), ("هلو", "holu"), ("شفتالو", "SaftAlu"), ("گنجشک", "gonjeSk"), ("کلوخ", "kolux"),
@@ -254,8 +254,13 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
             let number = is(n1, NUMBERS) || is(n1, UNITS) || (is(b1, &["تا", "یا", "و"]) && is(b2, NUMBERS));
             let village = is(b1, &["به", "از", "توی", "تو", "در", "همان", "این", "آن", "مردم", "اهل", "اهالی", "ارباب", "دختران", "زنان", "بچه‌های", "طرف", "نزدیک", "بیرون", "وسط",
                 "کدخدای", "ملای", "سفید", "آب", "آبِ", "دور", "تمام"]);
-            if number { keep("dah") } else if village { keep("deh") } else { None }
+            // «تو ده غریبه», «یک کوره ده», «اهل ده تا خرخره»: the village whatever follows
+            if bare.starts_with("dehy") { Some(keep_ezafe(cur, "deh")) }
+            else if is(b1, &["کوره", "اهل", "اهالی", "مدرسه\u{200c}ی", "خود"]) { keep("deh") }
+            else if number { keep("dah") } else if village { keep("deh") } else { None }
         }
+        // «در دهی معلم بودم»: a village, not «you give»
+        "دهی" if bare.starts_with("dahi") && !is(b1, &["پاسخ", "سود", "شکل", "سازمان", "گزارش", "جواب", "وام"]) => Some(cur.replacen("dahi", "dehi", 1)),
         "تو" => {
             let place = starts(n1, &["خانه", "آشپزخانه", "صندوق‌خانه", "کارخانه", "اتاق", "اطاق", "حیاط", "کوچه", "خیابان", "لانه", "جیب", "بشقاب", "استکان", "کاسه", "دنیا", "جنگل", "باغ", "قفس",
                 "کیسه", "سبد", "مدرسه", "کلاس", "رختخواب", "سوراخ", "حوض", "استخر", "تنور", "برف", "جلد", "بغل", "دهن", "دهان", "دست", "گوش", "صورت", "چشم", "دل", "تاقچه", "طویله", "صحرا", "شهر", "هوا"])
@@ -265,12 +270,24 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
             else if is(n1, &["را", "قصه", "جانور", "کارت"]) && !is(b1, &["این", "آن"]) { set("to") }
             else { None }
         }
-        "مرد" if bare == "mord" => (b1.is_empty() && !n1.is_empty() && !is(n1, &["و", "تا", "که", "اما", "ولی"]) || n1 == "تا" && !n2.is_empty() || b1 == "باشد" || b1 == "و" && b2 == "خودش" && n1 == "و" || n1 == "سیاسی").then(|| if n1 == "سیاسی" { "marde1".into() } else { "mard".to_string() }),
+        // «شهر مرد اذان‌گو», «پدر، مرد،», «آن مرد»: the man, not «died»
+        "مرد" if bare == "mord" => {
+            let called = at(-1) == "باشد" || i > 0 && words[i - 1].ends_with(':') && words[i].ends_with(['،', ',']);
+            if n1 == "سیاسی" || starts(n1, &["اذان", "گنده"]) { Some("marde1".into()) }
+            else if b1.is_empty() && !n1.is_empty() && !is(n1, &["و", "تا", "که", "اما", "ولی"]) || n1 == "تا" && !n2.is_empty() || b1 == "باشد" || called
+                || b1 == "و" && b2 == "خودش" && n1 == "و" || is(b1, &["آن", "این", "اون", "همان", "همین", "هر", "هیچ", "یک"]) { Some("mard".into()) }
+            else { None }
+        }
         "گل" if bare.starts_with("gel") => {
             let mud = |w: &str| is(w, &["آب", "لای", "لجن", "خاک", "رس", "پا", "کاهگل", "کفش", "پای"]);
             if mud(b1) || mud(b2) || mud(n1) || mud(n2) || (b1 == "توی" && n1 != "و") { None } else { set(&keep_ezafe(cur, "gol")) }
         }
-        "دم" if bare == "dome" && starts(n1, &["در", "لانه", "سوراخ", "خانه", "پنجره", "دکان", "مغازه", "مدرسه", "غروب", "صبح", "ظهر", "دست", "آفتاب", "باغ", "قهوه"]) => set("dame1"),
+        // flowers: «گل‌ها» (mud is rarely many), «گلی بچیند», «رنگ … و گلی»; «کاه‌گلی» stays mud
+        "گلی" if bare == "geli" && (starts(n1, &["بچین", "چید", "بچید"]) || (1..=4).any(|k| at(-k).starts_with("رنگ"))) => Some("goli".into()),
+        _ if key.replace('\u{200c}', "").starts_with("گلها") && bare.starts_with("gelhA") && !is(b1, &["کاه", "لای"]) => Some(cur.replacen("gel", "gol", 1)),
+        // «خلق‌های ایران»: the peoples («خُلق» is a temper, and has no such plural)
+        _ if (key.replace('\u{200c}', "").starts_with("خلقها") || key == "خلقی" && b1 == "ضد") && bare.starts_with("xolq") => Some(cur.replacen("xolq", "xalq", 1)),
+        "دم" if bare == "dome" && starts(n1, &["دهان", "دهن", "تیغ", "استانبول", "در", "لانه", "سوراخ", "خانه", "پنجره", "دکان", "مغازه", "مدرسه", "غروب", "صبح", "ظهر", "دست", "آفتاب", "باغ", "قهوه"]) => set("dame1"),
         "بعد" if bare.starts_with("bo?d") => {
             let size = is(b1, NUMBERS) || starts(n1, &["زمان", "مکان", "سیاسی", "اجتماعی", "اقتصادی", "تاریخی", "فرهنگی", "مسافت", "جهانی"]);
             (!size).then(|| "ba?d".to_string())
@@ -290,11 +307,28 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
             if !face { None } else if is(b1, &["پیاده", "کاروان"]) { None } else { Some("ru".into()) }
         }
         "کن" if bare == "kan" => Some("kon".into()),
+        "قوت" if bare.starts_with("qovvat") && is(n1, &["غالب", "لایموت"]) => Some(keep_ezafe(cur, "qut")),
+        // «بی‌عرضه»: the knack, not the offering
+        "عرضه" | "عرضه‌ی" | "عرضه‌اش" if bare.starts_with("?arz") && (b1 == "بی" || n1 == "دزدی" || b1 == "و" && b2 == "غیرت") => Some(cur.replacen("?arz", "?orz", 1)),
+        // the month («اواخر مهر»), not the seal
+        "مهر" if bare.starts_with("mohr") && (words[i].ends_with(':') && b1.is_empty() || is(b1, &["اواخر", "اوایل", "اواسط", "ماه", "اول", "آخر", "دوم", "دهم", "بیستم"])) => Some(cur.replacen("mohr", "mehr", 1)),
+        "قسم" if bare == "qesm" && (n1 == "به" || starts(n1, &["خور", "می‌خور", "نخور", "بخور", "یاد"])) && !is(b1, NUMBERS) && !is(b1, &["چند", "این", "آن", "هر"]) => Some(keep_ezafe(cur, "qasam")),
+        "گرم" if bare == "giram" => Some(if is(b1, NUMBERS) { "geram" } else { "garm" }.into()),
+        // «دور گردن»: round it; «از دور»: far off, with no «e»
+        "دور" if bare == "dure" && b1 == "از" && !is(n1, &["کمر", "گردن"]) => Some("dur".into()),
+        "دور" if bare == "dure" && !n1.starts_with("دست") && (is(n1, &["من", "او", "خم", "گل", "سر", "خود", "آن‌ها", "آنها"])
+            || starts(n1, &["کمر", "برکه", "زمین", "گردن", "میز", "گاری", "استخر", "قاب", "کلمه", "دنیا", "اتاق", "اطاق", "کوچه", "خاتون", "سفید", "خانه", "حیاط", "درخت", "آتش", "حوض"])) => Some("dore1".into()),
+        "دور" if bare == "dur" && n1 == "و" && is(n2, &["بر", "برش", "برم", "برت", "برشان", "برمان"]) => Some("dor".into()),
+        "دورش" if bare == "duraS" && !is(b1, &["راه", "سفر"]) => Some("doraS".into()),
+        "دورت" if bare == "durat" && !is(b1, &["راه", "سفر"]) => Some("dorat".into()),
+        "دوری" if bare.starts_with("duri") && (starts(n1, &["پلو"]) || n1 == "طلا" || n1 == "پر" && n2 == "از") => Some(cur.replacen("duri", "dori", 1)),
         "برو" if bare == "berav" || (bare == "bero" && n1 != "یئریش") => Some("boro".into()),
         "دو" if bare == "du" => Some("do".into()),
         "علم" if bare.starts_with("?alam") && !is(n1, &["یزید", "شنگه", "کرد", "کردن", "شد", "کند", "و"]) => set(&keep_ezafe(cur, "?elm")),
-        "کی" if bare == "key" && is(n1, &["را", "باور", "حوصله", "حوصله‌ی", "گفته", "گفت"]) => Some("ki".into()),
-        "کردی" if bare == "kordi" && !is(b1, &["زبان", "لباس", "شعر", "مردم", "رقص", "پنیر", "فارسی", "ترکی", "و"]) => Some("kardi".into()),
+        // who, not when («تا کی» stays when)
+        "کی" if bare == "key" && b1 != "تا" && (is(n1, &["را", "باور", "حوصله", "حوصله‌ی", "گفته", "گفت", "می‌تواند", "نوکر", "ببرد", "است"]) || starts(n1, &["هست"])
+            || is(b1, &["هر", "دست"]) || b2 == "وقت" || b1 == "از" && n1 == "یاد" || b1 == "پس" && n1 == "کار") => Some("ki".into()),
+        "کردی" if bare == "kordi" && !is(b1, &["زبان", "لباس", "شعر", "مردم", "رقص", "پنیر", "فارسی", "ترکی", "و"]) && !words.iter().any(|w| w.contains("اکراد") || w.contains("کردستان")) => Some("kardi".into()),
         "سیر" if bare.starts_with("seyr") => (starts(b1, &["شکم"]) || starts(b2, &["شکم"]) || starts(n2, &["شکم"]) || b1 == "را" && starts(n1, &["کن", "کرد", "می‌کن"])).then(|| "sir".to_string()),
         "جنگ" if bare.starts_with("jong") && !is(n1, &["ادبی", "شعر", "هنر"]) => Some(keep_ezafe(cur, "jang")),
         "سرم" if n1 != "فاش" && !(n1 == "را" && n2 == "به" && words.get(i + 3).is_some_and(|w| core(w) == "کسی" || core(w) == "هیچ")) && bare.starts_with("serom") && !is(n1, &["وصل", "تزریق"]) && !is(b1, &["یک", "زیر", "تزریق"]) => Some("saram".into()),
@@ -302,9 +336,13 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
         "برده" if bare.starts_with("barde") && (is(b1, &["بویی", "بو", "نام", "پی", "کار"]) || is(n1, &["بود", "بودند", "بودم", "ام", "اند", "ای", "شد", "شده", "گذاشته", "باشد"])) => Some("borde".into()),
         "دوره" if bare == "dure" => Some(keep_ezafe(cur, "dore")),
         "جست" if bare == "jost" && (b1 == "جا" || b2 == "جا") => Some("jast".into()),
-        "تن" if bare == "ton" && b1 == "این" => Some("tan".into()),
+        // persons and bodies; «ton» only for goods («دو تن گندم») and the tuna fish
+        "تن" if (bare == "ton" || bare == "tone") && !is(n1, &["گندم", "برنج", "زغال", "آهن", "نفت", "سیمان", "شکر", "قند", "کود", "فولاد", "پنبه", "کاغذ", "ماهی", "بار"]) && !is(b1, &["ماهی", "کنسرو"]) => Some(cur.replacen("ton", "tan", 1)),
         "جو" => {
-            if is(b1, &["لب", "توی", "کنار", "سر", "آب"]) || n1 == "آب" { set("ju") } else if is(n1, &["زمین", "حاکم", "سیاسی"]) { set("javve1") } else { None }
+            if is(b1, &["لب", "توی", "کنار", "سر", "آب"]) || n1 == "آب" { set("ju") } else if is(n1, &["زمین", "حاکم", "سیاسی"]) { set("javve1") }
+            // «پرس و جو», «سود جو»: seeking; «یک جو نمک»: a grain
+            else if b1 == "و" && b2 == "پرس" || is(b1, &["پرس", "ستیزه", "سود", "عیب", "انتقام", "بهانه"]) { set("ju") }
+            else if is(b1, &["یک", "یه"]) && bare == "jave" { set("jow") } else { None }
         }
         "پهن" => {
             if is(b1, &["کود", "بوی", "سرگین"]) || (b1 == "و" && is(b2, &["کود"])) { set("pehen") }
@@ -320,13 +358,15 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
         "قدم" if is(n1, &["زنان", "زدن", "زد", "می‌زد", "می‌زدم", "می‌زدند", "زدم", "بزن", "بزند"]) => set("qadam"),
         "کله" if n1.starts_with("پاچه") => set("kalle"),
         "بره" if b1 == "آقا" || is(n1, &["و", "را", "گفت", "ترسان", "گوساله"]) || n1.starts_with("ترسان") || b1 == "رفیق" || (b1 == "سر" && n1 == "تشر") => keep("barre"),
-        "برش" if is(b1, &["زود", "ترس", "فکر", "خیال", "شک"]) || n1 == "داره" || starts(n1, &["داشت", "دارد", "دارم", "داری", "دار", "می‌دار", "می‌داشت", "گرد", "نگرد", "برگرد", "برمی‌گرد"])
+        "برش" if is(b1, &["زود", "ترس", "فکر", "خیال", "شک"]) || n1 == "داره" || starts(n1, &["داشت", "دارد", "دارم", "داری", "دار", "می‌دار", "می‌داشت", "گرد", "می‌گرد", "نگرد", "برگرد", "برمی‌گرد"])
             || (b1 == "و" && is(b2, &["دور", "سر"])) => set("baraS"),
         "نفس" if bare == "nafse" && !is(b1, &["عزت", "اعتماد", "به", "هوای", "کف", "تهذیب"]) => Some("nafase1".into()),
         "نبرد" if is(b1, &["بو", "خوابش", "بین", "خوابم", "سود"]) => set("nabord"),
         "نبرد" if b1 == "خوابت" => set("nabarad"),
         "گرد" if bare.starts_with("gard") && is(n1, &["آورده", "آورد", "آمده", "آمد", "آمدند", "هم", "آوردن", "آمدن"]) => Some("gerd".into()),
-        "گرد" if bare.starts_with("gerd") && (n1 == "و" && is(n2, &["غبار", "خاک"]) || n1 == "گرفته‌ی") => Some("gard".into()),
+        // dust and powder, and the «گرد» of turning about («دوره‌گرد», «خیابان‌گردی»)
+        "گرد" if bare.starts_with("gerd") && (n1 == "و" && is(n2, &["غبار", "خاک"]) || is(n1, &["گرفته‌ی", "بیهوشی", "استخوان"]) || is(b1, &["عقب", "دوره", "خیابان"])) => Some(keep_ezafe(cur, "gard")),
+        "گردی" if bare.starts_with("gerdi") && is(b1, &["دوره", "خیابان", "کوچه"]) => Some(cur.replacen("gerdi", "gardi", 1)),
         "ترک" if starts(n1, &["اسب"]) && n1 != "اسباب" => set("tarke1"),
         "ترک" if is(n1, &["برداشته", "برداشت", "برداشتن", "خورد", "خورده", "خورده‌بودند", "شده", "می‌خورد", "می‌خورند"]) => set("tarak"),
         "ترک" if is(n1, &["کرد", "نکرده", "کرده", "کردن", "کند", "کنم", "نکند", "می‌کنم", "می‌کند"]) => set("tark"),
@@ -338,10 +378,26 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
         "هل" => if n1 == "و" && n2 == "میخک" { set("hel") } else if starts(n1, &["داد", "بده", "می‌داد", "می‌ده", "ده"]) { set("hol") } else { None },
         "جنب" if n1.contains("خور") || n1 == "و" && n2 == "جوش" => set("jonb"),
         "نخورد" if b1 == "جنب" => set("naxord"),
-        "سری" if bare.starts_with("ser") && is(n1, &["به", "بهش", "هم", "بیرون", "جوانمرگ"]) && !is(b1, &["خیلی", "محرمانه"]) => set("sari"),
+        "سری" if bare.starts_with("ser") && !(b1 == "و" && b2 == "سر") && !is(b1, &["خیلی", "محرمانه"])
+            && (is(n1, &["به", "بهش", "هم", "بیرون", "جوانمرگ", "گرم", "پرشور", "زد", "بزن", "بزند", "بزنم", "بزنی", "بزنید", "بزنند", "بزنیم"]) || is(b1, &["تو", "بالا", "آخر"]) || n1 == "که" && n2 == "درد") => set("sari"),
+        "سرای" if bare.starts_with("serA") => Some(cur.replacen("ser", "sar", 1)),
+        // «سر کوه», «سر آنها»: the head; a secret is asked for as «سر این کار را بگو»
+        "سر" if (bare == "sere" || bare == "serre") && cur.ends_with('1') => {
+            let secret = is(n1, &["خود", "خودم", "این", "آن", "اذانگو", "اذان‌گو"]) && (1..=4).any(|k| words.get(i + k).is_some_and(|w| core(w) == "را"));
+            (!secret && !is(n1, &["درون", "مگو"]) && !is(b2, &["راز", "رمز"])).then(|| "sare1".to_string())
+        }
+        // «sor» is only slipping («سر خورد»); «سر بریدن», «آواز سر داد» are «sar»
+        "سر" if bare == "sor" || bare == "sore" => {
+            if n1.contains("خور") || b1.contains("خور") { None }
+            else if !cur.ends_with('1') || b1 == "آخر" || n1 == "خم" && starts(n2, &["نمی", "کرد", "کن", "می‌کن"]) { Some("sar".into()) }
+            else { Some("sare1".into()) }
+        }
         // a secret, not the head
         "سرم" if n1 == "فاش" || n1 == "باخبر" || n1 == "را" && n2 == "به" && words.get(i + 3).is_some_and(|w| is(&core(w), &["کسی", "هیچ", "تو"])) => set("serram"),
         "دمش" if !is(n1, &["گرم", "صبح"]) => set("domaS"),
+        // the tail («دمت گرم» is the breath)
+        "دمم" if bare == "damam" && n1 != "گرم" => set("domam"),
+        "دمت" if (bare == "damat" || bare == "demat") && n1 != "گرم" => set("domat"),
         "بکن" if bare == "bekkan" => Some(if b1 == "را" && starts(b2, &["لباس", "پیراهن", "پیرهن", "شلوار", "کفش", "پوست", "مو"]) { "bekan" } else { "bokon" }.into()),
         "شو" if bare == "Sav" => Some("So".into()),
         "مارش" if is(b1, &["شوهر", "زن"]) => set("mAraS"),
@@ -352,7 +408,7 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
         "لت" if n1 == "و" && starts(n2, &["پار"]) => set("lat"),
         "ولت" if starts(n1, &["کن", "می‌کن", "نمی‌کن", "نکن", "کرد"]) => set("velet"),
         "کفرش" if is(n1, &["بالا", "درآمد", "درآمده", "را"]) => set("kofraS"),
-        "قسمش" if starts(n1, &["داد", "بده", "می‌ده"]) => set("qasamaS"),
+        "قسمش" if starts(n1, &["داد", "بده", "می‌ده"]) || n1 == "را" && n2.starts_with("بشک") => set("qasamaS"),
         "انس" if b1 == "و" && b2 == "جن" => set("?ens"),
         "بخور" if bare == "buxur" && b1 != "کندر" => Some("boxor".into()),
         "سحر" if is(b1, &["به", "و"]) && n1 == "و" && is(n2, &["طلسم", "جادو", "افسون"]) || key == "سحر" && b1 == "و" && is(b2, &["طلسم", "جادو"]) => set("sehr"),
@@ -370,13 +426,14 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
         "مرغ" if n1 == "سقا" => set("morqe1"),
         "گرمی" if is(n1, &["سوزان", "آفتاب", "خورشید"]) => set("garmiye1"),
         "قران" if is(b1, NUMBERS) => keep("qerAn"),
-        "گله" if bare == "gele" && is(b1, &["پهلوی", "به", "سگ", "یک"]) && n1 != "و" => Some("galle".into()),
+        "گله" if bare == "gele" && (is(b1, &["پهلوی", "به", "سگ", "یک"]) && n1 != "و" || b1 == "بر" || n1.starts_with("می‌پلک")) => Some("galle".into()),
         "دومی" if !n1.is_empty() || !b1.is_empty() => keep("dovvomi"),
         "روش" if (b1 == "و" && is(b2, &["دست", "سر"])) || starts(n1, &["ریخت", "نریخت", "بریز", "پیچید", "نشست", "انداخت", "کشید", "گذاشت"]) => set("ruS"),
         "ابروی" => set("?abruye1"),
         "مشت" if bare.starts_with("maSt") => Some(keep_ezafe(cur, "moSt")),
         "دختر" | "پسر" | "پادشاه" | "دیو" | "مادر" | "پدر" | "خواهر" | "برادر" if cur.ends_with("e1") && is(n1, &["هم", "دید", "خواست", "گفت", "رفت", "آمد"]) => Some(no_ezafe(&key, cur)),
-        _ if cur.ends_with('1') && n1 == "را" && !words[i].ends_with('\u{0650}') => Some(no_ezafe(&key, cur)),
+        // (no «e» is ever said before «را» or «یا»)
+        _ if cur.ends_with('1') && (n1 == "را" || n1 == "یا") && !words[i].ends_with('\u{0650}') => Some(no_ezafe(&key, cur)),
         _ => kesh(&key, bare, b1, b2, n1).map(|p| keep_ezafe(cur, &p)).or_else(|| u_ezafe(&key, bare)),
     }
 }
@@ -555,6 +612,70 @@ mod tests {
         assert_eq!(read("پادشاه خلق و خوی حیوانی", "pAdeSAh xalq ?o xoye1 heyvAni"), "pAdeSAh xalq ?o xuye1 heyvAni");
         assert_eq!(read("مسأله‌ی نان در خوی بود", "mas?aleye1 nAn dar xoy bud"), "mas?aleye1 nAn dar xoy bud");
         assert_eq!(read("کجاوه ساز کنند", "kojAve sAz konand"), "kajAve sAz konand");
+    }
+
+    #[test]
+    fn the_look_alikes_of_the_books() {
+        let same = |t: &str, ph: &str| assert_eq!(read(t, ph), ph, "{t}");
+        let to = |t: &str, ph: &str, want: &str| assert_eq!(read(t, ph), want, "{t}");
+        // the village
+        to("تو ده غریبه", "tu dehye1 qaribe", "tu dehe1 qaribe");
+        to("یک کوره ده بود", "yek kure dah bud", "yek kure deh bud");
+        to("اهل ده تا خرخره", "?ahle1 dah tA xerxere", "?ahle1 deh tA xerxere");
+        to("در دهی معلم بودم", "dar dahi mo?allem budam", "dar dehi mo?allem budam");
+        same("پاسخ دهی آسان", "pAsox dahi ?AsAn");
+        // the man
+        to("گفت: باشد، مرد. ناهار", "goft bASad mord nAhAr", "goft bASad mard nAhAr");
+        to("به پدر گفت: مرد، دیگر", "be pedar goft mord digar", "be pedar goft mard digar");
+        to("شهر مرد اذان‌گو", "Sahr mord ?azAngu", "Sahr marde1 ?azAngu");
+        same("پادشاه مرد. مدت‌ها", "pAdeSAh mord moddathA");
+        // the tail, the edge
+        to("دمم را نگاه کنید", "damam rA negAh konid", "domam rA negAh konid");
+        to("دمت کنده شود", "damat kande Savad", "domat kande Savad");
+        same("دمت گرم", "damet garm");
+        to("دم دهانه‌ی غار", "dome1 dahAneye1 qAr", "dame1 dahAneye1 qAr");
+        // round it, or far off
+        to("دستش را دور گردنش", "dastaS rA dure1 gardanaS", "dastaS rA dore1 gardanaS");
+        to("از دور سوسویی دیده", "?az dure1 susuyi dide", "?az dur susuyi dide");
+        same("ستارگان دور دست", "setAregAn dure1 dast");
+        to("دورش را گرفتند", "duraS rA gereftand", "doraS rA gereftand");
+        to("یک دوری پلو آورده", "yek duri polow ?Avarde", "yek dori polow ?Avarde");
+        same("از راه دوری آمده", "?az rAhe1 duri ?Amade");
+        // head, slip, secret, visit
+        to("سر کوه که رسید", "sere1 kuh ke rasid", "sare1 kuh ke rasid");
+        to("پسرت را سر خواهم برید", "pesarat rA sor xAham borid", "pesarat rA sar xAham borid");
+        same("لای کتاب سر خورد", "lAye1 ketAb sor xord");
+        to("آخر سر خسته شد", "?Axar sore1 xaste Sod", "?Axar sar xaste Sod");
+        same("سر این کار را بگو", "serre1 ?in kAr rA begu");
+        to("تو سری خور", "tu serri xor", "tu sari xor");
+        same("سر و سری داشته", "sar ?o seri dASte");
+        to("دانش سرای تبریز", "dAneS serAye1 tabriz", "dAneS sarAye1 tabriz");
+        // persons, not tons
+        to("هزاران تن آموزگار", "hezArAn ton ?AmuzgAr", "hezArAn tan ?AmuzgAr");
+        same("دو تن گندم", "do ton gandom");
+        // who, not when
+        to("داد زدن که: کی نوکر می‌خواهد", "dAd zadan ke key nowkar mixAhad", "dAd zadan ke ki nowkar mixAhad");
+        to("هر کی دم", "har key dam", "har ki dam");
+        same("تا کی باید", "tA key bAyad");
+        same("پس کی می‌آیی", "pas key mi?Ayi");
+        // the rest
+        to("قوت غالب شاگردان", "qovvate1 qAleb SAgerdAn", "qute1 qAleb SAgerdAn");
+        to("زن بی عرضه", "zan bi ?arzeye1", "zan bi ?orzeye1");
+        to("اواخر مهر: پراکندن", "?avAxere1 mohr parAkandan", "?avAxere1 mehr parAkandan");
+        same("امضاء و مهر", "?emzA ?o mohr");
+        to("قسم به این سر", "qesm be ?in sar", "qasam be ?in sar");
+        same("دو قسم است", "do qesm ?ast");
+        to("سرش گرم کار بود", "saraS giram kAr bud", "saraS garm kAr bud");
+        to("شصت گرم خون", "Sast giram xun", "Sast geram xun");
+        to("کمی گرد بیهوشی", "kami gerde1 bihuSi", "kami garde1 bihuSi");
+        same("مگس گرد شیرینی", "magas gerde1 Sirini");
+        to("خواست گلی بچیند", "xAst geli beCinad", "xAst goli beCinad");
+        same("خانه‌ها گلی بود", "xAnehA geli bud");
+        to("از همان گل‌هایی که", "?az hamAn gelhAyi ke", "?az hamAn golhAyi ke");
+        to("خلقهای ایران", "xolqhAye1 ?irAn", "xalqhAye1 ?irAn");
+        to("سود جو و جبون", "sud jow ?o jabun", "sud ju ?o jabun");
+        to("از همان چاپ یا چاپ دیگر", "?az hamAn CApe1 yA CApe1 digar", "?az hamAn CAp yA CApe1 digar");
+        to("دور و بر گله می‌پلکم", "dor ?o bar gele mipolakam", "dor ?o bar galle mipelekam");
     }
 
     #[test]
