@@ -1,0 +1,254 @@
+//! The joining «-e» (ezafe) that the model puts where none can be: «کوچه خلوت بود» said "kuCeye xalvat bud" (the quiet alley
+//! was…). Only takes it away, never adds one, and only where the words around leave no other sense; a word whose ezafe is
+//! written («کتاب‌های», «چاره‌ی», «شهرِ») keeps it.
+use super::{core, no_ezafe, related, vowel_end};
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
+fn set(s: &'static str) -> HashSet<&'static str> {
+    s.split_whitespace().collect()
+}
+
+/// What a thing can be: before «است», «بود» or «شد» these are said of the noun, not joined to it («لبو سرخ بود»)
+static STATE: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
+    "خوب بد بزرگ کوچک کوچیک کوچولو گنده سیاه سفید سرخ قرمز زرد سبز بنفش کبود صورتی تاریک روشن گرم سرد خنک داغ ولرم تلخ شیرین شور ترش \
+     خوشمزه بدمزه تند کند بلند کوتاه دراز پهن باریک تنگ گشاد سنگین سبک سخت آسان دشوار ساده پیچیده زیبا زشت قشنگ خوشگل خلوت شلوغ ساکت \
+     آرام خاموش خراب ویران سالم بیمار مریض ناخوش خسته گرسنه تشنه شاد غمگین خوشحال ناراحت نگران عصبانی عصبی راضی ناراضی خشمگین پشیمان \
+     خالی لبریز تمیز کثیف پاک آلوده خشک خیس نرم سفت زبر تیز عمیق گود ارزان گران فقیر ثروتمند پولدار زنده مرده بیدار آزاد بسته باز \
+     شکسته پاره کهنه نو تازه پیر جوان کور لال لنگ لخت برهنه آشکار پنهان پیدا معلوم نامعلوم مشخص واضح حاضر آماده بیکار کافی کامل ناقص \
+     درست نادرست غلط مهم لازم بیهوده مفید مضر خطرناک ترسناک وحشتناک دردناک نزدیک دور زیاد کم فراوان نایاب داغون نابود سیر طولانی عجیب \
+     غریب مشهور معروف محبوب مهربان نامهربان شجاع ترسو تنبل زرنگ باهوش احمق نادان دانا ضعیف قوی محکم سست لاغر چاق یکسان متفاوت جالب \
+     تعطیل برقرار جدی خطا حرام حلال ممنوع مجبور ناچار محتاج موفق ناموفق تنها"));
+
+/// …and what it can only become («کار تمام شد», «برگ جدا شد»)
+static BECOME: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
+    "تمام چاپ پا خم جمع کباب گم پاره پیاده ساکت قطع وصل شروع آغاز انجام عوض قبول رد ثبت منتشر اعدام کشته زخمی دستگیر بازداشت ناپدید \
+     سرازیر منتقل تکرار حل لغو تایید تأیید بهتر بدتر بزرگتر بیشتر کمتر گنده‌تر بلندتر زیادتر سردتر گرمتر پیر جدا گلاویز آب پهن پر \
+     غرق فلج متولد نصب افتتاح تقسیم تخریب آواره بیهوش دیوانه مات سوراخ گشوده ساخته نوشته گفته دیده شنیده فراموش مسموم محو پخش روانه آبستن محاصره ترجمه بلند زمستان بهار تابستان پاییز صبح ظهر غروب"));
+
+/// «آش پخته بود»: the verb itself
+static DONE: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
+    "آمده نیامده رفته نرفته گفته نگفته شده نشده کرده نکرده زده نزده خورده نخورده برگشته برنگشته افتاده نیفتاده ایستاده نشسته خوابیده \
+     رسیده نرسیده گرفته نگرفته داده نداده دیده ندیده شنیده نشنیده گذاشته نگذاشته برداشته کشیده پوشیده پیچیده دوخته پخته نپخته ریخته \
+     شکسته مانده نمانده مرده نمرده ساخته نساخته نوشته ننوشته جسته بریده چسبیده آورده نیاورده برده نبرده خریده نخریده فروخته بخشیده \
+     فرستاده گریخته سوخته پریده دویده یافته نیافته داشته نداشته بوده نبوده"));
+
+static IS: LazyLock<HashSet<&str>> = LazyLock::new(|| set("است نیست بود نبود هستند نیستند بودند نبودند باشد نباشد باشند نباشند"));
+static BECAME: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
+    "شد نشد شدند نشدند شود نشود شوند نشوند شده نشده بشود بشوند می\u{200c}شود می\u{200c}شوند می\u{200c}شد می\u{200c}شدند نمی\u{200c}شود نمی\u{200c}شوند نمی\u{200c}شد نمی\u{200c}شدند میشود میشد نمیشود نمیشد"));
+
+/// Words that hold the whole phrase after them, so «وارد اتاق تاریک شد» and «مال مرد فقیر بود» stay joined
+static HOLDS: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
+    "وارد سوار عاشق صاحب داخل مشغول منتظر دچار متوجه مال اهل وقت جای موقع مخصوص مثل مانند شبیه برای پر پُر نزدیک توی تو روی رو زیر \
+     کنار پشت پیش میان بین درون بیرون وسط نظیر همچون بدون بی سر لب ته بالای پایین جلو جلوی حاصل نتیجه نوعی تبدیل محو گرفتار شامل \
+     نوع جور رئیس فرزند فصل مانع مطیع نوکر نماد نشانه نشان"));
+
+/// Before the noun, these make the phrase one piece: «یک روز سرد بود», «این همان مرد پیر است»
+static ONE: LazyLock<HashSet<&str>> = LazyLock::new(|| set("یک یه همان همون چه چنین چنان تنها در از با به بر تا مثل مانند دو سه چهار پنج شش هفت هشت ده چند"));
+
+/// Not a noun that something is said of: «غیر ممکن», «حال حاضر», «نیمه تاریک»
+static PART: LazyLock<HashSet<&str>> = LazyLock::new(|| set("غیر نا بی هم خوش نیمه حال تر کاملا کاملاً بسیار خیلی پیش قبل همه"));
+
+/// Nouns said to be what follows: «چاره این است که»
+static CLAIM: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
+    "چاره علت مسئله مساله مسأله مطلب مشکل حقیقت واقعیت واقع شرط منظور مقصود فرق تفاوت دلیل معنی معنا اصل سوال سؤال پرسش هدف قرار نکته نتیجه \
+     عیب عیبش بدی خوبی درد کار قصد آرزو خواهش پیشنهاد عقیده جواب پاسخ راز ایراد تصمیم"));
+
+/// «دست هم را گرفتند»: each other's
+static EACH_OTHER: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
+    "دست دور کنار حق شبیه مثل مانند پشت رو روی تو توی پهلو پهلوی بغل مال جلو جلوی عاشق سر دنبال نزدیک همراه ضد علیه مقابل برابر روبرو \
+     روبروی بین میان دوش گوش چشم پا پای دشمن یار صورت گردن احوال حال دل برای به\u{200c}دست با بر پیش زیر بالای لای دوست رفیق حرف جان خون \
+     کمک گرد خلاف عکس همانند نظیر جواب خواهر برادر زن شوهر پسرعموی"));
+
+/// Takes the ezafe before these all the same: «برای وقتی که», «بدون که»
+static BEFORE_ALL: LazyLock<HashSet<&str>> = LazyLock::new(|| set("برای بدون مثل مانند به\u{200c}خاطر خاطر بین میان جز سوای مال درباره علیه برخلاف پشت"));
+
+static WE: LazyLock<HashSet<&str>> = LazyLock::new(|| set("ماست من\u{200c}ست توست اوست شماست منست همه\u{200c}ست"));
+static ADJECTIVE: LazyLock<HashSet<&str>> = LazyLock::new(|| set("خوب بد بزرگ مهربان دانا نادان باهوش زرنگ وفادار تنبل شجاع"));
+
+/// Function words and verbs the model joins to the next word: (word, its sound)
+const NEVER: &[(&str, &str)] = &[
+    ("است", "?ast"), ("با", "bA"), ("به", "be"), ("از", "?az"), ("که", "ke"), ("هم", "ham"), ("را", "rA"), ("آمد", "?Amad"), ("شدند", "Sodand"),
+    ("شد", "Sod"), ("بود", "bud"), ("این", "?in"),
+];
+
+fn flat(w: &str) -> String {
+    core(w).trim_end_matches('\u{0650}').replace('ي', "ی").replace('ك', "ک")
+}
+
+/// The writer wrote the ezafe: «شهرِ», «خانهٔ», «چاره‌ی», «کتاب‌های», «موی»
+fn written(w: &str) -> bool {
+    let w = w.trim_end_matches(|c: char| !c.is_alphanumeric() && !('\u{064b}'..='\u{0655}').contains(&c));
+    w.ends_with(['\u{0650}', '\u{0654}', 'ۀ']) || w.ends_with("\u{200c}ی") || w.ends_with("های") || w.ends_with("ای") || w.ends_with("وی")
+}
+
+/// A mark after the word ends its phrase
+fn stop(w: &str) -> bool {
+    w.ends_with(['،', '؛', ':', '.', '!', '؟', '»', ')', ',', ';', '?'])
+}
+
+/// `ph` (one sound for each word of `text`, «1» after an ezafe) without the ezafes that cannot be
+pub(crate) fn settle(text: &str, ph: String) -> String {
+    let words: Vec<&str> = text.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).collect();
+    let mut pw: Vec<String> = ph.split_whitespace().map(str::to_string).collect();
+    if words.len() != pw.len() || words.len() < 2 || !ph.contains('1') {
+        return ph;
+    }
+    let key: Vec<String> = words.iter().map(|w| flat(w)).collect();
+    let mut off: Vec<usize> = Vec::new();
+    let mut one = false;
+    for i in 0..words.len() {
+        // «قورباغه‌یی را» a frog, as «قورباغه‌ای»
+        if key[i].ends_with("ه\u{200c}یی") && pw[i].ends_with("eye1") {
+            let n = pw[i].len();
+            pw[i].truncate(n - 2);
+            pw[i].push('i');
+            one = true;
+        }
+    }
+    for i in 0..words.len() - 1 {
+        if pw[i].ends_with('1') && !written(words[i]) && !stop(words[i]) && wrong(&words, &key, &pw, i) {
+            off.push(i);
+        }
+    }
+    if off.is_empty() {
+        return if one { pw.join(" ") } else { ph };
+    }
+    for i in off {
+        pw[i] = match NEVER.iter().find(|x| x.0 == key[i]) {
+            Some((_, p)) => p.to_string(),
+            None => {
+                let p = no_ezafe(&key[i], &pw[i]);
+                match p.strip_suffix('y').filter(|b| key[i].ends_with('ی') && !vowel_end(b)) {
+                    Some(b) => format!("{b}i"),
+                    None => p,
+                }
+            }
+        };
+    }
+    pw.join(" ")
+}
+
+fn wrong(words: &[&str], key: &[String], pw: &[String], i: usize) -> bool {
+    let at = |k: usize| key.get(k).map_or("", String::as_str);
+    let before = if i > 0 { at(i - 1) } else { "" };
+    let (me, next, then) = (at(i), at(i + 1), if stop(words[i + 1]) { "" } else { at(i + 2) });
+    let bare = pw[i].trim_end_matches('1');
+    if let Some((_, p)) = NEVER.iter().find(|x| x.0 == me) {
+        return bare.trim_end_matches('e') == p.trim_end_matches('e') || bare == format!("{p}ye");
+    }
+    // a sound that is not this word's (the sounds and the words are out of step): hands off
+    if !related(me, &pw[i], 0.6) {
+        return false;
+    }
+    // «سرش را بلند کرد دید بز…»; but «از دید من»
+    if me == "دید" {
+        return !matches!(before, "از" | "در" | "به" | "با" | "نقطه" | "زاویه" | "افق" | "میدان" | "قدرت") && !(before == "و" && i > 1 && matches!(at(i - 2), "گاه" | "نظر" | "نظرگاه")) && !matches!(next, "من" | "تو" | "او" | "ما" | "شما");
+    }
+    if me == "کرد" {
+        return bare == "karde" && (before == "شروع" || next == "به");
+    }
+    if matches!(next, "را" | "که" | "و" | "یا" | "وقتی" | "چون") {
+        return !BEFORE_ALL.contains(me);
+    }
+    if next == "هم" {
+        return !EACH_OTHER.contains(me) && then != "دیگر";
+    }
+    if next == "به" {
+        return true;
+    }
+    // the phrase this word stands in: from the first word joined to the next one
+    let mut from = i;
+    while from > 0 && pw[from - 1].ends_with('1') && !stop(words[from - 1]) {
+        from -= 1;
+    }
+    let lead = if from > 0 && !stop(words[from - 1]) { at(from - 1) } else { "" };
+    let held = (from..=i).any(|k| HOLDS.contains(at(k))) || HOLDS.contains(lead);
+    if matches!(next, "این" | "آن") && matches!(then, "است" | "نیست" | "بود" | "نبود") {
+        return CLAIM.contains(me) && from == i && !ONE.contains(lead) && !matches!(lead, "برای" | "بی");
+    }
+    if PART.contains(me) || STATE.contains(me) && !matches!(me, "جوان" | "پیر" | "تنها") {
+        // «کتاب خوب دوست ماست»: a good book is our friend, not the book of our good friend
+        let end = (i + 1..words.len()).find(|&k| stop(words[k])).unwrap_or(words.len() - 1);
+        let whole = i > 0 && from == 0 && i == 1 && !held && (i + 1..end).all(|k| pw[k].ends_with('1') || IS.contains(at(k + 1)));
+        let ours = WE.contains(at(end)) || at(end) == "است" && end >= i + 3;
+        return ADJECTIVE.contains(me) && whole && ours && end >= i + 2;
+    }
+    // «کوچه خلوت بود», «برگ‌های درخت زرد شد»
+    if pw[i + 1].ends_with('1') || stop(words[i + 1]) {
+        return false;
+    }
+    if DONE.contains(next) && IS.contains(then) {
+        return true;
+    }
+    // names, not something said of them
+    if matches!((me, next), ("دیو", "سفید") | ("گل", "سرخ")) {
+        return false;
+    }
+    // «خوف پیچیده شده در صورت»: the fear that is wrapped
+    if matches!(then, "شده" | "نشده") && !stop(words[i + 2]) && i + 3 < words.len() && !IS.contains(at(i + 3)) && at(i + 3) != "و" {
+        return false;
+    }
+    // «سنگ راه دانش نو می‌شدند»: they are many, the knowledge is one
+    let many = |w: &str| w.ends_with("ها") || w.ends_with("های") || w.ends_with("ان") || w == "و";
+    if then.ends_with("ند") && !matches!(me, "عصر" | "صبح" | "شب" | "ظهر" | "بعد" | "اول") && !(from.saturating_sub(3)..=i).any(|k| many(at(k))) {
+        return false;
+    }
+    if held {
+        return false;
+    }
+    if BECAME.contains(then) {
+        return BECOME.contains(next) || STATE.contains(next) && !matches!(lead, "یک" | "یه" | "همان" | "چه" | "چنین");
+    }
+    IS.contains(then) && STATE.contains(next) && !ONE.contains(lead)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(text: &str, ph: &str, want: &str) {
+        assert_eq!(settle(text, ph.to_string()), want, "{text}");
+    }
+
+    #[test]
+    fn what_is_said_of_a_thing_is_not_joined_to_it() {
+        read("کوچه خلوت بود.", "kuCeye1 xalvat bud", "kuCe xalvat bud");
+        read("آسمان سیاه شد.", "?AsemAne1 siyAh Sod", "?AsemAn siyAh Sod");
+        read("آب حوض کثیف است.", "?Abe1 hoze1 kasif ?ast", "?Abe1 hoz kasif ?ast");
+        read("ناهار آش پخته بود.", "nAhAr ?ASe1 poxte bud", "nAhAr ?AS poxte bud");
+        read("چاره این است که برویم.", "CAreye1 ?in ?ast ke beravim", "CAre ?in ?ast ke beravim");
+        read("کتاب خوب دوست ماست.", "ketAbe1 xube1 duste1 mAst", "ketAbe1 xub duste1 mAst");
+    }
+
+    #[test]
+    fn verbs_and_small_words_are_not_joined() {
+        read("بلند کرد دید بز دارد", "boland kard dide1 boz dArad", "boland kard did boz dArad");
+        read("از دید من غلط است", "?az dide1 man qalat ?ast", "?az dide1 man qalat ?ast");
+        read("دختر هم آمد", "doxtare1 ham ?Amad", "doxtar ham ?Amad");
+        read("روز به روز", "ruze1 be ruz", "ruz be ruz");
+        read("بهتر است آن را", "behtar ?aste1 ?An rA", "behtar ?ast ?An rA");
+        // the old «‌یی» is «‌ای»
+        read("قورباغه\u{200c}یی را", "qurbAqeye1 rA", "qurbAqeyi rA");
+    }
+
+    #[test]
+    fn right_ones_stay() {
+        for (text, ph) in [
+            ("یک روز سرد بود.", "yek ruze1 sard bud"),
+            ("وارد اتاق تاریک شد.", "vArede1 ?otAqe1 tArik Sod"),
+            ("دست هم را گرفتند.", "daste1 ham rA gereftand"),
+            ("این همان مرد پیر است.", "?in hamAn marde1 pir ?ast"),
+            ("کتاب‌های بزرگ بودند.", "ketAbhAye1 bozorg budand"),
+            ("به علت این بود که", "be ?ellate1 ?in bud ke"),
+            ("کار سختی است.", "kAre1 saxti ?ast"),
+            ("شهرِ بزرگ است.", "Sahre1 bozorg ?ast"),
+            ("جای قشنگی بود.", "jAye1 qaSangi bud"),
+            ("خوف پیچیده شده در صورت", "xofe1 piCide Sode dar surat"),
+            ("سنگ راه دانش نو می\u{200c}شدند", "sange1 rAhe1 dAneSe1 no miSodand"),
+            ("مهمان هم دیگر باشند", "mehmAne1 ham digar bASand"),
+        ] {
+            read(text, ph, ph);
+        }
+    }
+}

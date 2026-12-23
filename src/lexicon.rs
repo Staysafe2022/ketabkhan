@@ -1524,6 +1524,10 @@ const EZAFE_STOP: &[&str] = &[
     "و", "را", "که", "از", "در", "به", "با", "تا", "یا", "است", "نیست", "بود", "شد", "شده", "می", "نمی", "هم", "نیز", "بر", "بی", "چون", "اما", "ولی", "اگر", "آنکه", "هیچ", "نه", "هر", "چه", "پس", "بلکه",
 ];
 
+fn mode_is_farsi() -> bool {
+    !crate::vocab::is_finglish() && !source_is_dutch()
+}
+
 fn ezafe_after_ain(w: &str) -> String {
     let w = sub(r"^(.+?[uoAi])(?:ye1?|e)\?e(1?)$", r"\1?e\2", w);
     // «مدافع آن», «منابع غنی»: the model writes the ezafe twice, before and after the ع (modAfeye1?e)
@@ -2026,7 +2030,8 @@ impl LexiconG2P {
             }
         }
         if found.is_empty() {
-            return self.phonemise_marked(&text, keep_ezafe);
+            let ph = self.phonemise_marked(&text, keep_ezafe)?;
+            return Ok(if keep_ezafe && mode_is_farsi() { crate::readings::ezafe::settle(&text, ph) } else { ph });
         }
         found.sort();
         let mut parts: Vec<String> = Vec::new();
@@ -2094,7 +2099,7 @@ impl LexiconG2P {
         }
         let ph = parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
         // each piece was read without its neighbours: «مثل» is listed, and «مشک» after it saw no hair
-        let ph = if crate::vocab::is_finglish() || source_is_dutch() { ph } else { crate::readings::lookalikes::whole(&text, ph, &|w| self.taught(w)) };
+        let ph = if mode_is_farsi() { crate::readings::ezafe::settle(&text, crate::readings::lookalikes::whole(&text, ph, &|w| self.taught(w))) } else { ph };
         Ok(if keep_ezafe { ph } else { ph.replace('1', "") })
     }
 

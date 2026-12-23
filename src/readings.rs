@@ -5,6 +5,7 @@
 
 use crate::lexicon::{align_words, core, is_dictionary_word, skeleton};
 
+pub(crate) mod ezafe;
 pub(crate) mod lookalikes;
 
 /// Words with one reading. In the phoneme code of the model: S ش, C چ, ; ژ, A آ, ? ع/ء.
