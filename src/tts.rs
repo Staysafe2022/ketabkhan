@@ -2271,8 +2271,9 @@ pub fn speech_clean(text: &str) -> String {
         if n == 1 { "اول".into() } else { persian_ordinal(n) }
     });
     let text = &speech_abbreviations(text);
-    // A cry or a drawn-out word («آآآخ», «سلاااام», «نه‌ه‌ه»): the voice reads the word; of the letters the model makes a stammer
-    let text = &sub_fn(r"([\x{0621}-\x{064A}پچژکگی])(?:\x{200c}?\1){2,}", text, |c| {
+    // A cry or a drawn-out word («آآآخ», «سلاااام», «نه‌ه‌ه»): the voice reads the word; of the letters the model makes a stammer.
+    // (Three the same in a row, or each after a half space: «خونه‌هه» and «تنهایی‌ی» are words and stay)
+    let text = &sub_fn(r"([\x{0621}-\x{064A}پچژکگی])(?:\1{2,}|(?:\x{200c}\1){2,})", text, |c| {
         let m = c.get(0).unwrap();
         let word = |c: char| c.is_alphabetic() || c == '\u{200c}';
         let alone = !text[..m.start()].ends_with(word) && !text[m.end()..].starts_with(word);
@@ -2385,6 +2386,7 @@ mod decoder_window_check {
         assert_eq!(speech_clean("هیچ\u{200c}یک از میان بُرهای سیاسی، هیچ\u{200c}یکی."), "هیچ یک از میان\u{200c}برهای سیاسی، هیچ\u{200c}یکی.");
         assert_eq!(speech_clean("تاحدی و تاحدودی، متعهدی"), "تا حدی و تا حدودی، متعهدی");
         assert_eq!(speech_clean("آآآخ، سلاااام! نه\u{200c}ه\u{200c}ه، خیییلی"), "آخ، سلام! نه، خیلی");
+        assert_eq!(speech_clean("خونه\u{200c}هه و تنهایی\u{200c}ی من"), "خونه\u{200c}هه و تنهایی\u{200c}ی من");
         // a letter spoken of is said by its name
         assert_eq!(speech_clean("با «س» و «ش»، حرف ب و «سیر»"), "با «سین» و «شین»، حرف بِه و «سیر»");
         assert_eq!(speech_clean("حرف من و حرف م. آزاد"), "حرف من و حرف م. آزاد");
