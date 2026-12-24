@@ -18,6 +18,7 @@ static STATE: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
      شکسته پاره کهنه نو تازه پیر جوان کور لال لنگ لخت برهنه آشکار پنهان پیدا معلوم نامعلوم مشخص واضح حاضر آماده بیکار کافی کامل ناقص \
      درست نادرست غلط مهم لازم بیهوده مفید مضر خطرناک ترسناک وحشتناک دردناک نزدیک دور زیاد کم فراوان نایاب داغون نابود سیر طولانی عجیب \
      غریب مشهور معروف محبوب مهربان نامهربان شجاع ترسو تنبل زرنگ باهوش احمق نادان دانا ضعیف قوی محکم سست لاغر چاق یکسان متفاوت جالب \
+     آبی خاکستری قهوه\u{200c}ای طلایی صاف ابری آفتابی بارانی برفی \
      تعطیل برقرار جدی خطا حرام حلال ممنوع مجبور ناچار محتاج موفق ناموفق تنها"));
 
 /// …and what it can only become («کار تمام شد», «برگ جدا شد»)
@@ -34,6 +35,10 @@ static DONE: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
      فرستاده گریخته سوخته پریده دویده یافته نیافته داشته نداشته بوده نبوده"));
 
 static IS: LazyLock<HashSet<&str>> = LazyLock::new(|| set("است نیست بود نبود هستند نیستند بودند نبودند باشد نباشد باشند نباشند"));
+/// «قندون خالیه»: the same, as it is spoken
+static SPOKEN: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
+    "خالیه پره مریضه بزرگه کوچیکه کوچکه قشنگه خوشگله سرده گرمه داغه تلخه شیرینه شوره سیاهه سفیده قرمزه آبیه تمومه درسته غلطه سخته آسونه راحته زیاده کمه نزدیکه معلومه روشنه خاموشه بازه بسته\u{200c}ست \
+     خرابه سالمه تمیزه کثیفه خیسه خشکه گرونه ارزونه بلنده کوتاهه سنگینه سبکه تاریکه شلوغه خلوته مهمه لازمه خطرناکه زنده\u{200c}ست مرده\u{200c}ست"));
 static BECAME: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
     "شد نشد شدند نشدند شود نشود شوند نشوند شده نشده بشود بشوند می\u{200c}شود می\u{200c}شوند می\u{200c}شد می\u{200c}شدند نمی\u{200c}شود نمی\u{200c}شوند نمی\u{200c}شد نمی\u{200c}شدند میشود میشد نمیشود نمیشد"));
 
@@ -69,8 +74,26 @@ static ADJECTIVE: LazyLock<HashSet<&str>> = LazyLock::new(|| set("خوب بد ب
 /// Function words and verbs the model joins to the next word: (word, its sound)
 const NEVER: &[(&str, &str)] = &[
     ("است", "?ast"), ("با", "bA"), ("به", "be"), ("از", "?az"), ("که", "ke"), ("هم", "ham"), ("را", "rA"), ("آمد", "?Amad"), ("شدند", "Sodand"),
-    ("شد", "Sod"), ("بود", "bud"), ("این", "?in"),
+    ("شد", "Sod"), ("بود", "bud"), ("این", "?in"), ("ممیز", "momayyez"),
 ];
+
+/// «این جور آدم», «یک نوع بازی»: counted like «یک عدد», with no ezafe («جورِ دیگر» keeps it)
+const POINTS: &[&str] = &["این", "آن", "اون", "چه", "هر", "یک", "یه", "همه", "همین", "همان", "همون", "هزار", "هیچ", "دو", "سه", "چند", "چندین"];
+const OTHER_KIND: &[&str] = &["دیگر", "دیگری", "دیگه", "خاص", "خاصی", "عجیب", "عجیبی", "مختلف", "مختلفی", "متفاوت", "متفاوتی", "جدید", "جدیدی", "تازه", "تازه\u{200c}ای", "بهتر", "بهتری", "بد", "بدی", "خوب", "خوبی", "اول", "دوم", "سوم", "و", "از", "که", "او", "آن"];
+
+/// «مثل برف سفید شد»: white as snow, not «white snow»
+const ALIKE: &[(&str, &str)] = &[("برف", "سفید"), ("گچ", "سفید"), ("پنبه", "سفید"), ("پنبه", "نرم"), ("شیر", "سفید"), ("خون", "سرخ"), ("خون", "قرمز"), ("لبو", "سرخ"), ("لبو", "قرمز"), ("انار", "سرخ"), ("یخ", "سرد"),
+    ("زغال", "سیاه"), ("ذغال", "سیاه"), ("قیر", "سیاه"), ("مشک", "سیاه"), ("کلاغ", "سیاه"), ("سنگ", "سخت"), ("سنگ", "سفت"), ("روز", "روشن"), ("زهر", "تلخ"), ("عسل", "شیرین"), ("قند", "شیرین"), ("آتش", "داغ"),
+    ("کوه", "استوار"), ("کوه", "محکم"), ("زعفران", "زرد"), ("مخمل", "نرم"), ("موم", "نرم"), ("ابریشم", "نرم"), ("تیغ", "تیز"), ("پر", "سبک"), ("مو", "باریک"), ("ماه", "زیبا"), ("ماه", "قشنگ")];
+
+/// Where a thing is: «کتاب روی میز است»
+static PLACE: LazyLock<HashSet<&str>> = LazyLock::new(|| set("روی توی زیر بالای کنار پشت جلوی داخل درون وسط نزدیک لای پهلوی روبروی"));
+static LIES: LazyLock<HashSet<&str>> = LazyLock::new(|| set("نشست نشستند نشسته ایستاد ایستادند ایستاده خوابید خوابیدند خوابیده افتاد افتادند افتاده"));
+/// «قیمت بالا رفت» up, against «به طبقه بالا رفت» the upper floor
+const UP: &[&str] = &["بالا", "پایین", "پائین"];
+static GOES: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
+    "رفت رفتند رفته رفتم می\u{200c}رود می\u{200c}روند می\u{200c}رفت می\u{200c}رفتند برود نرفت آمد آمدند آمده می\u{200c}آید می\u{200c}آیند می\u{200c}آمد بیاید نیامد گرفت گرفته می\u{200c}گیرد می\u{200c}گرفت بگیرد برد بردند می\u{200c}برد ببرد برده آورد آوردند می\u{200c}آورد"));
+static STOREY: LazyLock<HashSet<&str>> = LazyLock::new(|| set("طبقه قسمت سمت طرف اتاق اطاق پله کوچه محله خانه همسایه ده روستا شهر بخش سطح رده لایه جهت ردیف صفحه خط"));
 
 fn flat(w: &str) -> String {
     core(w).trim_end_matches('\u{0650}').replace('ي', "ی").replace('ك', "ک")
@@ -148,6 +171,15 @@ fn wrong(words: &[&str], key: &[String], pw: &[String], i: usize) -> bool {
     if me == "کرد" {
         return bare == "karde" && (before == "شروع" || next == "به");
     }
+    if matches!(me, "جور" | "نوع") && POINTS.contains(&before) && !stop(words[i - 1]) {
+        return !OTHER_KIND.contains(&next);
+    }
+    if matches!(before, "مثل" | "مانند" | "عین" | "چون" | "همچون") && ALIKE.contains(&(me, next)) {
+        return true;
+    }
+    if UP.contains(&next) && GOES.contains(then) && !stop(words[i + 1]) {
+        return !STOREY.contains(me);
+    }
     if matches!(next, "را" | "که" | "و" | "یا" | "وقتی" | "چون") {
         return !BEFORE_ALL.contains(me);
     }
@@ -164,6 +196,16 @@ fn wrong(words: &[&str], key: &[String], pw: &[String], i: usize) -> bool {
     }
     let lead = if from > 0 && !stop(words[from - 1]) { at(from - 1) } else { "" };
     let held = (from..=i).any(|k| HOLDS.contains(at(k))) || HOLDS.contains(lead);
+    // «کتاب روی میز است»: where it is (the place and then the verb), not which one
+    if PLACE.contains(next) && !held && !ONE.contains(lead) && !stop(words[i + 1]) && i + 3 < words.len() {
+        let mut end = i + 2;
+        while end + 1 < words.len() && pw[end].ends_with('1') && !stop(words[end]) {
+            end += 1;
+        }
+        if end + 1 < words.len() && !stop(words[end]) && (IS.contains(at(end + 1)) || LIES.contains(at(end + 1))) && !matches!(at(end), "زیبا" | "مهم" | "مشخص") {
+            return true;
+        }
+    }
     if matches!(next, "این" | "آن") && matches!(then, "است" | "نیست" | "بود" | "نبود") {
         return CLAIM.contains(me) && from == i && !ONE.contains(lead) && !matches!(lead, "برای" | "بی");
     }
@@ -173,6 +215,9 @@ fn wrong(words: &[&str], key: &[String], pw: &[String], i: usize) -> bool {
         let whole = i > 0 && from == 0 && i == 1 && !held && (i + 1..end).all(|k| pw[k].ends_with('1') || IS.contains(at(k + 1)));
         let ours = WE.contains(at(end)) || at(end) == "است" && end >= i + 3;
         return ADJECTIVE.contains(me) && whole && ours && end >= i + 2;
+    }
+    if SPOKEN.contains(next) && (i + 2 == words.len() || stop(words[i + 1])) {
+        return !held && !ONE.contains(lead);
     }
     // «کوچه خلوت بود», «برگ‌های درخت زرد شد»
     if pw[i + 1].ends_with('1') || stop(words[i + 1]) {
@@ -228,6 +273,14 @@ mod tests {
         read("دختر هم آمد", "doxtare1 ham ?Amad", "doxtar ham ?Amad");
         read("روز به روز", "ruze1 be ruz", "ruz be ruz");
         read("بهتر است آن را", "behtar ?aste1 ?An rA", "behtar ?ast ?An rA");
+        read("این جور آدم\u{200c}ها را", "?in jure1 ?AdamhA rA", "?in jur ?AdamhA rA");
+        read("یک نوع بازی بود", "yek nov?e1 bAzi bud", "yek nov? bAzi bud");
+        read("صورتش مثل برف سفید شد", "surataS mesle1 barfe1 sefid Sod", "surataS mesle1 barf sefid Sod");
+        read("کتاب روی میز است.", "ketAbe1 ruye1 miz ?ast", "ketAb ruye1 miz ?ast");
+        read("مرد کنار در خانه نشست.", "marde1 kenAre1 dare1 xAne neSast", "mard kenAre1 dare1 xAne neSast");
+        read("قیمت بالا رفت", "qeymate1 bAlA raft", "qeymat bAlA raft");
+        read("از دیوار بالا رفت", "?az divAre1 bAlA raft", "?az divAr bAlA raft");
+        read("سه ممیز پنج دهم", "se momayyeze1 panj dahom", "se momayyez panj dahom");
         // the old «‌یی» is «‌ای»
         read("قورباغه\u{200c}یی را", "qurbAqeye1 rA", "qurbAqeyi rA");
     }
@@ -247,6 +300,10 @@ mod tests {
             ("خوف پیچیده شده در صورت", "xofe1 piCide Sode dar surat"),
             ("سنگ راه دانش نو می\u{200c}شدند", "sange1 rAhe1 dAneSe1 no miSodand"),
             ("مهمان هم دیگر باشند", "mehmAne1 ham digar bASand"),
+            ("یک جور دیگر است", "yek jure1 digar ?ast"),
+            ("به طبقه بالا رفت", "be tabaqeye1 bAlA raft"),
+            ("کتاب روی میز مال من است.", "ketAbe1 ruye1 miz mAle1 man ?ast"),
+            ("برف سفید همه جا را گرفت", "barfe1 sefid hame jA rA gereft"),
         ] {
             read(text, ph, ph);
         }

@@ -266,7 +266,6 @@ const GENERAL_LEXICON: &[(&str, &str)] = &[
     ("روند", "ravand"),
     ("تأمل", "ta?ammol"),
     ("تأملی", "ta?ammoli"),
-    ("روایی", "ravAyi"),
     ("نوار کاست", "navAre kAset"),
     ("نوارِ کاست", "navAre kAset"),
     ("شفق", "Safaq"),
@@ -277,7 +276,7 @@ const GENERAL_LEXICON: &[(&str, &str)] = &[
     // پیشرو is "progressive" (نیروهای پیشرو); پیش‌رو keeps "ahead"
     ("پیشرو", "piSro"),
     ("صحه", "sehhe"),
-    ("لطایف‌الحیلی", "latAyefolhili"),
+    ("لطایف‌الحیلی", "latAyefolhiyali"),
     ("ارمغان", "?armaqAn"),
     ("متاعی", "matA?i"),
     ("عرضه‌ای", "?arze?i"),
@@ -329,8 +328,8 @@ const GENERAL_LEXICON: &[(&str, &str)] = &[
     ("میلی", "meyli"),
     ("لیبیدوایی", "libiduvAyi"),
     ("موهن", "muhen"),
-    ("موجهی", "movajjehi"),
-    ("موجه", "movajjeh"),
+    ("موجهی", "movajjahi"),
+    ("موجه", "movajjah"),
     ("زن‌ستیزتر", "zansetiztar"),
     ("طلیعه‌ی", "tali?eye"),
     ("طلیعه", "tali?e"),
@@ -358,8 +357,6 @@ const GENERAL_LEXICON: &[(&str, &str)] = &[
     ("کژکاری‌های", "ka;kArihAye"),
     ("کژکاری", "ka;kAri"),
     ("کذب", "kezb"),
-    ("بکشد", "bekoSad"),
-    ("بکشند", "bekoSand"),
     ("نشویند", "naSuyand"),
     ("نسیان", "nesyAn"),
     ("شن", "Sen"),
@@ -529,21 +526,20 @@ const GENERAL_LEXICON: &[(&str, &str)] = &[
     ("مصلی", "mosallA"), ("مرودشت", "marvdaSt"), ("شهرری", "Sahre rey"), ("شهر ری", "Sahre rey"), ("والامقام", "vAlAmaqAm"),
     ("دیون", "doyun"), ("هامبورگ", "hAmburg"), ("زیمنس", "zimens"), ("وبر", "veber"), ("لیبل", "leybel"), ("تیمم", "tayammom"),
     ("ازن", "?ozon"), ("بهموقع", "bemoqe?"), ("به‌موقع", "bemoqe?"), ("عبارتاند", "?ebAratand"), ("عبارت‌اند", "?ebAratand"),
-    ("مردد", "moradded"), ("سهیلی", "sohayli"), ("سهیلا", "soheylA"), ("امثالهم", "?amsAlehem"), ("نهجالبلاغه", "nahjolbalAqe"),
+    ("مردد", "moraddad"), ("سهیلی", "sohayli"), ("سهیلا", "soheylA"), ("امثالهم", "?amsAlehem"), ("نهجالبلاغه", "nahjolbalAqe"),
     ("نهج‌البلاغه", "nahjolbalAqe"), ("اینشتین", "?inSteyn"),
     ("مبداء", "mabda?"), ("میلر", "miler"), ("مشاع", "moSA?"), ("تیمملی", "time melli"), ("پلیر", "pleyer"), ("مفتح", "mofatteh"),
     ("مفسد", "mofsed"), ("لوپز", "lopez"), ("کوانتوم", "kuAntom"), ("بیوقفه", "bivaqfe"), ("بی‌وقفه", "bivaqfe"), ("مجد", "majd"),
     ("المنت", "?elemAnt"), ("برگزیت", "bregzit"), ("هاوکینگ", "hAking"), ("میایستد", "mi?istad"), ("می‌ایستد", "mi?istad"),
-    ("کارن", "kAren"), ("جوید", "juyid"), ("کمنظیر", "kamnazir"), ("کم‌نظیر", "kamnazir"), ("فوتون", "foton"), ("مشرک", "moSrek"),
+    ("کارن", "kAren"), ("کمنظیر", "kamnazir"), ("کم‌نظیر", "kamnazir"), ("فوتون", "foton"), ("مشرک", "moSrek"),
     ("پرشیا", "parSiyA"),
     ("اخص", "?axass"), ("درایران", "dar ?irAn"), ("بهسمت", "besamte"), ("به‌سمت", "besamte"), ("دبلیو", "dabelyu"), ("پتنت", "patent"),
     ("دایرکت", "dAyrekt"), ("نساء", "nesA?"), ("سیدالشهداء", "seyyedoSSohadA"), ("کلود", "klod"), ("فولادوند", "fulAdvand"),
-    ("میشکند", "miSkanad"), ("می‌شکند", "miSkanad"), ("شیوخ", "Soyux"), ("منصه", "manasse"), ("امل", "?amal"), ("هاتف", "hAtef"),
+    ("شیوخ", "Soyux"), ("منصه", "manasse"), ("امل", "?amal"), ("هاتف", "hAtef"),
     ("تأسی", "ta?assi"), ("دجال", "dajjAl"), ("فرقان", "forqAn"), ("حبیبالله", "habibollAh"), ("حبیب‌الله", "habibollAh"),
     ("ملانین", "melAnin"), ("قصهگویی", "qesseguyi"), ("قصه‌گویی", "qesseguyi"), ("ندبه", "nodbe"), ("مجرا", "majrA"),
     ("محرمات", "moharramAt"), ("مصراع", "mesrA?"), ("گلر", "goler"), ("عبدالعلی", "?abdol?ali"), ("شمر", "Semr"),
     ("متدولوژی", "metodolo;i"), ("تراورتن", "trAverten"), ("پرنسس", "prenses"), ("عالیرتبه", "?Alirotbe"), ("عالی‌رتبه", "?Alirotbe"), ("افکت", "?efekt"), ("گیتار", "gitAr"), ("عفو", "?afv"), ("اینست", "?inast"), ("والمسلمین", "valmoslemin"),
-    ("بروی", "beravi"),
     ("یک و نیم", "yeko nim"),
     ("دو و نیم", "do?o nim"),
     ("سه و نیم", "se?o nim"),
@@ -971,8 +967,8 @@ const GENERAL_LEXICON: &[(&str, &str)] = &[
     ("سحر", "sahar"),
     ("فقدان", "foqdAn"),
     ("پرسمان", "porsmAn"),
-    ("متهم", "mottahem"),
-    ("متهمان", "mottahemAn"),
+    ("متهم", "mottaham"),
+    ("متهمان", "mottahamAn"),
     ("محتمل", "mohtamal"),
     ("متداول", "motadAvel"),
     ("کشت و زرع", "keSt ?o zar?"),
@@ -1236,6 +1232,7 @@ const RUST_LEXICON: &[(&str, &str)] = &[
     ("سر در آوردم", "sar dar ?Avardam"),
     ("سر در نیاورد", "sar dar nayAvard"),
     ("تو این", "tu ?in"),
+    ("تو آن", "tu ?An"),
     ("تو فکر", "tu fekr"),
     ("تو فکرم", "tu fekram"),
     ("تو دلش", "tu delaS"),
@@ -1439,9 +1436,9 @@ const RUST_LEXICON: &[(&str, &str)] = &[
     // Systemic & full 21-book Samad Behrangi audit fixes
     ("سرش", "saraS"),
     ("ترا", "torA"),
-    ("کز کرد", "koz kard"),
-    ("کز کرده", "koz karde"),
-    ("کز کرده بود", "koz karde bud"),
+    ("کز کرد", "kez kard"),
+    ("کز کرده", "kez karde"),
+    ("کز کرده بود", "kez karde bud"),
     ("تو آمد", "tu ?Amad"),
     ("تو بیاید", "tu biyAyad"),
     ("تو رفت", "tu raft"),
@@ -2036,6 +2033,7 @@ impl LexiconG2P {
                     // «ترس برش داشت», «خرد کردن»: another word than the list's, and `readings` knows it by its neighbours
                     if &c[1] == "برش" && ph == "boreS" && search(r"((ترس|فکر|خیال|شک|زود|دور و|سر و) برش$)", &text[..m.end()])
                         || &c[1] == "برش" && ph == "boreS" && search(r"^برش (گرد|برگرد|برمی|داشت|دار|می.?دار|می.?داشت|نگرد)", &text[m.start()..])
+                        || matches!(&c[1], "تو این" | "تو آن" | "تو فکر") && !self.taught(&c[1]) && crate::readings::you(&text[..m.start()], &text[m.start() + "تو ".len()..])
                         || &c[1] == "خرد" && ph == "xerad" && search(r"^خرد ((می.?|ن|نمی.?)?(کن|کرد|شد|شو)|و (خمیر|خاکشیر|خاکستر|خراب))", &text[m.start()..])
                     {
                         continue;
@@ -2070,7 +2068,7 @@ impl LexiconG2P {
         }
         if found.is_empty() {
             let ph = self.phonemise_marked(&text, keep_ezafe)?;
-            return Ok(if keep_ezafe && mode_is_farsi() { crate::readings::ezafe::settle(&text, ph) } else { ph });
+            return Ok(if keep_ezafe && mode_is_farsi() { crate::readings::dates(crate::readings::ezafe::settle(&text, ph)) } else { ph });
         }
         found.sort();
         let mut parts: Vec<String> = Vec::new();
@@ -2138,7 +2136,7 @@ impl LexiconG2P {
         }
         let ph = parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
         // each piece was read without its neighbours: «مثل» is listed, and «مشک» after it saw no hair
-        let ph = if mode_is_farsi() { crate::readings::ezafe::settle(&text, crate::readings::lookalikes::whole(&text, ph, &|w| self.taught(w))) } else { ph };
+        let ph = if mode_is_farsi() { crate::readings::dates(crate::readings::ezafe::settle(&text, crate::readings::whole(&text, ph, &|w| self.taught(w)))) } else { ph };
         Ok(if keep_ezafe { ph } else { ph.replace('1', "") })
     }
 
@@ -2277,7 +2275,19 @@ impl LexiconG2P {
             no_ezafe_before_verb(&self.base_checked(text)?)
         };
         let mut phw: Vec<String> = split_ws(&ph).iter().map(|s| s.to_string()).collect();
-        let pairs = align_words(&words, &phw);
+        let mut pairs = align_words(&words, &phw);
+        // «لحظه‌ی» read "lahze ye": one word
+        if phw.len() > words.len() {
+            let apart = |&(i, j): &(usize, usize)| core(&words[i]).ends_with("ه\u{200c}ی") && phw[j].ends_with('e') && phw.get(j + 1).is_some_and(|p| p == "ye" || p == "ye1") && !pairs.iter().any(|p| p.1 == j + 1);
+            let joined: Vec<usize> = pairs.iter().filter(|p| apart(p)).map(|p| p.1).collect();
+            for j in joined.into_iter().rev() {
+                phw.remove(j + 1);
+                let e = if phw[j].ends_with("eye") { "1" } else { "ye1" };
+                phw[j].push_str(e);
+                pairs = align_words(&words, &phw);
+                ph = phw.join(" ");
+            }
+        }
         let suspect = |i: usize, j: usize| (len(&phw[j]) >= 3 && !has_vowel(&phw[j])) || !consonants_ok(&words[i], &phw[j]);
         if pairs.iter().any(|&(i, j)| suspect(i, j)) {
             // A word the model merged with its neighbour («خیزش ناشی» → one token) or split in two
@@ -2285,6 +2295,8 @@ impl LexiconG2P {
             // the word read alone drops or doubles a word. Keep each repair only when the whole
             // window's consonants still follow the text at least as well as before.
             let fits = |p: &[String]| crate::g2p::phoneme_misses(text, &p.join(" "));
+            let paired: Vec<usize> = pairs.iter().map(|p| p.1).collect();
+            let mut mended: Vec<usize> = Vec::new();
             for (i, j) in pairs {
                 let before = phw[j].clone();
                 let was = fits(&phw);
@@ -2313,6 +2325,8 @@ impl LexiconG2P {
                         phw[j] = format!("{ipa_ph}{suf}");
                         if fits(&phw) > was {
                             phw[j] = before;
+                        } else {
+                            mended.push(j);
                         }
                         continue;
                     }
@@ -2325,7 +2339,21 @@ impl LexiconG2P {
                         phw[j] = format!("{}{ez}", alone[0]);
                         if fits(&phw) > was {
                             phw[j] = before;
+                        } else {
+                            mended.push(j);
                         }
+                    }
+                }
+            }
+            // («شکل‌دهی» read as two: the first now says the whole word, and its second half goes)
+            for j in mended.into_iter().rev() {
+                let k = j + 1;
+                let half = |phw: &[String]| { let (tail, all) = (skeleton(&phw[k]), skeleton(&phw[j])); !tail.is_empty() && all.len() > tail.len() && all.ends_with(&tail) };
+                if k < phw.len() && !paired.contains(&k) && half(&phw) {
+                    let second = phw.remove(k);
+                    if second.ends_with('1') && !phw[j].ends_with('1') {
+                        let e = if ends_any(&phw[j], &["A", "u", "i", "o", "e"]) { "ye1" } else { "e1" };
+                        phw[j].push_str(e);
                     }
                 }
             }
@@ -2433,10 +2461,18 @@ impl LexiconG2P {
             }
             ph = pw.join(" ");
         }
-        ph = split_ws(&ph).iter().map(|w| lookup(PHONEME_FIX, w).unwrap_or(w).to_string()).collect::<Vec<_>>().join(" ");
+        // (no word begins with two glottal stops)
+        ph = split_ws(&ph).iter().map(|w| w.strip_prefix('?').filter(|r| r.starts_with('?')).unwrap_or(w)).map(|w| lookup(PHONEME_FIX, w).unwrap_or(w).to_string()).collect::<Vec<_>>().join(" ");
         ph = split_ws(&ph).iter().map(|w| mikon_fixed(w)).collect::<Vec<_>>().join(" ");
         ph = split_ws(&ph).iter().map(|w| sub(r"^(.+?)e?ye1?\?e?ye(1?)$", r"\1e?e\2", w)).collect::<Vec<_>>().join(" ");
-        ph = split_ws(&ph).iter().map(|w| sub(r"^(.+e)\?(aS|at|am)$", r"\1\2", &sub(r"^(.+e)\?i$", r"\1yi", w))).collect::<Vec<_>>().join(" ");
+        // «خانه‌ای» xAne?i is said xAneyi; the ع of «واقعی», «جامعی», «منابعی» is the word's own and stays
+        let own_ain: Vec<usize> = if ph.contains("e?i") {
+            let pw: Vec<String> = split_ws(&ph).iter().map(|s| s.to_string()).collect();
+            align_words(&words, &pw).into_iter().filter(|&(i, _)| core(&words[i]).trim_end_matches('\u{0650}').ends_with("عی")).map(|(_, j)| j).collect()
+        } else {
+            Vec::new()
+        };
+        ph = split_ws(&ph).iter().enumerate().map(|(j, w)| if own_ain.contains(&j) { w.to_string() } else { sub(r"^(.+e)\?(aS|at|am)$", r"\1\2", &sub(r"^(.+e)\?i$", r"\1yi", w)) }).collect::<Vec<_>>().join(" ");
         ph = sub(r"\b(\S+?e(am|at|aS|im|id|and))\s+\?\2\b", r"\1", &ph);
         ph = split_ws(&ph).iter().map(|w| ezafe_after_ain(w)).collect::<Vec<_>>().join(" ");
         // را never takes the ezafe («راه‌های دیگری را آزمودند» → "rAye1"); the same sound is رای (vote), so only when no رای is written

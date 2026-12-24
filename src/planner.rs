@@ -205,7 +205,7 @@ fn number_rank(w: &str) -> Option<u8> {
         "milyArd" => Some(6),
         "milyun" => Some(5),
         "hezAr" => Some(4),
-        "sad" | "devist" | "divist" | "sisad" | "CArsad" | "CArSad" | "CAhArsad" | "CahArsad"
+        "sad" | "devist" | "divist" | "dovist" | "sisad" | "CArsad" | "CArSad" | "CAhArsad" | "CahArsad"
         | "CehArsad" | "CehArSad" | "pAnsad" | "pAnSad" | "SeSsad" | "haftsad" | "haStsad"
         | "nohsad" => Some(3),
         "bist" | "si" | "Cehel" | "panjAh" | "Sast" | "haftAd" | "haStAd" | "navad" => Some(2),
@@ -222,9 +222,27 @@ fn number_word(w: &str) -> bool {
     number_rank(w).is_some()
 }
 
-/// number_rank of a number word that may carry an ezafe: «بیست و دوِ آبان» → "doye1" is "do".
+/// The number in a word that may carry an ezafe or be an ordinal: «بیست و دوِ آبان» → "doye1" is "do", «بیست و دوم» "dovvom" too.
+fn number_in(w: &str) -> Option<&str> {
+    if number_word(w) {
+        return Some(w);
+    }
+    let bare = ["ye1", "ye", "e1"].iter().find_map(|s| w.strip_suffix(s)).filter(|b| number_word(b));
+    let ordinal = || match w.trim_end_matches("e1").trim_end_matches("in") {
+        "dovvom" => Some("do"),
+        "sevvom" => Some("se"),
+        o => o.strip_suffix("om").filter(|b| number_word(b)),
+    };
+    bare.or_else(ordinal)
+}
+
 fn number_rank_ez(w: &str) -> Option<u8> {
-    number_rank(w).or_else(|| ["ye1", "ye", "e1"].iter().find_map(|s| w.strip_suffix(s)).and_then(number_rank))
+    number_in(w).and_then(number_rank)
+}
+
+/// Never said after «بیست و»
+fn ten_to_nineteen(w: &str) -> bool {
+    w.trim_end_matches('1').ends_with("dah")
 }
 
 fn number_with_e(w: &str) -> Option<&str> {
@@ -247,7 +265,7 @@ fn canonical_number_ph(w: &str) -> String {
         "CehAr" | "CAhAr" => "CahAr",
         "CehArdah" | "CAhArdah" | "CArdah" => "CahArdah",
         "pAnSad" => "pAnsad",
-        "divist" => "devist",
+        "divist" | "dovist" => "devist",
         "haftdah" | "hafdah" | "hifdah" => "hefdah",
         _ => return w.to_string(),
     };
@@ -273,7 +291,7 @@ pub fn number_rhythm(ph: &str) -> String {
     for i in 1..w.len() {
         if w[i] == "va"
             && let (Some(r_prev), Some(r_next)) = (number_rank(&w[i - 1]), w.get(i + 1).and_then(|n| number_rank_ez(n)))
-                && r_prev > r_next && !(r_prev == 2 && r_next == 1 && w[i + 1].len() >= 5) {
+                && r_prev > r_next && !(r_prev == 2 && number_in(&w[i + 1]).is_some_and(ten_to_nineteen)) {
                     w[i] = "?o".to_string();
                     continue;
                 }
@@ -567,6 +585,13 @@ mod tests {
         assert_eq!(number_rhythm("biste va panje1"), "bist ?o panj");
         assert_eq!(number_rhythm("sade va panjAh"), "sad ?o panjAh");
         assert_eq!(number_rhythm("panje hezAr"), "panj hezAr");
+        assert_eq!(number_rhythm("bist va CahAr"), "bist ?o CahAr");
+        assert_eq!(number_rhythm("bist va davAzdah"), "bist va davAzdah");
+        // «بیست و دوم»: one number, also when it is an ordinal
+        assert_eq!(number_rhythm("ruze1 bist ?o dovvome1 mAh"), "ruze1 bist ?o dovvome1 mAh");
+        assert_eq!(number_rhythm("bist va yekom"), "bist ?o yekom");
+        assert_eq!(number_rhythm("hezAr ?o dovist ?o panjAh"), "hezAr ?o devist ?o panjAh");
+        assert_eq!(number_rhythm("do ?o mardom"), "do va mardom");
     }
 }
 

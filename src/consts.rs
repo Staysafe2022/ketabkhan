@@ -507,7 +507,9 @@ pub const G2P_PRON_FIX: &[(&str, &str)] = &[
     ("mordame1", "mardome1"),
     // اما is "but"; the model sometimes drops its doubled m
     ("?ama", "?ammA"),
-    ("?amA", "?ammA"),
+    ("?amA", "?ammA"), ("?amma", "?ammA"),
+    // حتی is "even"
+    ("hatta", "hattA"),
     // اپوزیسیون and رسانه‌ها: fixed on the sound, as a word-list entry would cut the sentence and lose the ezafes after it
     ("?Apozision", "?opozisiyon"), ("?Apozisione1", "?opozisiyone1"), ("?opozision", "?opozisiyon"), ("?opozisione1", "?opozisiyone1"),
     ("?epozisiyon", "?opozisiyon"), ("?epozisiyone1", "?opozisiyone1"), ("?Apozisiyon", "?opozisiyon"), ("?Apozisiyone1", "?opozisiyone1"),
