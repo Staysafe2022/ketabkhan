@@ -226,10 +226,6 @@ const GENERAL_LEXICON: &[(&str, &str)] = &[
     // the letters' names of two sounds, as `speech_clean` writes a letter that stands alone
     ("بِه", "be"), ("پِه", "pe"), ("تِه", "te"), ("ثِه", "se"), ("چِه", "Ce"), ("حِه", "he"), ("خِه", "xe"), ("رِه", "re"), ("زِه", "ze"),
     ("ژِه", ";e"), ("فِه", "fe"), ("هِه", "he"), ("یِه", "ye"), ("طا", "tA"), ("ظا", "zA"), ("الف", "?alef"),
-    // cries, calls and the sounds of animals, as stories have them: alone, the model stammers or guesses
-    ("آخ", "?Ax"), ("هی", "hey"), ("به‌به", "bahbah"), ("به به", "bah bah"), ("نچ", "noC"), ("نچ‌نچ", "noCnoC"), ("چخه", "Cexe"), ("میو", "miyu"),
-    ("میو‌میو", "miyumiyu"), ("خش‌خش", "xeSxeS"), ("هوهو", "huhu"), ("اه", "?ah"), ("آهای", "?AhAy"), ("اوهوی", "?ohoy"), ("ایوای", "?eyvAy"), ("وای‌وای", "vAyvAy"),
-    ("واق‌واق", "vAqvAq"), ("ووی", "vuy"), ("ماشاءالله", "mASAllAh"), ("ان‌شاءالله", "?enSAllAh"), ("انشاءالله", "?enSAllAh"), ("بارک‌الله", "bArikallAh"),
 
     // Common word pronounced as a consonant cluster in Persian, not "saghaf".
     ("سقف", "saqf"),
@@ -1732,6 +1728,42 @@ fn builtin_lexicon_entries() -> &'static Vec<(String, String)> {
     })
 }
 
+// Cries, calls and the sounds of animals, as stories have them: alone, the model stammers or guesses («آخ» akhe,
+// «آهای» aha). In a sentence it reads a stand-in in their place («ای», or «آواز» for the sounds that are nouns and may
+// take an ezafe), and the cry's own sound goes there. They are not in the word list: a listed word cuts the sentence
+// in two, and the words beside it were then read differently («عزراییل سرخ‌بال», «بز ریشوی», «و هی»).
+// (word without half-spaces, sound, stand-in)
+const CRIES: &[(&str, &str, &str)] = &[("آخ", "?Ax", "ای"), ("بهبه", "bahbah", "ای"), ("نچ", "noC", "ای"), ("نچنچ", "noCnoC", "ای"),
+    ("چخه", "Cexe", "ای"), ("اه", "?ah", "ای"), ("آهای", "?AhAy", "ای"), ("اوهوی", "?ohoy", "ای"), ("ایوای", "?eyvAy", "ای"),
+    ("وایوای", "vAyvAy", "ای"), ("ووی", "vuy", "ای"), ("ماشاءالله", "mASAllAh", "ای"), ("انشاءالله", "?enSAllAh", "ای"),
+    ("بارکالله", "bArikallAh", "ای"), ("میو", "miyu", "آواز"), ("میومیو", "miyumiyu", "آواز"), ("خشخش", "xeSxeS", "آواز"),
+    ("هوهو", "huhu", "آواز"), ("واقواق", "vAqvAq", "آواز")];
+
+/// The cry each of `words` is, if it is one: its sound and stand-in. «به به!» is two words.
+fn cries(words: &[String]) -> Vec<Option<(&'static str, &'static str)>> {
+    let bare: Vec<String> = words.iter().map(|w| core(w).replace('\u{200c}', "")).collect();
+    let open = |k: usize| !words[k].ends_with(['.', '،', '؛', ':', '!', '؟', '…', ')', '»', '«']);
+    let pair = |k: usize| bare[k] == "به" && bare.get(k + 1).is_some_and(|w| w == "به") && open(k);
+    (0..words.len()).map(|i| {
+        if pair(i) || i > 0 && pair(i - 1) {
+            return Some(("bah", "ای"));
+        }
+        CRIES.iter().find(|x| x.0 == bare[i]).map(|x| (x.1, x.2))
+    }).collect()
+}
+
+/// Each cry's sound where its word was read, in `ph`, the reading of `words`; None when one was not read on its own
+fn put_cries(words: &[String], cried: &[Option<(&str, &str)>], ph: &str) -> Option<String> {
+    let mut phw: Vec<String> = split_ws(ph).iter().map(|s| s.to_string()).collect();
+    let pairs = align_words(words, &phw);
+    for (i, cry) in cried.iter().enumerate() {
+        let Some((sound, stand)) = *cry else { continue };
+        let &(_, j) = pairs.iter().find(|p| p.0 == i)?;
+        phw[j] = if stand == "آواز" { crate::readings::keep_ezafe(&phw[j], sound) } else { sound.to_string() };
+    }
+    Some(phw.join(" "))
+}
+
 // Some listed words came out several ways on one page: fix them with their suffixes.
 const INFLECTED_STEMS: &[(&str, &str)] = &[("سقف", "saqf"), ("ضدانقلاب", "zedde?enqelAb"), ("ضد‌انقلاب", "zedde?enqelAb")];
 
@@ -2200,14 +2232,50 @@ impl LexiconG2P {
         Ok(left.join(" "))
     }
 
+    /// The model's reading of `text` with a stand-in for each cry, and the cry's sound put where its stand-in was read
+    fn with_stand_ins(&self, text: &str, words: &[String], cried: &[Option<(&str, &str)>]) -> R {
+        let (mut shown, mut rest, mut k) = (String::new(), text, 0);
+        let mut stood = words.to_vec();
+        for w in split_ws(text) {
+            let at = rest.find(w).unwrap_or(0);
+            shown.push_str(&rest[..at]);
+            rest = &rest[at + w.len()..];
+            if words.get(k).is_some_and(|x| x == w) {
+                if let Some((_, stand)) = cried[k] {
+                    stood[k] = w.replacen(&core(w), stand, 1);
+                }
+                shown.push_str(&stood[k]);
+                k += 1;
+            } else {
+                shown.push_str(w);
+            }
+        }
+        shown.push_str(rest);
+        let ph = no_ezafe_before_verb(&self.base_checked(&shown)?);
+        // a stand-in not read as a word of its own: better the model's own try than «ای» aloud
+        match put_cries(&stood, cried, &ph) {
+            Some(ph) => Ok(ph),
+            None => Ok(no_ezafe_before_verb(&self.base_checked(text)?)),
+        }
+    }
+
     fn phonemise_marked(&self, text: &str, keep_ezafe: bool) -> R {
         let mode = if crate::vocab::is_finglish() { "fg|" } else if source_is_dutch() { "nl|" } else { "" };
         let mkey = if mode.is_empty() { text.to_string() } else { format!("{mode}{text}") };
         if let Some(cached) = self.marked_memo.lock().unwrap().get(&mkey).cloned() {
             return Ok(if keep_ezafe { cached } else { cached.replace('1', "") });
         }
-        let mut ph = no_ezafe_before_verb(&self.base_checked(text)?);
         let words: Vec<String> = split_ws(text).into_iter().filter(|w| search(&format!("[{FA_LETTER}]"), w)).map(|s| s.to_string()).collect();
+        let cried = cries(&words);
+        // nothing but cries: the model has nothing to read
+        let only_cries = !words.is_empty() && cried.iter().all(Option::is_some) && !search(r"[0-9۰-۹٠-٩A-Za-z]", text);
+        let mut ph = if only_cries {
+            cried.iter().flatten().map(|c| c.0).collect::<Vec<_>>().join(" ")
+        } else if cried.iter().any(Option::is_some) {
+            self.with_stand_ins(text, &words, &cried)?
+        } else {
+            no_ezafe_before_verb(&self.base_checked(text)?)
+        };
         let mut phw: Vec<String> = split_ws(&ph).iter().map(|s| s.to_string()).collect();
         let pairs = align_words(&words, &phw);
         let suspect = |i: usize, j: usize| (len(&phw[j]) >= 3 && !has_vowel(&phw[j])) || !consonants_ok(&words[i], &phw[j]);
@@ -2396,6 +2464,8 @@ impl LexiconG2P {
         }
         let ph = digraphs(text, &ph);
         let ph = if mode.is_empty() { crate::readings::mend(&words, ph) } else { ph };
+        // (the rules above read «به به» as the preposition again)
+        let ph = put_cries(&words, &cried, &ph).unwrap_or(ph);
         {
             let mut m = self.marked_memo.lock().unwrap();
             if m.len() > 24000 {
@@ -2607,6 +2677,21 @@ mod tests {
         assert_eq!(g2p.phonemise("جرم زمین", false).unwrap(), "jerme zamin");
         assert_eq!(g2p.phonemise("به جرم دزدی", false).unwrap(), "be jorme dozdi");
         assert_eq!(g2p.phonemise("موهایش مثل مشک سیاه بود", false).unwrap(), "muhAyaS mesle moSk siyAh bud");
+        // «هی» inside a sentence leaves its neighbours alone; called out it is «hey»
+        assert_eq!(g2p.phonemise("دست برنمی‌داشت و هی می‌گفت که", false).unwrap(), "dast barnemidASt va hey migoft ke");
+        assert!(g2p.phonemise("هی! کجا می‌روی؟", false).unwrap().starts_with("hey"));
+        // cries have their own sounds, and the sentence around them is read as one
+        assert_eq!(g2p.phonemise("آخ", false).unwrap(), "?Ax");
+        assert_eq!(g2p.phonemise("آهای، آهای، آهای!", false).unwrap(), "?AhAy ?AhAy ?AhAy");
+        assert_eq!(g2p.phonemise("آهای بز ریشوی زرنگم", true).unwrap(), "?AhAy boz riSuye1 zerangam");
+        assert_eq!(g2p.phonemise("صدای خش‌خش برگ‌ها آمد", true).unwrap(), "sedAye1 xeSxeSe1 barghA ?Amad");
+        assert_eq!(g2p.phonemise("بارک‌الله پسرم", false).unwrap(), "bArikallAh pesaram");
+        assert!(g2p.phonemise("به به، چه خوب", false).unwrap().starts_with("bah bah"));
+        assert!(g2p.phonemise("من به علی گفتم", false).unwrap().contains(" be "));
+        // after a cry, at the end of the clause, «مردم» is «I am dying»
+        assert!(g2p.phonemise("ولم کنید! آخ مردم!", false).unwrap().ends_with("mordam"));
+        assert!(g2p.phonemise("وای، مردم!", false).unwrap().ends_with("mordam"));
+        assert!(g2p.phonemise("وای مردم چه می‌گویند", false).unwrap().contains("mardom"));
         g2p.set_lexicon(&[("جرم".into(), "jorm".into()), ("گل".into(), "gol".into())]);
         assert_eq!(g2p.phonemise("جرم زمین", false).unwrap(), "jorme zamin");
         assert_eq!(g2p.phonemise("در گل گیر کرد", false).unwrap(), "dar gol gir kard");

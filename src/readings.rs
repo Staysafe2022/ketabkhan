@@ -108,7 +108,7 @@ fn vowel_end(p: &str) -> bool {
 }
 
 /// `base` with the ezafe the old reading `cur` had
-fn keep_ezafe(cur: &str, base: &str) -> String {
+pub(crate) fn keep_ezafe(cur: &str, base: &str) -> String {
     if !cur.ends_with('1') || base.ends_with('1') {
         return base.to_string();
     }

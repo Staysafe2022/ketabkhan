@@ -443,6 +443,15 @@ const PLURAL: &[&str] = &["ها", "های", "هایی", "هایش", "هایم", 
 /// The reading the sentence asks for, in the model's sounds: `cur` itself when the model is right, None when nothing says
 pub(crate) fn choose(words: &[String], i: usize, cur: &str) -> Option<String> {
     let key = flat(&words[i]);
+    // «هی!» called out is read "hi" by the model, and the word has one sound
+    if key == "هی" {
+        return (cur.trim_end_matches('1') == "hi").then(|| "hey".to_string());
+    }
+    // «آخ مردم!», «وای، مردم!»: after a cry, at the end of the clause, it is «I am dying», not the people
+    // (here and not in the table: its signs do not look across the comma after «وای»)
+    if key == "مردم" && i > 0 && matches!(flat(&words[i - 1]).as_str(), "آخ" | "وای") && (i + 1 == words.len() || words[i].ends_with(['.', '!', '…'])) {
+        return (!super::same(cur, "mordam")).then(|| super::keep_ezafe(cur, "mordam"));
+    }
     let map = table();
     // «کره‌ی», «گل‌هایش»: the word and its ending («ترکه‌ای» is ترکه and ای, not ترک and های)
     let (stem, tail) = if map.contains_key(key.as_str()) { (key.as_str(), "") }
@@ -542,7 +551,8 @@ pub(crate) fn whole(text: &str, ph: String, skip: &dyn Fn(&str) -> bool) -> Stri
     let mut changed = false;
     for i in 0..words.len() {
         let marked = words[i].chars().any(|c| ('\u{064b}'..='\u{0652}').contains(&c) && c != '\u{0650}');
-        if marked || skip(&core(&words[i])) {
+        // (a «به» read «bah» is the cry)
+        if marked || skip(&core(&words[i])) || pw[i] == "bah" {
             continue;
         }
         if let Some(p) = choose(&words, i, &pw[i]).filter(|p| *p != pw[i]) {
