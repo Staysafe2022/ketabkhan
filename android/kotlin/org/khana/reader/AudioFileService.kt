@@ -24,14 +24,19 @@ import android.os.Looper
 import android.os.PowerManager
 import java.io.File
 import java.io.FileInputStream
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.min
 import org.json.JSONObject
 
-/** Offline native playback of saved MP3/WAV library files with screen-off support and zero metadata/path leaks. */
+/** Offline native playback of saved MP3/WAV library files with screen-off support and zero metadata/path leaks.
+ *  The player is used on the main thread, and a stop or a lock ends it at once from the server's threads: so whatever touches
+ *  the player or its state is @Synchronized (a player that is used after its release takes the app down). */
 internal class AudioFileService : Service() {
     private val ui = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
+    // (the number Android gave the last start received here)
+    private var startReceived = 0
     private var wake: PowerManager.WakeLock? = null
     private lateinit var focus: AudioFocusRequest
     private lateinit var media: MediaSession
@@ -46,6 +51,7 @@ internal class AudioFileService : Service() {
 
     // Only while playing: on a paused player, setPlaybackParams with a speed would start it. A paused file gets
     // the speed when it goes on.
+    @Synchronized
     private fun applySpeed() {
         val p = player ?: return
         if (!prepared) return
@@ -98,16 +104,14 @@ internal class AudioFileService : Service() {
         media.setCallback(object : MediaSession.Callback() {
             override fun onPause() = setPaused(true)
             override fun onPlay() = setPaused(false)
-            override fun onStop() = stop(this@AudioFileService)
+            override fun onStop() = stop()
             override fun onSeekTo(pos: Long) = seekTo(pos.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
         })
         media.isActive = true
 
-        val n = notification(false)
-        if (Build.VERSION.SDK_INT >= 29) startForeground(3, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        else startForeground(3, n)
+        goForeground()
 
-        wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "khana:audio")
+        wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "khana:audio").also { it.setReferenceCounted(false) }
         val unplugged = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) = setPaused(true)
         }
@@ -128,12 +132,8 @@ internal class AudioFileService : Service() {
     private val guardTick = object : Runnable {
         override fun run() {
             if (live !== this@AudioFileService) return
-            if (Server.isLocked()) {
-                releasePlayer()
-                stopSelf()
-                return
-            }
-            if (player != null && !paused && prepared) {
+            if (Server.isLocked()) end()
+            else if (player != null && !paused && prepared) {
                 holdWake()
                 updatePlaybackState()
             }
@@ -181,6 +181,7 @@ internal class AudioFileService : Service() {
             .build()
     }
 
+    @Synchronized
     private fun updatePlaybackState() {
         var pos = 0
         try {
@@ -192,32 +193,49 @@ internal class AudioFileService : Service() {
             .build())
     }
 
+    /** The sound file's notification: every start that came with startForegroundService must get this call. */
+    private fun goForeground() {
+        val n = notification(false)
+        if (Build.VERSION.SDK_INT >= 29) startForeground(3, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        else startForeground(3, n)
+    }
+
+    /** Ends the playing, and the service with it, unless another start is on its way to it (as in ReadService). */
+    private fun end() {
+        releasePlayer()
+        stopSelf(startReceived)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startReceived = startId
+        if (intent?.action == "start") goForeground()
+        // (a file asked for, and stopped again before it got here, is not played)
+        if (intent != null && intent.getIntExtra("turn", turn.get()) != turn.get()) {
+            end()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
-            "stop" -> {
-                releasePlayer()
-                stopSelf()
-            }
+            "stop" -> end()
             "pause" -> setPaused(true)
             "resume" -> setPaused(false)
-            "start" -> if (Server.isLocked()) {
-                releasePlayer()
-                stopSelf()
-            } else startFile(intent.getStringExtra("name"))
+            "start" -> if (Server.isLocked()) end() else startFile(intent.getStringExtra("name"))
         }
+        // (a button of the notification, pressed just as the file ended)
+        if (player == null) end()
         return START_NOT_STICKY
     }
 
+    @Synchronized
     private fun applyVolume() {
         try { player?.setVolume(duckScale, duckScale) } catch (_: IllegalStateException) { }
     }
 
     private fun giveUp(error: String) {
         lastError = error
-        releasePlayer()
-        stopSelf()
+        end()
     }
 
+    @Synchronized
     private fun startFile(name: String?) {
         releasePlayer()
         try {
@@ -228,24 +246,8 @@ internal class AudioFileService : Service() {
             mp.setAudioAttributes(attributes())
             mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK)
             FileInputStream(target).use { mp.setDataSource(it.fd) }
-            mp.setOnPreparedListener { p ->
-                if (p !== player) return@setOnPreparedListener
-                prepared = true
-                durationMs = max(0, p.duration)
-                if (!paused && !Server.isLocked()) {
-                    holdWake()
-                    p.start()
-                    applySpeed()
-                    getSystemService(NotificationManager::class.java).notify(3, notification(false))
-                    updatePlaybackState()
-                }
-            }
-            mp.setOnCompletionListener { p ->
-                if (p === player) {
-                    releasePlayer()
-                    stopSelf()
-                }
-            }
+            mp.setOnPreparedListener { p -> isReady(p) }
+            mp.setOnCompletionListener { p -> if (p === player) end() }
             mp.setOnErrorListener { p, _, _ ->
                 if (p === player) giveUp("پخش این فایل صوتی ممکن نشد.")
                 true
@@ -257,12 +259,26 @@ internal class AudioFileService : Service() {
         }
     }
 
+    /** The file is ready: it plays, unless it was stopped, paused or locked away meanwhile. */
+    @Synchronized
+    private fun isReady(p: MediaPlayer) {
+        if (p !== player) return
+        prepared = true
+        durationMs = max(0, p.duration)
+        if (paused || Server.isLocked()) return
+        holdWake()
+        p.start()
+        applySpeed()
+        getSystemService(NotificationManager::class.java).notify(3, notification(false))
+        updatePlaybackState()
+    }
+
+    @Synchronized
     private fun setPaused(pauseNow: Boolean, abandonFocus: Boolean = true) {
         val p = player ?: return
         if (abandonFocus) resumeOnFocusGain = false
         if (!pauseNow && Server.isLocked()) {
-            releasePlayer()
-            stopSelf()
+            end()
             return
         }
         if (!pauseNow && manager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
@@ -285,6 +301,7 @@ internal class AudioFileService : Service() {
         updatePlaybackState()
     }
 
+    @Synchronized
     private fun seekTo(ms: Int) {
         val p = player ?: return
         if (!prepared || Server.isLocked()) return
@@ -294,6 +311,7 @@ internal class AudioFileService : Service() {
         } catch (_: IllegalStateException) { }
     }
 
+    @Synchronized
     private fun releasePlayer() {
         val mp = player
         player = null
@@ -309,6 +327,22 @@ internal class AudioFileService : Service() {
         }
         letWake()
         if (::focus.isInitialized) manager.abandonAudioFocusRequest(focus)
+    }
+
+    /** What plays now, for the page (nothing is added when nothing does). */
+    @Synchronized
+    private fun describe(out: JSONObject) {
+        val p = player ?: return
+        var pos = 0
+        var dur = durationMs
+        try {
+            if (prepared) {
+                pos = max(0, p.currentPosition)
+                dur = max(dur, p.duration)
+            }
+        } catch (_: IllegalStateException) { }
+        out.put("active", true).put("name", currentName).put("paused", paused).put("positionMs", pos)
+            .put("durationMs", max(0, dur)).put("speed", wantedSpeed.toDouble())
     }
 
     override fun onDestroy() {
@@ -329,6 +363,8 @@ internal class AudioFileService : Service() {
     companion object {
         private const val CHANNEL = "audio_library"
         @Volatile private var live: AudioFileService? = null
+        // (goes up with each stop: a start asked for before it is void)
+        private val turn = AtomicInteger()
         @Volatile private var lastError = ""
         // listening speed, 0.5-2.5; MediaPlayer keeps the pitch while it changes the speed
         @Volatile private var wantedSpeed = 1f
@@ -336,18 +372,21 @@ internal class AudioFileService : Service() {
         fun start(context: Context, name: String, speed: Float) {
             wantedSpeed = clampSpeed(speed)
             lastError = ""
-            ReadService.stop(context)
-            context.startForegroundService(Intent(context, AudioFileService::class.java).setAction("start").putExtra("name", name))
+            ReadService.stop()
+            context.startForegroundService(Intent(context, AudioFileService::class.java).setAction("start").putExtra("turn", turn.get()).putExtra("name", name))
         }
 
-        fun stop(context: Context) {
+        /** Stops the playing, at once; its service then ends itself on the main thread. */
+        fun stop() {
+            turn.incrementAndGet()
             val s = live ?: return
             s.releasePlayer()
-            context.stopService(Intent(context, AudioFileService::class.java))
+            s.ui.post { s.end() }
         }
 
-        fun stopIfPlaying(context: Context, name: String?) {
-            if (name != null && live?.currentName == name) stop(context)
+        fun stopIfPlaying(name: String?) {
+            val s = live ?: return
+            if (name != null && synchronized(s) { s.currentName } == name) stop()
         }
 
         fun pause(value: Boolean) {
@@ -366,27 +405,8 @@ internal class AudioFileService : Service() {
         }
 
         fun status(): String {
-            val s = live
-            val p = s?.player
-            val out = JSONObject()
-            try {
-                out.put("active", p != null).put("error", lastError)
-                if (s != null && p != null) {
-                    var pos = 0
-                    var dur = s.durationMs
-                    try {
-                        if (s.prepared) {
-                            pos = max(0, p.currentPosition)
-                            dur = max(dur, p.duration)
-                        }
-                    } catch (_: IllegalStateException) { }
-                    out.put("name", s.currentName)
-                        .put("paused", s.paused)
-                        .put("positionMs", pos)
-                        .put("durationMs", max(0, dur))
-                        .put("speed", wantedSpeed.toDouble())
-                }
-            } catch (_: Exception) { }
+            val out = JSONObject().put("active", false).put("error", lastError)
+            live?.describe(out)
             return out.toString()
         }
 

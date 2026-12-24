@@ -208,6 +208,42 @@ def back():
     launch()
 
 
+# start, stop, start, stop, a few milliseconds apart, many times over: a stop can land while the service is still setting itself
+# up, or while the one before it is still going away, and Android ends the whole app if a service is stopped in that state
+def hammer(start, stop, others, times=120):
+    return (f"const wait=ms=>new Promise(r=>setTimeout(r,ms)),start=()=>{start},stop=()=>{stop},others=[{','.join('()=>' + o for o in others)}];"
+            f"for(let i=0;i<{times};i++){{const a=start();await wait(i%24);"
+            "const o=others.filter((f,k)=>(i+k)%3==0).map((f,k)=>wait((i*7+k*5)%19).then(f).catch(()=>0));"
+            "const b=stop();await wait(i%5);const c=start();await wait(i%11);await Promise.all([a,b,c,...o,stop()]);}"
+            "await wait(1500);await stop();await wait(1500);return 1")
+
+
+def nothing_left():
+    """After a stop: no service of the app goes on, nothing of it keeps the phone awake, and its notification is gone."""
+    until(lambda: not re.search(r"ServiceRecord\{[^}]*/org\.khana\.reader\.(Read|AudioFile)Service", sh(f"dumpsys activity services {APP}")), "the end of the service", 10)
+    until(lambda: not re.search(r"WAKE_LOCK\s+'khana:(reading|audio)", sh("dumpsys power")), "the end of the wake lock", 10)
+    until(lambda: not re.search(rf"NotificationRecord\([^\n]*pkg={re.escape(APP)}[^\n]* id=[23] ", sh("dumpsys notification --noredact")), "the end of the notification", 10)
+
+
+# (a reading of the open book from its first line, as the page asks for it)
+ASK = ("window.__req={doc:S.doc.id,pages:S.doc.pages,page:S.page,para:0,start:0,isTyped:!!S.doc.isTyped,voice:S.settings.voice,speed:1,sentencePause:'normal',smoothBuffer:'normal',"
+       "readAhead:'now',eachPage:false,tr:false,rev:false,yeh:false,autoNext:true,announceEnd:false,announceTitle:false,exact:false,reason:''};return 1")
+
+
+@test
+def stopped_as_it_starts():
+    """reading started and stopped over and over, milliseconds apart, the other buttons in between: the app stays, and nothing reads on"""
+    page.js("await setSetting('autoPlay',false);await openFile(new File([" + json.dumps(TEXT) + "],'آزمایش ۲.txt',{type:'text/plain'}));for(let i=0;i<100&&!S.paras.length;i++)await new Promise(r=>setTimeout(r,50));return 1")
+    pid = sh(f"pidof {APP}")
+    page.js(ASK)
+    page.js(hammer("jpost('/api/read_start',window.__req)", "jpost('/api/read_stop',{})", [
+        "jpost('/api/read_pause',{paused:true})", "jpost('/api/read_pause',{paused:false})", "jpost('/api/read_skip',{dir:1,by:'sentence'})",
+        "jpost('/api/read_skip',{dir:-1,by:'step'})", "jpost('/api/read_volume',{volume:0.7})", "jget('/api/read_status')"]))
+    assert sh(f"pidof {APP}") == pid, "the app ended"
+    assert not status()["active"], "it reads on"
+    nothing_left()
+
+
 @test
 def open_with():
     """a file from another app: refused while the switch is off, opened when it is on"""
@@ -282,6 +318,15 @@ def the_sound_file():
     page.js("await jpost('/api/lib_play_seek',{positionMs:1000});return 1"); until(lambda: 850 <= st().get("positionMs", 0) <= 1200, "moved")
     page.js("await jpost('/api/lib_play_speed',{speed:1.5});await jpost('/api/lib_play_pause',{paused:false});return 1"); until(lambda: st().get("positionMs", 0) > 1300 or not st()["active"], "goes on")
     page.js("await jpost('/api/lib_play_stop',{});return 1"); until(lambda: not st()["active"], "stopped")
+    # (and started and stopped over and over: the app stays, and nothing plays on)
+    pid = sh(f"pidof {APP}")
+    page.js(ASK)
+    page.js(hammer(f"jpost('/api/lib_play_start',{{name:{json.dumps(n)},speed:1}})", "Promise.all([jpost('/api/lib_play_stop',{}),jpost('/api/read_stop',{})])", [
+        "jpost('/api/lib_play_pause',{paused:true})", "jpost('/api/lib_play_pause',{paused:false})", "jpost('/api/lib_play_seek',{positionMs:500})",
+        "jpost('/api/lib_play_speed',{speed:2})", "jpost('/api/read_start',window.__req)", "jget('/api/lib_play_status')"]))
+    assert sh(f"pidof {APP}") == pid, "the app ended"
+    assert not st()["active"] and not status()["active"], "it plays on"
+    nothing_left()
     page.js(f"await jpost('/api/library_delete?name='+encodeURIComponent({json.dumps(n)}),{{}});return 1"); return f"{a['durationMs']} ms"
 
 
@@ -389,6 +434,7 @@ def main():
         return 1 if bad else 0
     if A.apk: print("installing…", flush=True); adb("install", "-r", A.apk, check=True, timeout=900); sh(f"pm clear {APP}")
     adb("logcat", "-b", "crash", "-c"); sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS; svc power stayon true; input keyevent WAKEUP; wm dismiss-keyguard")
+    sh("settings put global hide_error_dialogs 1") # (a crashed app ends at once: the phone's own window would hold it for five minutes)
     t = time.time(); started(); print(f"started in {time.time() - t:.0f} s", flush=True)
     good = bad = 0
     for f in TESTS:

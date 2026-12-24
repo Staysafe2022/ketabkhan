@@ -117,9 +117,7 @@ internal object Exporter {
         waiting.clear()
         byPath.clear()
         asking = false
-        try {
-            ctx.stopService(Intent(ctx, JobService::class.java))
-        } catch (_: Throwable) { }
+        // (JobService sees within seconds that nothing is being made, and stops itself; see ReadService.stop)
         File(ctx.filesDir, "saved").listFiles()?.forEach { if (it.isFile) it.delete() }
     }
 

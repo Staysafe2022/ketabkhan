@@ -58,6 +58,8 @@ import org.json.JSONObject
 internal class ReadService : Service() {
     private val ui = Handler(Looper.getMainLooper())
     @Volatile private var run: Run? = null
+    // (the number Android gave the last start received here)
+    private var startReceived = 0
     private var wake: PowerManager.WakeLock? = null
     private lateinit var focus: AudioFocusRequest
     private lateinit var media: MediaSession
@@ -401,10 +403,9 @@ internal class ReadService : Service() {
                 }
             }, ui).build()
         media = Media.session(this)
-        val n = notification(false)
-        if (Build.VERSION.SDK_INT >= 29) startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        else startForeground(2, n)
+        goForeground()
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "khana:reading")
+            .also { it.setReferenceCounted(false) } // (let go from two threads at once: once is enough)
         val unplugged = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
                 setPaused(true, "به‌علت قطع شدن هدفون یا بلندگو مکث شد.")
@@ -460,11 +461,11 @@ internal class ReadService : Service() {
             try {
                 if (json("/api/lock_status", "").optBoolean("locked", true)) {
                     lastStopReason = "برنامه قفل شد و خواندن متوقف گردید."
-                    stopSelf()
+                    end()
                     return false
                 }
             } catch (_: Exception) {
-                stopSelf()
+                end()
                 return false
             }
             if (manager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
@@ -890,7 +891,7 @@ internal class ReadService : Service() {
                 r.waitProgress = -1
                 try {
                     if (Server.isLocked()) {
-                        ui.post { stopSelf() }
+                        ui.post { end() }
                         break
                     }
                     if (sound.endOfBook) {
@@ -907,7 +908,7 @@ internal class ReadService : Service() {
                         val goesOn = r.request.optBoolean("autoNext", true)
                         if (goesOn) lastRequest = null
                         lastStopReason = if (goesOn) "خواندن متن به پایان رسید." else "خواندن این صفحه به پایان رسید (ادامه‌ی خودکار به صفحه‌ی بعد خاموش است)."
-                        ui.post { if (run === r) stopSelf() }
+                        ui.post { if (run === r) end() }
                         break
                     }
                     val until = sleepUntilPage
@@ -996,7 +997,7 @@ internal class ReadService : Service() {
         ui.post {
             if (run === r) {
                 lastError = r.failureMessage ?: "خواندن متوقف شد. صفحه را دوباره باز کنید و تلاش کنید."
-                stopSelf()
+                end()
             }
         }
     }
@@ -1051,16 +1052,38 @@ internal class ReadService : Service() {
         } catch (_: RuntimeException) { }
     }
 
+    /** The foreground notification: every start that came with startForegroundService must get this call. */
+    private fun goForeground() {
+        val n = notification(false)
+        if (Build.VERSION.SDK_INT >= 29) startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        else startForeground(2, n)
+    }
+
+    /** Ends the reading, and the service with it, unless another start is on its way to it: Android refuses then, and that start
+     *  reads, or ends the service itself. (A service stopped while it still owes a startForeground takes the whole app down.) */
+    private fun end() {
+        cancel()
+        stopSelf(startReceived)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startReceived = startId
+        // (a start sent with startForegroundService gets startForeground, even one that ends at once)
+        if (intent?.action == "start" || intent?.action == "continue") goForeground()
+        // (a reading asked for, and stopped again before it got here, is not begun)
+        if (intent != null && intent.getIntExtra("turn", turn.get()) != turn.get()) {
+            end()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
+            "stop" -> end()
             "pause" -> setPaused(true)
             "resume" -> setPaused(false)
             "continue" -> {
                 val now = run
                 val last = lastRequest
                 if (now != null && !now.cancelled) setPaused(false)
-                else if (last == null || Server.isLocked()) stopSelf()
-                else begin(JSONObject(last.toString()).put("page", max(1, lastPage)).put("para", lastPara).put("start", lastStart)
+                else if (last != null && !Server.isLocked()) begin(JSONObject(last.toString()).put("page", max(1, lastPage)).put("para", lastPara).put("start", lastStart)
                     .put("exact", false).put("reason", "ادامه‌ی خواندن…"))
             }
             "start" -> {
@@ -1069,8 +1092,9 @@ internal class ReadService : Service() {
                 // (after begin: ending the reading before records where that one got to)
                 if (q != null && run != null) remember(q, q.optInt("page", 1), q.optInt("para"), q.optInt("start"))
             }
-            else -> stopSelf()
         }
+        // (a button of the notification or the widget, pressed just as the reading ended)
+        if (run == null) end()
         return START_NOT_STICKY
     }
 
@@ -1097,7 +1121,7 @@ internal class ReadService : Service() {
         } catch (e: Exception) {
             Log.w("KhanaRead", "start error: " + e.javaClass.simpleName)
             lastError = "خواندن شروع نشد. دوباره تلاش کنید."
-            stopSelf()
+            end()
         }
     }
 
@@ -1105,6 +1129,9 @@ internal class ReadService : Service() {
         duckScale = 1f
         resumeOnFocusGain = false
         cancel()
+        // (also when the reading was ended from the server's thread, just as it began here)
+        letWake()
+        manager.abandonAudioFocusRequest(focus)
         if (live === this) live = null
         ui.removeCallbacksAndMessages(null)
         noisy?.let { try { unregisterReceiver(it) } catch (_: Exception) { } }
@@ -1119,7 +1146,7 @@ internal class ReadService : Service() {
     /** 1.29: Khana closed by the owner (swiped away in the app overview): the reading stops and nothing goes on in the background.
      *  Leaving the app (Home, screen off) keeps reading, as before. */
     override fun onTaskRemoved(root: Intent?) {
-        stopSelf()
+        end()
         Closed.endSoon()
     }
 
@@ -1133,6 +1160,8 @@ internal class ReadService : Service() {
         private const val SLEEP_REASON = "تایمر خواب: خواندن مکث شد."
 
         @Volatile private var live: ReadService? = null
+        // (goes up with each stop: a start asked for before it is void)
+        private val turn = AtomicInteger()
         @Volatile private var lastError = ""
         @Volatile private var lastStopReason = ""
 
@@ -1200,7 +1229,7 @@ internal class ReadService : Service() {
         fun start(context: Context, request: JSONObject) {
             lastError = ""
             lastStopReason = ""
-            context.startForegroundService(Intent(context, ReadService::class.java).setAction("start").putExtra("request", request.toString()))
+            context.startForegroundService(Intent(context, ReadService::class.java).setAction("start").putExtra("turn", turn.get()).putExtra("request", request.toString()))
         }
 
         fun canContinue(): Boolean = lastRequest != null
@@ -1220,7 +1249,7 @@ internal class ReadService : Service() {
             }
             if (lastRequest == null || Server.isLocked()) return
             try {
-                context.startForegroundService(Intent(context, ReadService::class.java).setAction("continue"))
+                context.startForegroundService(Intent(context, ReadService::class.java).setAction("continue").putExtra("turn", turn.get()))
             } catch (e: RuntimeException) {
                 Log.w("KhanaRead", "continue refused: " + e.javaClass.simpleName)
             }
@@ -1233,11 +1262,13 @@ internal class ReadService : Service() {
             Widget.refresh(context)
         }
 
-        fun stop(context: Context) {
+        /** Stops the reading, at once; its service then ends itself on the main thread (see end). */
+        fun stop() {
             lastStopReason = ""
+            turn.incrementAndGet()
             val s = live ?: return
             s.cancel()
-            context.stopService(Intent(context, ReadService::class.java))
+            s.ui.post { s.end() }
         }
 
         fun setVolume(value: Float) {

@@ -225,11 +225,11 @@ internal class Server(context: Context) {
             val shuts = path == "/api/lock_now" || path == "/api/forget" || path == "/api/lock_erase"
             if (post && ours) {
                 if (shuts || path == "/api/open" || path == "/api/open_layout" || path == "/api/open_pages" || path == "/api/close") {
-                    ReadService.stop(ctx)
+                    ReadService.stop()
                     ReadService.forget(ctx)
                 }
-                if (shuts) AudioFileService.stop(ctx)
-                if (path == "/api/library_delete") AudioFileService.stopIfPlaying(ctx, u.getQueryParameter("name"))
+                if (shuts) AudioFileService.stop()
+                if (path == "/api/library_delete") AudioFileService.stopIfPlaying(u.getQueryParameter("name"))
                 if (shuts || path == "/api/close") clearClipboard(ctx)
             }
             val r = Native.ask(method, path, query, tok?.let(Native::utf8), body)
@@ -256,7 +256,7 @@ internal class Server(context: Context) {
     /** /api/read_…: reading aloud (ReadService). */
     private fun reading(get: Boolean, post: Boolean, path: String, body: ByteArray?): WebResourceResponse {
         if (post && path == "/api/read_stop") {
-            ReadService.stop(ctx)
+            ReadService.stop()
             return json(200, OK)
         }
         if (isLocked()) return stopAndLocked()
@@ -265,7 +265,7 @@ internal class Server(context: Context) {
         try {
             val j = JSONObject(Native.text(body))
             when (path) {
-                "/api/read_start" -> { AudioFileService.stop(ctx); ReadService.start(ctx, j) }
+                "/api/read_start" -> { AudioFileService.stop(); ReadService.start(ctx, j) }
                 "/api/read_pause" -> ReadService.pause(j.optBoolean("paused", true))
                 "/api/read_skip" -> ReadService.skip(j.optInt("dir", 1), j.optString("by", "sentence"))
                 "/api/read_volume" -> ReadService.setVolume(j.optDouble("volume", 1.0).toFloat())
@@ -281,7 +281,7 @@ internal class Server(context: Context) {
     /** /api/lib_play_…: a sound file of «فایل‌های من» (AudioFileService). */
     private fun soundFile(get: Boolean, post: Boolean, path: String, body: ByteArray?): WebResourceResponse {
         if (post && path == "/api/lib_play_stop") {
-            AudioFileService.stop(ctx)
+            AudioFileService.stop()
             return json(200, OK)
         }
         if (isLocked()) return stopAndLocked()
@@ -303,8 +303,8 @@ internal class Server(context: Context) {
     }
 
     private fun stopAndLocked(): WebResourceResponse {
-        ReadService.stop(ctx)
-        AudioFileService.stop(ctx)
+        ReadService.stop()
+        AudioFileService.stop()
         return locked()
     }
 

@@ -25,6 +25,9 @@ import android.os.PowerManager
 internal class JobService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var lock: PowerManager.WakeLock? = null
+    // (the number Android gave the last start received)
+    private var startReceived = 0
+    private var over = false
 
     override fun onCreate() {
         super.onCreate()
@@ -32,6 +35,15 @@ internal class JobService : Service() {
         ch.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         ch.setShowBadge(false)
         getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+        goForeground()
+        // The foreground job owns this lock until onDestroy, including after the screen turns off.
+        lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "khana:job").also { it.acquire() }
+        MainActivity.setKeepScreenOn(true)
+        handler.postDelayed(::check, CHECK_MS)
+    }
+
+    /** The job's notification: every start that came with startForegroundService must get this call. */
+    private fun goForeground() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, CHANNEL)
@@ -46,13 +58,15 @@ internal class JobService : Service() {
         // or media-processing service)
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, n)
-        // The foreground job owns this lock until onDestroy, including after the screen turns off.
-        lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "khana:job").also { it.acquire() }
-        MainActivity.setKeepScreenOn(true)
-        handler.postDelayed(::check, CHECK_MS)
+    }
+
+    /** Ends the service, unless another start is on its way to it (as in ReadService): then the check goes on. */
+    private fun end() {
+        if (!stopSelfResult(startReceived) && !over) handler.postDelayed(::check, CHECK_MS)
     }
 
     private fun check() {
+        if (over) return
         Thread({
             tellBattery()
             tellHeat()
@@ -63,7 +77,7 @@ internal class JobService : Service() {
             } else {
                 if (!Server.isLocked()) Exporter.drain(this)
                 // (1.29 deep check: asked again on the main thread; a job started in between kept its service)
-                handler.post { if (Native.busy()) handler.postDelayed(::check, CHECK_MS) else stopSelf() }
+                handler.post { if (Native.busy()) handler.postDelayed(::check, CHECK_MS) else end() }
             }
         }, "khana-job-check").start()
     }
@@ -93,15 +107,20 @@ internal class JobService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startReceived = startId
+        goForeground()
+        return START_NOT_STICKY
+    }
 
     /** 1.29: Khana closed by the owner (swiped away): the file being made is not finished in the background (the owner's wish). */
     override fun onTaskRemoved(root: Intent?) {
-        stopSelf()
+        end()
         Closed.endSoon()
     }
 
     override fun onDestroy() {
+        over = true
         handler.removeCallbacksAndMessages(null)
         MainActivity.setKeepScreenOn(false)
         lock?.let { if (it.isHeld) it.release() }

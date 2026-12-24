@@ -520,8 +520,8 @@ internal class MainActivity : Activity(), Exporter.Asker {
             val state = Native.text(Native.ask("GET", "/api/lock_status", "", token, null).body).replace(" ", "")
             if ("\"enabled\":true" in state && "\"locked\":false" in state && "\"timeout\":0" in state) {
                 Native.send("POST", "/api/lock_now", "", token, null)
-                ReadService.stop(this)
-                AudioFileService.stop(this)
+                ReadService.stop()
+                AudioFileService.stop()
                 Server.clearClipboard(this)
                 applyScreenGuard()
                 runOnUiThread { web?.evaluateJavascript("window.khanaLockHit && window.khanaLockHit();", null) }

@@ -22,7 +22,7 @@ internal object Media {
             override fun onPlay() = ReadService.continueReading(app)
             override fun onPlayFromMediaId(id: String?, extras: Bundle?) = ReadService.continueReading(app)
             override fun onPause() = ReadService.pause(true)
-            override fun onStop() = ReadService.stop(app)
+            override fun onStop() = ReadService.stop()
             // a headphone's or the lock screen's next / previous: the step chosen for «back» and «forward» (seconds, a paragraph, a page or a chapter)
             override fun onSkipToNext() = ReadService.skip(1, "step")
             override fun onSkipToPrevious() = ReadService.skip(-1, "step")
