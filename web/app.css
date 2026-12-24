@@ -1114,6 +1114,7 @@
     letter-spacing: -0.02em;
   }
   .lowvision-top .lowvision-glyph {
+    white-space: nowrap;
     font-family: Arial, "Helvetica Neue", sans-serif;
     font-weight: 800;
     line-height: 1;
@@ -1980,6 +1981,10 @@
     border: var(--bw) solid var(--line);
     border-radius: var(--r-l);
     box-shadow: var(--elev);
+  }
+  /* (a phone on its side with large letters: over the reading bar, else it reaches up under the top bar) */
+  @media (max-height: 520px) {
+    #zoomMenu { bottom: 8px; max-height: calc(100vh - 16px); overflow-y: auto; z-index: 100; }
   }
 }
 

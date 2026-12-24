@@ -6475,6 +6475,19 @@ function askConfirm(message) {
   syncDockHeight();
 })();
 
+// Large letters can make a window's heading so tall that it covers what is under it. Then only the row with «بستن» stays
+// at the top: the rest of the heading scrolls away.
+if (window.ResizeObserver) {
+  const heads = new ResizeObserver(all => all.forEach(({ target: h }) => {
+    const win = h.parentElement.clientHeight, shut = h.querySelector("[data-close]");
+    if (!win || !shut) return;
+    const tall = h.offsetHeight > win * .3;
+    h.style.alignItems = tall ? "flex-end" : "";
+    h.style.top = tall ? Math.min(0, shut.offsetHeight + 24 - h.offsetHeight) + "px" : "";
+  }));
+  document.querySelectorAll(".panel-head").forEach(h => heads.observe(h));
+}
+
 // Privacy hooks called by lock.js when locking/unlocking: stop active mic capture, scrub open book DOM & caches,
 // and cleanly re-fetch the current page after unlock.
 window.khanaOnLock = () => {
