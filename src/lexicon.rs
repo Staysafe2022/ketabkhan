@@ -1436,9 +1436,20 @@ const RUST_LEXICON: &[(&str, &str)] = &[
     // Systemic & full 21-book Samad Behrangi audit fixes
     ("سرش", "saraS"),
     ("ترا", "torA"),
-    ("کز کرد", "koz kard"),
-    ("کز کرده", "koz karde"),
-    ("کز کرده بود", "koz karde bud"),
+    ("کز کرد", "kez kard"),
+    ("کز کرده", "kez karde"),
+    ("کز کرده بود", "kez karde bud"),
+    ("کز کردم", "kez kardam"),
+    ("کز کردی", "kez kardi"),
+    ("کز کردیم", "kez kardim"),
+    ("کز کردند", "kez kardand"),
+    ("کز کردن", "kez kardan"),
+    ("کز می‌کرد", "kez mikard"),
+    ("کز می‌کند", "kez mikonad"),
+    ("کز می‌کنم", "kez mikonam"),
+    ("کز می‌کردند", "kez mikardand"),
+    ("کز کن", "kez kon"),
+    ("کز نکن", "kez nakon"),
     ("تو آمد", "tu ?Amad"),
     ("تو بیاید", "tu biyAyad"),
     ("تو رفت", "tu raft"),
@@ -2670,7 +2681,7 @@ mod tests {
         assert!(g2p.phonemise("در میدان جنگ بدو جرئت می‌بخشد", false).unwrap().contains("bedu jor?at"));
         assert_eq!(g2p.phonemise("سرش را بوسید و روش را بوسید", false).unwrap(), "saraS rA busid va ruS rA busid");
         assert_eq!(g2p.phonemise("آمد ترا خبر کند", false).unwrap(), "?Amad torA xabar konad");
-        assert_eq!(g2p.phonemise("توی پهن کز کرده بود", false).unwrap(), "tuye pehen koz karde bud");
+        assert_eq!(g2p.phonemise("توی پهن کز کرده بود", false).unwrap(), "tuye pehen kez karde bud");
         assert!(g2p.phonemise("زن بابا تو آمد", false).unwrap().contains("tu ?Amad"));
         let s21 = g2p.phonemise("دوشیزه‌کلاغه و قراول‌ها و دوخاقوجا و میاوو", false).unwrap();
         assert!(
