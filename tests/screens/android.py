@@ -204,11 +204,11 @@ def back():
     """Back shuts a window of the page first, and then leaves the app without ending it"""
     page.js("closeCurrentDoc(true);openPanel('helpPanel');return 1"); key("BACK")
     assert page.js("return document.getElementById('helpPanel').hidden") and front(), "Back did not shut the window"
-    # (the small strips over the reading bar, for the page and the speed, are no windows, but shut first too)
+    # (the panel over the reading bar is no window, but shuts first too)
     assert page.js("await setSetting('autoPlay',false);await openFile(new File([" + json.dumps(TEXT) + "],'برگشت.txt',{type:'text/plain'}));for(let i=0;i<100&&!S.paras.length;i++)await new Promise(r=>setTimeout(r,50));return S.paras.length"), "no book"
-    for button, strip in (("quickPage", "quick-page-open"), ("quickSpeed", "quick-speed-open")):
-        page.js(f"document.getElementById('{button}').click();return 1"); assert page.js(f"return document.body.classList.contains('{strip}')"), f"{button} does not open"
-        key("BACK"); assert front() and not page.js(f"return document.body.classList.contains('{strip}')"), f"Back did not shut what {button} opened"
+    for button in ("quickPage", "dockMore"):
+        page.js(f"document.getElementById('{button}').click();return 1"); assert not page.js("return document.getElementById('dockPanel').hidden"), f"{button} does not open"
+        key("BACK"); assert front() and page.js("return document.getElementById('dockPanel').hidden"), f"Back did not shut what {button} opened"
     page.js("closeCurrentDoc(true);return 1")
     pid = sh(f"pidof {APP}"); key("BACK"); until(lambda: not front(), "the app goes away"); assert sh(f"pidof {APP}") == pid, "the app ended"
     launch()

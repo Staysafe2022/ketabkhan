@@ -25,95 +25,18 @@
   #pronPanel .pron-preview { font-size: calc(28px * var(--ui-scale)); line-height: 1.6; padding: 6px 10px; }
 }
 
-/* Keep the book visible during playback; all controls remain available on demand. The top bar stays exactly as it is when not reading, so the book never moves. */
-.android-reader body:not(.has-doc) #readingToolsBtn { display: none; }
-.android-reader .is-reading:not(.reading-tools-open) .dock .pager,
-.android-reader .is-reading:not(.reading-tools-open) .dock .speedctl,
-.android-reader .is-reading:not(.reading-tools-open) .dock .booktime,
-.android-reader .is-reading:not(.reading-tools-open) .reading-context { display: none; }
-.android-reader .is-reading:not(.reading-tools-open) .dock { width: max-content; max-width: calc(100% - 16px); padding: 6px 10px; }
-.android-reader .is-reading:not(.reading-tools-open) #play { min-height: 50px; min-width: 130px; }
 .keyboard-open.editing-text #bookTools { display: none; }
 
-/* The ready state must leave as much room for the book as playback does. */
-.android-reader .has-doc:not(.reading-tools-open) .dock .pager,
-.android-reader .has-doc:not(.reading-tools-open) .dock .speedctl,
-.android-reader .has-doc:not(.reading-tools-open) .dock .booktime,
-.android-reader .has-doc:not(.reading-tools-open) .reading-context { display: none; }
-.android-reader .has-doc:not(.reading-tools-open) .dock { width: max-content; max-width: calc(100% - 16px); padding: 6px 10px; }
-.android-reader .has-doc:not(.reading-tools-open) #play { min-height: 50px; min-width: 130px; }
-.android-reader .has-doc:not(.reading-tools-open) .dock .transport { flex: 0 1 auto; }
-/* Keep playback status available to screen readers without using a visible row. */
-.android-reader body.has-doc .dock .reading-context { display: flex; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; pointer-events: none; }
-.android-reader .is-reading:not(.reading-tools-open) .book-menu .tools { display: flex; }
-
-/* Page and speed stay beside Play in one compact phone row. Expanded controls are temporary. */
-@media (max-width: 680px) {
- .android-reader body.has-doc .dock { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.15fr) minmax(0,1fr) 48px; gap: 6px; width: calc(100% - 16px); max-width: 520px; padding: 6px; }
- .android-reader body.has-doc .dock .transport { display: contents; }
- .android-reader body.has-doc .dock .mobile-dock-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; min-width: 0; min-height: 52px; padding: 3px; font-size: calc(14px * var(--ui-scale)); line-height: 1.35; grid-row: 1; background: var(--tone); }
- .android-reader body.has-doc .dock #quickPage { grid-column: 1; }
- .android-reader body.has-doc .dock #play { grid-column: 2; grid-row: 1; min-width: 0; min-height: 52px; padding-inline: 4px; font-size: calc(18px * var(--ui-scale)); }
- .android-reader body.has-doc .dock #quickSpeed { grid-column: 3; }
- .android-reader body.has-doc .dock #stop { grid-column: 4; grid-row: 1; min-width: 48px; min-height: 52px; padding: 4px; font-size: 0; }
- .android-reader body.has-doc .dock #stop::before { content: "■"; font-size: 20px; }
- .android-reader body.has-doc .dock .sent-nav { grid-column: 1 / -1; grid-row: 3; justify-content: center; }
- .android-reader body.has-doc .dock .pager, .android-reader body.has-doc .dock .speedctl { display: none; position: absolute; inset-inline: 0; bottom: calc(100% + 8px); background: var(--surface); border: 2px solid var(--line); border-radius: 16px; padding: 10px; justify-content: center; box-shadow: 0 4px 16px #0003; }
- .android-reader body.has-doc.quick-page-open .dock .pager {
-   display: flex;
-   gap: 6px 10px;
-   max-block-size: max(52px, calc(var(--visual-height, 100dvh) - 110px));
-   overflow-y: auto;
-   overscroll-behavior: contain;
- }
- .android-reader body.has-doc.quick-speed-open .dock .speedctl { display: flex; }
- .android-reader body.has-doc .dock .booktime, .android-reader #readingToolsBtn { display: none; }
- .android-reader body.has-doc #mainContent { touch-action: pan-y pinch-zoom; }
-}
 .android-reader body.has-doc #mainContent { touch-action: pan-y pinch-zoom; }
-.android-reader .mobile-dock-button[aria-expanded="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
 
-@media (max-width: 680px) {
- .android-reader body.has-doc:not(.reading-tools-open) .dock { width: calc(100% - 16px); max-width: 520px; }
-}
 html.android-reader:root body.has-doc.keyboard-open.editing-text .dock { display: none !important; }
-
-/* The voice picker stays on the reading bar: one full-width row under the buttons. The status text stays for screen readers only. */
-.android-reader body.has-doc .dock .reading-context { display: flex; position: static; width: auto; height: auto; overflow: visible; clip-path: none; pointer-events: auto; grid-column: 1 / -1; grid-row: 2; order: 0; justify-content: center; flex: 1 1 100%; white-space: normal; }
-.android-reader body.has-doc .dock .reading-context #readingState, .android-reader body.has-doc .dock .reading-context #readingTip { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.android-reader body.has-doc .dock .quick-voice { display: flex; width: 100%; margin: 0; }
-.android-reader body.has-doc .dock .quick-voice select { flex: 1 1 auto; width: 100%; max-width: none; min-width: 0; }
-/* the reading bar: even padding around the buttons and the voice row, and the stop button is a tile like the others */
-@media (max-width: 680px) {
-  .android-reader body.has-doc .dock { padding: 6px 8px 8px; row-gap: 6px; }
-  .android-reader body.has-doc .dock .mobile-dock-button, .android-reader body.has-doc .dock #play, .android-reader body.has-doc .dock #stop { min-height: 46px; }
-  .android-reader body.has-doc .dock .quick-voice select { border-radius: 14px; }
-  .android-reader body.has-doc .dock #stop { background: var(--tone); border-radius: 14px; }
-}
-
-/* the page and speed panels open above the dock: the dock must not clip them (web/app.css clips its corners) */
-.android-reader .dock { overflow: visible; }
-/* (on a phone web/app.css also gives the dock a height limit that scrolls, with a stronger rule than the one above:
-   it cut the open panel off, so its page arrows and speed buttons could not be touched) */
-.android-reader body.has-doc.quick-page-open .dock,
-.android-reader body.has-doc.quick-speed-open .dock { overflow: visible; max-height: none; }
-@media (max-width: 680px) {
-  .android-reader body.has-doc.quick-page-open .dock .pager,
-  .android-reader body.has-doc.quick-speed-open .dock .speedctl { max-block-size: max(120px, calc(var(--visual-height, 100dvh) - var(--dock-height, 110px) - 70px)); overflow-y: auto; }
-}
 
 /* the top bar stays at the top of the screen while the book scrolls (web/app.css makes it scroll away on phones) */
 html.android-reader:root .bar { position: sticky; top: 0; z-index: 50; }
 
-/* the reading bar, calmer: one thin outline, flat tiles without their own borders, no underline on the play word */
+/* (the reading bar itself is the same everywhere: web/app.css) */
 @media (max-width: 680px) {
-  html.android-reader:root body.has-doc .dock { border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 2px 12px rgba(16, 24, 40, .14); padding: 6px; }
-  html.android-reader:root body.has-doc .dock .mobile-dock-button, html.android-reader:root body.has-doc .dock #stop { border: 0; box-shadow: none; background: var(--tone); border-radius: 14px; }
-  /* glass looks: the tiles stay frosted, not grey */
-  html.android-reader:root[data-theme^="glass"] body.has-doc .dock .mobile-dock-button, html.android-reader:root[data-theme^="glass"] body.has-doc .dock #stop { background: var(--glass-btn); border: 1px solid var(--glass-edge); }
   html.android-reader:root[data-theme^="glass"] body.has-doc .dock { background: var(--glass); border-color: var(--glass-edge); }
-  html.android-reader:root body.has-doc .dock #play { border-radius: 14px; text-decoration: none; }
-  html.android-reader:root body.has-doc .dock #play * { text-decoration: none; }
 }
 
 /* lighter outlines on the phone, as on iOS: 1 px, not 2 px (the high-contrast looks and "increase contrast" keep their strong borders) */
@@ -121,18 +44,8 @@ html.android-reader:root .bar { position: sticky; top: 0; z-index: 50; }
   html.android-reader:root:not([data-theme="black"]):not([data-theme="blackyellow"]) :is(button:not(.shelf-spot):not(.linklike):not(.resume-x), .btn, summary, .search input, select) { border-width: 1px; }
 }
 
-/* a smaller reading bar, as wide as the text board (not wider), with slimmer tiles and voice picker */
-@media (max-width: 680px) {
-  html.android-reader:root body.has-doc .dock { width: calc(100% - 32px); max-width: 520px; padding: 5px; row-gap: 4px; gap: 5px; border-radius: 18px; }
-  html.android-reader:root body.has-doc .dock .mobile-dock-button, html.android-reader:root body.has-doc .dock #play, html.android-reader:root body.has-doc .dock #stop { min-height: 44px; border-radius: 12px; }
-  html.android-reader:root body.has-doc .dock .mobile-dock-button { font-size: calc(13px * var(--ui-scale)); line-height: 1.3; }
-  html.android-reader:root body.has-doc .dock #play { font-size: calc(16px * var(--ui-scale)); }
-  html.android-reader:root body.has-doc .dock .quick-voice select { min-height: 44px; padding-block: 4px; font-size: calc(14px * var(--ui-scale)); border-radius: 12px; }
-}
-
 /* A phone held sideways (MainActivity hides the system bars and lets the page run under the camera's corner, --cut-l/--cut-r):
-   the screen is wide and low, so the text uses the whole width and the reading controls are two slim rows. Nothing is scaled down:
-   whatever is pressed keeps a fingertip's size (44). */
+   the screen is wide and low, so the text uses the whole width. */
 @media (orientation: landscape) and (max-height: 520px) {
   html.android-reader:root .bar { padding-left: max(28px, var(--cut-l, 0px)); padding-right: max(28px, var(--cut-r, 0px)); }
   html.android-reader:root main { padding-left: 0; padding-right: 0; padding-top: 0; }
@@ -140,55 +53,6 @@ html.android-reader:root .bar { position: sticky; top: 0; z-index: 50; }
   html.android-reader:root #textView.text { max-width: none !important; width: 100% !important; margin: 0 !important; border-radius: 0; border-inline: 0; box-shadow: none;
     padding-left: max(28px, var(--cut-l, 0px)); padding-right: max(28px, var(--cut-r, 0px)); padding-top: 14px; }
   html.android-reader:root #welcome, html.android-reader:root .welcome { margin-left: 10px; margin-right: 10px; }
-  html.android-reader:root body.has-doc .dock { display: flex !important; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 8px;
-    width: auto; max-width: min(760px, 92vw); padding: 6px 10px; bottom: 6px; border-radius: 22px; grid-template-columns: none; }
-  html.android-reader:root body.has-doc .dock .reading-context { display: flex; align-items: center; margin: 0; padding: 0; flex: 1 1 260px; min-width: 0; }
-  html.android-reader:root body.has-doc .dock #readingState, html.android-reader:root body.has-doc .dock #readingTip { display: none; }
-  html.android-reader:root body.has-doc .dock .quick-voice, html.android-reader:root body.has-doc .dock .quick-voice select { width: 100%; margin: 0; }
-  html.android-reader:root body.has-doc .dock .transport { display: flex; flex: 0 0 auto; gap: 8px; margin: 0; }
-  html.android-reader:root body.has-doc .dock .transport button { height: 52px; min-height: 52px; padding-inline: 18px; }
-}
-
-
-/* Android inherits the unified Calm Editorial design system & working themes (including glass & depth)
-   from web/app.css. Only Android-specific mobile dock, landscape cutout, and keyboard ergonomics live here. */
-
-/* Wider screens (a phone held sideways, a tablet): page and speed are always on the reading bar, beside the voice and Play, in one row
-   (two on a narrow tablet). */
-@media (min-width: 681px) {
-  html.android-reader:root body.has-doc .dock { display: flex !important; flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center;
-    gap: 8px 10px; width: auto; max-width: 860px; grid-template-columns: none;
-    left: max(12px, var(--cut-l, 0px)); right: max(12px, var(--cut-r, 0px)); }
-  html.android-reader:root body.has-doc .dock .pager, html.android-reader:root body.has-doc .dock .speedctl { display: inline-flex !important; position: static;
-    flex: 0 0 auto; align-items: center; }
-  html.android-reader:root body.has-doc .dock .mobile-dock-button, html.android-reader:root body.has-doc .dock .booktime { display: none !important; }
-  html.android-reader:root body.has-doc .dock .reading-context { display: flex !important; flex: 0 1 230px; min-width: 150px; margin: 0; padding: 0; }
-  html.android-reader:root body.has-doc .dock #readingState, html.android-reader:root body.has-doc .dock #readingTip { display: none; }
-  html.android-reader:root body.has-doc .dock .quick-voice, html.android-reader:root body.has-doc .dock .quick-voice select { width: 100%; margin: 0; }
-  html.android-reader:root body.has-doc .dock .transport { display: flex; flex: 0 0 auto; gap: 8px; margin: 0; }
-  html.android-reader:root body.has-doc .dock :is(.pager, .speedctl) button { min-width: 44px; min-height: 44px; }
-  html.android-reader:root body.has-doc .dock .pager .pg-arrows button { min-width: 48px; min-height: 48px; }
-  html.android-reader:root body.has-doc .dock .pager .pg-arrows :is(#prev, #next) { min-width: 62px; min-height: 56px; }
-}
-@media (orientation: landscape) and (max-height: 520px) {
-  html.android-reader:root body.has-doc .dock {
-    flex-wrap: wrap;
-    left: max(12px, var(--cut-l, 0px));
-    right: max(12px, var(--cut-r, 0px));
-    width: auto;
-    max-width: none;
-    padding: 4px 8px;
-    gap: 4px 8px;
-    bottom: 4px;
-  }
-  /* (two rows: play, stop, voice and sleep timer; then the page and the speed) */
-  html.android-reader:root body.has-doc .dock .transport button { height: 46px; min-height: 46px; padding-inline: 14px; }
-  html.android-reader:root body.has-doc .dock :is(button, select, input) { min-height: 44px; }
-  html.android-reader:root body.has-doc .dock .pager .pg-arrows button { min-height: 44px; height: 44px; }
-  html.android-reader:root body.has-doc .dock .pager .pg-arrows :is(#prev, #next) { min-width: 52px; min-height: 44px; height: 44px; }
-  html.android-reader:root body.has-doc .dock .reading-context { flex: 0 0 auto; min-width: 0; }
-  html.android-reader:root body.has-doc .dock .quick-voice { display: flex; flex-wrap: nowrap; width: auto; gap: 8px; }
-  html.android-reader:root body.has-doc .dock .quick-voice #dockVoiceBtn { flex: 0 0 auto; width: 170px; }
 }
 
 /* (a phone has no keyboard shortcuts: their card in the guide is for the Mac and Windows versions) */
@@ -197,36 +61,3 @@ html.android-reader .more-menu .search .count:empty { display: none !important; 
 html.android-reader .more-menu .search { width: 100%; }
 html.android-reader .more-menu .search input { width: 100%; }
 
-/* small and old phones: water-quote sizing & below-art phone flow are handled responsively by web/app.css */
-/* a small phone held sideways: the «open» button keeps its own size, the reading bar is not shrunk */
-@media (orientation: landscape) and (max-height: 520px) {
-  html.android-reader:root .bar #openFileBtn { flex: 0 0 auto; width: auto; max-width: 320px; }
-}
-@media (orientation: landscape) and (max-height: 520px) and (max-width: 799px) {
-  html.android-reader:root body.has-doc .dock .reading-context { flex-basis: 100%; }
-}
-@media (orientation: landscape) and (max-height: 520px) and (max-width: 680px) {
-  html.android-reader:root body.has-doc .dock .mobile-dock-button { min-width: 60px; min-height: 52px; font-size: 13px; }
-}
-/* wider screens have page and speed on the reading bar itself: the menu does not offer them again */
-@media (min-width: 681px) { html.android-reader:root #readingToolsBtn { display: none !important; } }
-
-/* the sleep timer's moon sits beside the voice picker: the voice row keeps the whole width, and on a tablet it is a little wider */
-html.android-reader:root body.has-doc .dock .quick-voice { max-width: none; }
-html.android-reader:root body.has-doc .dock #sleepBtn { min-height: 44px; border-radius: 12px; }
-@media (min-width: 681px) {
-  html.android-reader:root body.has-doc .dock .reading-context { flex: 0 1 340px; }
-}
-@media (min-width: 681px) {
-  html.android-reader:root body.has-doc .dock > .book-time { flex: 0 1 auto; max-width: 260px; text-align: center; line-height: 1.5; }
-}
-
-/* A phone held sideways: the reading bar's small buttons keep a comfortable touch size */
-@media (orientation: landscape) and (max-height: 520px) {
-  html.android-reader:root body.has-doc .dock :is(#first, #last, #slower, #faster, #speedChip, #pageInput, #dockVoiceBtn, #sleepBtn) { min-width: 44px; min-height: 44px; }
-}
-/* Very narrow phones: the word «خواندن» stays on one line */
-html.android-reader body.has-doc .dock #play { white-space: nowrap; }
-@media (max-width: 340px) {
-  html.android-reader:root body.has-doc .dock #play { font-size: 15px; padding-inline: 2px; gap: 3px; }
-}

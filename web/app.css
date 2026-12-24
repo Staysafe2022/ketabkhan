@@ -684,27 +684,14 @@
     background: var(--tone-hover);
     border-color: var(--line);
   }
-  body.has-doc #openFileBtn {
-    min-height: 44px;
-    padding-inline: 14px;
-    border-radius: var(--r-pill);
-    background: var(--tone);
-    color: var(--ink);
-    border: var(--bw) solid var(--line);
-    box-shadow: none;
-    font-weight: 600;
-  }
-  body.has-doc #openFileBtn:hover {
-    background: var(--tone-hover);
-    border-color: var(--lapis);
-  }
+
   /* Preserve tactile 3D bevel in Depth themes & bold high-contrast borders in Black/Black-Yellow themes */
-  :root:is([data-theme="depth"], [data-theme="depthdark"]) body.has-doc :is(.brand-about, .top-save, .lowvision-top, .more-tools > summary, #openFileBtn) {
+  :root:is([data-theme="depth"], [data-theme="depthdark"]) body.has-doc :is(.brand-about, .top-save, .lowvision-top, .more-tools > summary) {
     background: var(--btn-bg);
     border: var(--bw) solid var(--line);
     box-shadow: var(--btn-shadow);
   }
-  :root:is([data-theme="black"], [data-theme="blackyellow"]) body.has-doc :is(.brand-about, .top-save, .lowvision-top, .more-tools > summary, #openFileBtn) {
+  :root:is([data-theme="black"], [data-theme="blackyellow"]) body.has-doc :is(.brand-about, .top-save, .lowvision-top, .more-tools > summary) {
     background: var(--surface);
     border: 2px solid var(--line);
   }
@@ -718,128 +705,15 @@
   html[data-lowvision="1"] body.has-doc .brand-about,
   html[data-lowvision="1"] body.has-doc .top-save,
   html[data-lowvision="1"] body.has-doc .lowvision-top,
-  html[data-lowvision="1"] body.has-doc .more-tools > summary,
-  html[data-lowvision="1"] body.has-doc #openFileBtn {
+  html[data-lowvision="1"] body.has-doc .more-tools > summary {
     border: 2px solid var(--line);
     background: var(--surface);
   }
 
-  /* Floating bottom audio player dock (Apple Books / iOS 18 glass capsule) */
-  .dock {
-    position: fixed;
-    z-index: 40;
-    --dock-left: max(12px, env(safe-area-inset-left, 0px), var(--cut-l, 0px));
-    --dock-right: max(12px, env(safe-area-inset-right, 0px), var(--cut-r, 0px));
-    left: var(--dock-left);
-    right: var(--dock-right);
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-    margin: 0 auto;
-    width: fit-content;
-    max-width: min(940px, calc(100% - var(--dock-left) - var(--dock-right)));
-    background: var(--dock-bg);
-    -webkit-backdrop-filter: var(--blur);
-    backdrop-filter: var(--blur);
-    border: var(--bw) solid var(--line);
-    border-radius: var(--r-xl);
-    box-shadow: var(--elev), inset 0 1px 0 rgba(255, 255, 255, 0.42);
-    padding: 10px 14px;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 8px 10px;
-  }
-  body:not(.has-doc) .dock { display: none !important; }
-  .dock .reading-context {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px 12px;
-    flex: 1 1 100%;
-    justify-content: space-between;
-    font-size: calc(13.5px * var(--ui-scale));
-    color: var(--muted);
-    padding-inline: 4px;
-  }
-  .dock .reading-context:empty { display: none; }
-  #readingState {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 700;
-    color: var(--ink);
-    padding: 3px 10px;
-    border-radius: var(--r-pill);
-    background: var(--tone);
-    border: 1px solid var(--line);
-    max-width: 100%;
-    line-height: 1.5;
-  }
-  body.is-waiting #readingState {
-    background: color-mix(in srgb, var(--lapis) 16%, var(--surface));
-    border-color: var(--lapis);
-    color: var(--ink);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--lapis) 20%, transparent);
-  }
-  body.is-waiting #readingState::before {
-    content: "";
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    flex: none;
-    background: var(--lapis);
-    animation: wait-pulse 1.1s ease-in-out infinite;
-  }
   @keyframes wait-pulse {
     0%, 100% { opacity: 1; transform: scale(1); }
     50% { opacity: 0.35; transform: scale(0.72); }
   }
-  html[data-lowvision="1"] body.is-waiting #readingState {
-    background: #FFE600;
-    color: #000000;
-    border: 2px solid #000000;
-    font-size: calc(16px * var(--ui-scale));
-    padding: 5px 14px;
-  }
-  html[data-lowvision="1"] body.is-waiting #readingState::before {
-    background: #000000;
-  }
-  .dock .quick-voice {
-    display: inline-flex;
-    align-items: center;
-    min-width: 140px;
-    max-width: 240px;
-  }
-  .dock #dockVoiceBtn {
-    width: 100%;
-    min-height: 44px;
-    padding: 6px 14px;
-    border-radius: var(--r-pill);
-    background: var(--tone);
-    border: 1.5px solid var(--line);
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: calc(14px * var(--ui-scale));
-    font-weight: 600;
-    color: var(--ink);
-  }
-  .dock #dockVoiceBtn:hover {
-    border-color: var(--lapis);
-    background: var(--reading);
-  }
-  .dock #dockVoiceBtn .qv-ic { width: 18px; height: 18px; color: var(--lapis); flex: none; }
-  .dock #dockVoiceBtn .qv-chev { width: 16px; height: 16px; opacity: 0.7; flex: none; margin-inline-start: auto; }
-  .dock #dockVoiceBtn .qv-tag {
-    font-size: calc(13px * var(--ui-scale));
-    font-weight: 700;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--reading);
-    color: var(--lapis);
-    border: 1px solid color-mix(in srgb, var(--lapis) 35%, var(--line));
-  }
-  .dock #dockVoiceBtn .qv-tag:empty { display: none; }
 
   .voice-cards {
     display: grid;
@@ -960,40 +834,7 @@
     border-radius: 12px;
     font-size: calc(14.5px * var(--ui-scale));
   }
-  .dock .transport {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .dock #play {
-    min-height: 44px;
-    padding: 8px 22px;
-    border-radius: var(--r-pill);
-    font-weight: 700;
-    font-size: calc(15.5px * var(--ui-scale));
-    gap: 7px;
-  }
-  .dock #play .transport-ic {
-    width: 18px;
-    height: 18px;
-    flex: none;
-    display: block;
-  }
-  .dock #play .transport-ic[hidden] { display: none !important; }
-  .dock #stop {
-    min-height: 44px;
-    padding-inline: 16px;
-    border-radius: var(--r-pill);
-    background: var(--tone);
-    border-color: transparent;
-    box-shadow: none;
-  }
-  html[data-lowvision="1"] .dock #dockVoiceBtn,
-  html[data-lowvision="1"] .dock #stop {
-    border: 2px solid var(--line);
-    background: var(--surface);
-  }
-  .dock .mobile-dock-button { display: none; }
+
 }
 
 /* --------------------------------------------------------------------------
@@ -1059,30 +900,6 @@
     border-color: var(--lapis);
     color: var(--lapis-text);
     font-weight: 700;
-  }
-
-  /* Open File button in top bar (1.33 beta 2 golden action tile) */
-  #openFileBtn {
-    border-radius: 15px;
-    padding-inline: 16px;
-    min-height: 48px;
-    flex: 0 1 auto;
-    max-width: 46%;
-    min-width: 0;
-    background: linear-gradient(180deg, #f7d77c, #e4b340);
-    color: #17140b;
-    border: 1px solid #c69528;
-    box-shadow: inset 0 1px 0 #fff6ce, 0 2px 5px rgba(81, 54, 3, 0.15);
-    font-weight: 700;
-  }
-  #openFileBtn:hover {
-    background: linear-gradient(180deg, #fae094, #e9bc4d);
-  }
-  #openFileLabel {
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   /* Top bar icon buttons (1.33 beta 2 softly lit 48x48 tiles) */
@@ -1176,14 +993,7 @@
     border-color: var(--lapis);
     color: var(--lapis);
   }
-  .top-tools-chev {
-    width: 15px;
-    height: 15px;
-    opacity: .72;
-    flex: none;
-    transition: transform .18s ease;
-  }
-  .top-book-tools[open] .top-tools-chev { transform: rotate(180deg); }
+
   .more-menu, .book-menu {
     position: absolute;
     top: calc(100% + 10px);
@@ -1315,7 +1125,7 @@
   .text-size button { justify-content: center !important; min-width: 44px; padding-inline: 10px !important; font-weight: 700; }
 
   /* Segmented controls, pager & speed controls */
-  .seg, .speedctl {
+  .seg {
     display: inline-flex;
     align-items: center;
     background: var(--tone);
@@ -1324,7 +1134,7 @@
     padding: 3px;
     gap: 2px;
   }
-  .seg button, .speedctl button {
+  .seg button {
     border: 0;
     border-radius: calc(var(--r-m) - 3px);
     background: transparent;
@@ -1333,41 +1143,13 @@
     padding: 5px 12px;
     font-variant-numeric: tabular-nums;
   }
-  .seg button.on, .speedctl #speedChip {
+  .seg button.on {
     background: var(--surface);
     color: var(--ink);
     box-shadow: var(--shadow-sm);
     font-weight: 700;
   }
-  .speedctl { direction: ltr; }
-  .speedctl button { min-width: 44px; min-height: 44px; }
-  #speedChip { min-width: 4.4em; font-size: calc(16px * var(--ui-scale)); }
-  #speedChip.changed { color: var(--lapis); }
-  .pager {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px;
-    min-inline-size: 0;
-    max-inline-size: 100%;
-    font-variant-numeric: tabular-nums;
-  }
-  .pg-position, .pg-arrows {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-inline-size: 0;
-    gap: 4px;
-  }
-  .pg-arrows { flex-wrap: wrap; }
-  .pager button {
-    flex: none;
-    inline-size: 44px;
-    block-size: 44px;
-    padding: 0;
-    border-radius: var(--r-s);
-  }
+
   .pg-ic {
     inline-size: 22px;
     block-size: 22px;
@@ -1377,21 +1159,6 @@
     stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
-  }
-  .pager #pageInput {
-    inline-size: calc(5ch + 14px);
-    min-inline-size: 54px;
-    min-block-size: 44px;
-    padding-inline: 5px;
-    text-align: center;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-  }
-  .pg-of {
-    font-size: calc(13.5px * var(--ui-scale));
-    color: var(--muted);
-    padding-inline: 4px;
-    white-space: nowrap;
   }
 
   /* Inputs, iOS sliders & UISwitch toggles */
@@ -3373,15 +3140,6 @@
     border-width: 2.5px;
     font-weight: 700;
   }
-  html[data-lowvision="1"] .bar .top #openFileBtn {
-    background: #000000;
-    color: #FFE600;
-    border-color: #FFE600;
-  }
-  html[data-lowvision="1"][data-theme="black"] .bar .top #openFileBtn {
-    color: #FFFFFF;
-    border-color: #FFFFFF;
-  }
 
   /* Icon Styles */
   :root[data-icons="glossy"] svg.ui-icon {
@@ -3407,8 +3165,7 @@
     stroke-linejoin: round;
     filter: none;
   }
-  :root[data-icons="material"] .primary svg.ui-icon,
-  :root[data-icons="material"] #openFileBtn svg.ui-icon {
+  :root[data-icons="material"] .primary svg.ui-icon {
     color: var(--lapis-ink);
   }
   :root[data-icons="material"] svg.ui-icon:is(.ic-green, .ic-orange, .ic-red, .ic-purple, .ic-teal) {
@@ -3596,7 +3353,7 @@
     .bar-inner { max-width: 1180px; }
     .panel-body { width: min(440px, 86vw); pointer-events: auto; }
     body.has-doc .panel { background: transparent; pointer-events: none; }
-    body.has-doc .dock { padding: 12px 20px; gap: 8px 16px; border-radius: 24px; }
+
     body:not(.has-doc) .welcome { gap: 14px; }
   }
 
@@ -3604,11 +3361,7 @@
   @media (min-width: 641px) and (max-width: 1024px) {
     .bar { padding: 10px 16px; }
     .panel-body { width: min(420px, 88vw); }
-    body.has-doc .dock {
-      width: min(760px, calc(100% - 24px));
-      padding: 12px 16px;
-      border-radius: 24px;
-    }
+
     body.has-doc .text {
       padding: clamp(22px, 4vw, 38px) clamp(20px, 4.5vw, 40px);
     }
@@ -3654,14 +3407,7 @@
       min-width: 44px;
       min-height: 44px;
     }
-    #openFileBtn { min-height: 44px; padding-inline: 12px; }
-    body.has-doc .dock {
-      bottom: 6px;
-      padding: 6px 10px;
-      gap: 6px 10px;
-      border-radius: var(--r-l);
-    }
-    body.has-doc .dock #readingTip { display: none; }
+
     body:not(.has-doc) .welcome .type-hint { display: none; }
     body:not(.has-doc) .jump-art { width: 100%; }
     .panel-head { padding-block: 8px; }
@@ -3695,24 +3441,14 @@
       border-radius: 0;
       --panel-gutter: 16px;
     }
-    .dock {
-      inset-inline: 8px;
-      bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-      width: calc(100% - 16px);
-      max-width: calc(100% - 16px);
-      padding: 8px 10px;
-      border-radius: var(--r-l);
-    }
-    .dock .reading-context { justify-content: center; }
-    .dock #readingTip { display: none; }
-    .dock .quick-voice { max-width: 100%; flex: 1 1 140px; }
+
     .welcome .actions, .welcome .welcome-actions { flex-direction: column; width: 100%; }
     .welcome .big { width: 100%; flex: 0 0 auto; }
   }
 
   @media (max-width: 560px) {
     .top-book-tools > summary { padding-inline: 9px; gap: 5px; }
-    .top-book-tools .top-tools-chev { display: none; }
+
   }
   @media (max-width: 680px) {
     .bar .top-book-tools { position: static; }
@@ -3725,42 +3461,12 @@
   @media (max-width: 440px) {
     .bar { padding-inline: 6px; }
     .bar .top { gap: 4px; }
-    /* Keep the primary export action inside the visible phone viewport. */
-    body.has-doc #mp3TopBtn { order: -1; display: inline-flex !important; flex: 0 0 44px; }
-    body.has-doc .brand-about,
     body.has-doc .lowvision-top { display: none; }
-    #openFileBtn { padding-inline: 9px; font-size: 13.5px; }
-    .top-book-tools .top-tools-label { font-size: 13px; }
-    body.has-doc .brand .logo { display: none; }
-    body.has-doc .brand .file { display: none; }
-    body.has-doc .brand-about,
-    body.has-doc .top-save,
-    body.has-doc .lowvision-top,
-    body.has-doc .more-tools > summary {
-      width: 44px;
-      height: 44px;
-      min-width: 44px;
-      min-height: 44px;
-      border-radius: 12px;
-    }
-    body.has-doc #openFileBtn {
-      width: 44px;
-      min-width: 44px;
-      max-width: 44px;
-      min-height: 44px;
-      padding: 0;
-      border-radius: 12px;
-    }
-    body.has-doc #openFileBtn .btn-label { display: none; }
-    body.has-doc .top-save svg,
-    body.has-doc #openFileBtn svg,
-    body.has-doc .more-tools > summary svg { width: 20px; height: 20px; }
     .settabs { gap: 5px; }
     .settabs button { font-size: calc(13px * var(--ui-scale)); }
     .settabs .tab-ic { width: 24px; height: 24px; }
     .settabs .tab-ic svg { width: 16px; height: 16px; }
-    html[data-lowvision="1"] body.has-doc #openFileBtn .btn-label { display: none; }
-    html[data-lowvision="1"] body.has-doc .brand .file { display: none; }
+
   }
 }
 
@@ -3911,16 +3617,14 @@
 }
 :root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) button:where(:not(.shelf-spot)):active:not(:disabled),
 :root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) .btn:active { transform: scale(.98); }
-:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) .primary,
-:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) #openFileBtn {
+:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) .primary {
   color: var(--lapis-ink);
   background: var(--lapis);
   border-color: transparent;
   box-shadow: none;
   font-weight: 700;
 }
-:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) .primary:hover:not(:disabled),
-:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) #openFileBtn:hover {
+:root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) .primary:hover:not(:disabled) {
   color: var(--lapis-ink);
   background: var(--lapis-deep);
   filter: none;
@@ -4036,7 +3740,7 @@ body.has-doc :is(.welcome, #jumpArt) * { animation: none !important; }
 .brand-about { padding: 0 !important; overflow: hidden; }
 .brand-about .brand-mark { width: 40px !important; height: 40px !important; border-radius: 11px; overflow: hidden; }
 .brand-about .brand-icon-img { width: 100% !important; height: 100% !important; object-fit: cover; display: block; border-radius: inherit; }
-#moreTools > summary { padding: 0 !important; width: 44px !important; height: 44px !important; overflow: hidden; display: grid !important; place-items: center; }
+body:not(.has-doc) #moreTools > summary { padding: 0 !important; width: 44px !important; height: 44px !important; overflow: hidden; display: grid !important; place-items: center; }
 
 /* The iOS icon style uses plain glyphs and grouped controls in the reader chrome. */
 .brand-copy {
@@ -4045,7 +3749,6 @@ body.has-doc :is(.welcome, #jumpArt) * { animation: none !important; }
   gap: inherit;
   min-inline-size: 0;
 }
-.top-export-label { display: none; }
 
 :root[data-icons="ios"] body.has-doc .bar {
   padding-block: 8px;
@@ -4075,8 +3778,7 @@ body.has-doc :is(.welcome, #jumpArt) * { animation: none !important; }
   line-height: 1.4;
 }
 
-:root[data-icons="ios"] .bar .ui-icon,
-:root[data-icons="ios"] .dock svg.ui-icon {
+:root[data-icons="ios"] .bar .ui-icon {
   inline-size: 22px;
   block-size: 22px;
   padding: 0;
@@ -4086,30 +3788,24 @@ body.has-doc :is(.welcome, #jumpArt) * { animation: none !important; }
   color: inherit;
 }
 :root[data-icons="ios"] body.has-doc .bar .top
-:is(.brand-about, #openFileBtn, #mp3TopBtn, #closeDocBtn, #lowVisionTop, details > summary) {
+:is(.brand-about, #closeDocBtn, #lowVisionTop, details > summary) {
   box-sizing: border-box;
   min-inline-size: 48px;
   min-block-size: 48px;
   border-radius: 14px;
 }
 :root[data-icons="ios"]:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) body.has-doc .bar .top
-:is(.brand-about, #openFileBtn, #closeDocBtn, #lowVisionTop:not([aria-pressed="true"]), details:not([open]) > summary) {
+:is(.brand-about, #closeDocBtn, #lowVisionTop:not([aria-pressed="true"]), details:not([open]) > summary) {
   color: var(--ink);
   background: transparent;
   border-color: transparent;
   box-shadow: none;
 }
 :root[data-icons="ios"] body.has-doc .bar .top
-:is(.brand-about, #openFileBtn, #closeDocBtn, #lowVisionTop:not([aria-pressed="true"]), details:not([open]) > summary):hover {
+:is(.brand-about, #closeDocBtn, #lowVisionTop:not([aria-pressed="true"]), details:not([open]) > summary):hover {
   background: var(--tone-hover);
 }
-:root[data-icons="ios"] body.has-doc .bar #mp3TopBtn {
-  color: var(--lapis-ink);
-  background: var(--lapis);
-  border-color: transparent;
-  box-shadow: none;
-}
-:root[data-icons="ios"] body.has-doc .bar #mp3TopBtn:hover { background: var(--lapis-deep); }
+
 :root[data-icons="ios"] body.has-doc .bar .top :is(button, summary):focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
@@ -4119,49 +3815,12 @@ body.has-doc :is(.welcome, #jumpArt) * { animation: none !important; }
   gap: 8px;
 }
 
-:root[data-icons="ios"] body.has-doc .dock {
-  border-width: 1px;
-  border-radius: 24px;
-}
-:root[data-icons="ios"] body.has-doc .dock :is(#play, #stop, #dockVoiceBtn) { border-radius: 15px; }
 :root[data-icons="ios"]:is([data-theme="black"], [data-theme="blackyellow"], [data-lowvision="1"]) body.has-doc .dock {
   border-width: 2px;
 }
-
-@media (min-width: 920px) {
-  :root[data-icons="ios"] body.has-doc .bar #mp3TopBtn {
-    inline-size: auto;
-    padding-inline: 14px;
-    gap: 6px;
-  }
-  :root[data-icons="ios"] .top-export-label { display: inline; }
-}
 @media (max-width: 560px) {
-  :root[data-icons="ios"] body.has-doc .bar .top {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 4px;
-  }
-  :root[data-icons="ios"] body.has-doc .bar .brand {
-    grid-column: 1 / -1;
-    margin-inline-end: 0;
-    gap: 8px;
-  }
-  :root[data-icons="ios"] body.has-doc .bar .brand-about {
-    display: inline-grid;
-    inline-size: 48px;
-    block-size: 48px;
-  }
-  :root[data-icons="ios"] body.has-doc .bar .brand-copy :is(.logo, .file:not(:empty)) { display: block; }
-  :root[data-icons="ios"] body.has-doc .bar :is(#openFileBtn, #mp3TopBtn, #closeDocBtn, details > summary) {
-    inline-size: 100%;
-    max-inline-size: none;
-    padding-inline: 0;
-    justify-content: center;
-  }
-  :root[data-icons="ios"] body.has-doc .bar #mp3TopBtn { order: 0; }
-  :root[data-icons="ios"] body.has-doc .bar :is(#lowVisionTop, #openFileLabel, .top-tools-label) { display: none; }
-  :root[data-icons="ios"] body.has-doc .bar .more-tools { position: static; }
+  html:root[data-icons] body.has-doc .bar .top #lowVisionTop { display: none !important; }
+  :root[data-icons="ios"] body.has-doc .bar .top > details { flex: none; }
   :root[data-icons="ios"] body.has-doc .bar .more-menu {
     inset-inline: max(8px, env(safe-area-inset-left, 0px), var(--cut-l, 0px), var(--cut-r, 0px));
     inline-size: auto;
@@ -4197,19 +3856,15 @@ body.has-doc :is(.welcome, #jumpArt) * { animation: none !important; }
   }
 
   :root[data-icons="ios"]:not([data-lowvision="1"], [data-theme="black"], [data-theme="blackyellow"]) body.has-doc .bar .top
-  :is(#openFileBtn, #mp3TopBtn, details > summary) {
+  :is(details > summary) {
     border: 1px solid var(--chrome-edge);
     border-radius: 999px;
     box-shadow: inset 0 1px var(--chrome-glint);
   }
 
   :root[data-icons="ios"]:not([data-lowvision="1"], [data-theme="black"], [data-theme="blackyellow"]) body.has-doc .bar .top
-  :is(#openFileBtn, details:not([open]) > summary):not(:hover) {
+  :is(details:not([open]) > summary):not(:hover) {
     background: color-mix(in srgb, var(--surface) 72%, transparent);
-  }
-
-  :root[data-icons="ios"]:not([data-lowvision="1"], [data-theme="black"], [data-theme="blackyellow"]) body.has-doc .bar #mp3TopBtn {
-    background-image: linear-gradient(164deg, var(--chrome-glint), transparent 55%);
   }
 
   @media (prefers-reduced-transparency: no-preference) {
@@ -4278,7 +3933,7 @@ body.has-doc :is(.welcome, #jumpArt) * { animation: none !important; }
   --tile-edge: inset 0 0 0 1px color-mix(in srgb, var(--ink) 13%, transparent);
   --tile-ink: var(--ink);
 }
-:root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) .bar .top :is(#openFileBtn, #mp3TopBtn, #closeDocBtn, #lowVisionTop, #bookTools > summary) {
+:root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) .bar .top :is(#closeDocBtn, #lowVisionTop, #bookTools > summary) {
   background: transparent !important;
   background-image: none !important;
   border-color: transparent !important;
@@ -4286,7 +3941,7 @@ body.has-doc :is(.welcome, #jumpArt) * { animation: none !important; }
   color: var(--ink) !important;
 }
 :root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) #moreTools > summary > svg.ui-icon,
-:root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) .bar .top :is(#openFileBtn, #mp3TopBtn, #closeDocBtn, #bookTools > summary) > svg.ui-icon {
+:root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) .bar .top :is(#closeDocBtn, #bookTools > summary) > svg.ui-icon {
   box-sizing: content-box !important;
   inline-size: 21px !important;
   block-size: 21px !important;
@@ -4310,9 +3965,9 @@ body.has-doc :is(.welcome, #jumpArt) * { animation: none !important; }
   font-weight: 800;
 }
 /* pressed or open: the tile sinks a little; low vision on: a ring in the accent colour */
-:root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) .bar .top :is(#openFileBtn, #mp3TopBtn, #closeDocBtn, #bookTools > summary):is(:hover, :focus-visible) > svg.ui-icon,
+:root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) .bar .top :is(#closeDocBtn, #bookTools > summary):is(:hover, :focus-visible) > svg.ui-icon,
 :root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) .bar .top #lowVisionTop:is(:hover, :focus-visible) .lowvision-glyph { filter: brightness(1.06); }
-:root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) .bar .top :is(#openFileBtn, #mp3TopBtn, #closeDocBtn, #bookTools > summary):active > svg.ui-icon,
+:root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) .bar .top :is(#closeDocBtn, #bookTools > summary):active > svg.ui-icon,
 :root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) #bookTools[open] > summary > svg.ui-icon { filter: brightness(.9); }
 :root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) .bar .top #lowVisionTop[aria-pressed="true"] .lowvision-glyph { box-shadow: var(--tile-edge), 0 0 0 2px var(--lapis); }
 
@@ -4335,63 +3990,13 @@ html:not([data-lowvision="1"]):root[data-theme="glassdark"] :is(.more-menu, .boo
 #mp3 .care-tips ul { margin: 6px 0 0; padding-inline-start: 1.2em; display: grid; gap: 6px; }
 #mp3 .care-tips li { color: var(--muted); font-size: calc(13.5px * var(--ui-scale)); line-height: 1.75; }
 #mp3 .care-tips li[hidden] { display: none; }
-/* the top bar's picture-only buttons get a small word under the picture while a book is open (a finger cannot
-   hover for the tooltip); from 920px wide the export button already says «ذخیرهٔ صدا» beside its picture. (The
-   settings gear stays a picture: it is drawn edge to edge, and known.) «Aa» is not on a phone's bar at all; with
-   «دید کم» on, the buttons are large and fixed in size, and stay as they were. */
+/* (the words under the top buttons: only over an open book. «Aa» is not on a phone's bar: it is in the menu) */
 .top-mini-label { display: none; }
-@media (max-width: 919px) {
-  :root[data-icons="ios"]:not([data-lowvision="1"]) body.has-doc .bar .top :is(#mp3TopBtn, #closeDocBtn),
-  :root[data-icons="ios"]:not([data-lowvision="1"]) body.has-doc .bar .top #lowVisionTop:not([hidden]) {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    padding-block: 4px;
-    padding-inline: 6px;
-  }
-  :root[data-icons="ios"]:not([data-lowvision="1"]) body.has-doc .bar .top :is(.top-mini-label, #mp3TopBtn .top-export-label, #lowVisionTop .lowvision-top-label) {
-    display: block;
-    font-size: calc(13px * var(--ui-scale));
-    font-weight: 600;
-    line-height: 1.3;
-    white-space: nowrap;
-  }
-  :root[data-icons="ios"]:not([data-lowvision="1"]) body.has-doc .bar .top #lowVisionTop .lowvision-glyph { line-height: 1.1; }
-}
-@media (max-width: 560px) {
-  :root[data-icons="ios"]:not([data-lowvision="1"]) body.has-doc .bar .top #lowVisionTop:not([hidden]) { display: none; }
-}
 /* the bar under «در حال خواندن … صفحه‌ی ۳۶۰ از ۳۶۶» while a PDF opens */
 .note .note-bar { block-size: 5px; margin-top: 10px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .note .note-bar > i { display: block; block-size: 100%; width: 2%; border-radius: inherit; background: var(--lapis); transition: width 0.3s ease; }
 @media (prefers-reduced-motion: reduce) { .note .note-bar > i { transition: none; } }
 
-/* ---- the sleep timer: a moon beside the voice picker, and its menu above the reading bar ---- */
-.dock .quick-voice { gap: 8px; max-width: 400px; }
-.dock .quick-voice #dockVoiceBtn { flex: 1 1 auto; width: auto; min-width: 0; }
-.dock #sleepBtn {
-  flex: none;
-  min-height: 44px;
-  padding: 6px 12px;
-  border-radius: var(--r-pill);
-  background: var(--tone);
-  border: 1.5px solid var(--line);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: calc(14px * var(--ui-scale));
-  font-weight: 600;
-  color: var(--ink);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.dock #sleepBtn .qv-ic { width: 18px; height: 18px; color: var(--lapis); flex: none; }
-.dock #sleepBtn:hover { border-color: var(--lapis); background: var(--reading); }
-.dock #sleepBtn.on { border-color: var(--lapis); background: var(--reading); color: var(--lapis); }
-:root[data-icons="ios"] body.has-doc .dock #sleepBtn { border-radius: 15px; }
-html[data-lowvision="1"] .dock #sleepBtn { border: 2px solid var(--line); background: var(--surface); }
 #sleepMenu {
   position: fixed;
   z-index: 45;
@@ -4422,10 +4027,6 @@ html[data-lowvision="1"] .dock #sleepBtn { border: 2px solid var(--line); backgr
   #sleepMenu { display: grid; grid-template-columns: 1fr 1fr; width: calc(100% - 24px); }
   #sleepMenu .sleep-head { grid-column: 1 / -1; }
 }
-
-/* ---- the time left, in the reading bar (on Android: under the page number, in the page panel) ---- */
-.book-time { color: var(--muted); font-size: calc(13px * var(--ui-scale)); font-variant-numeric: tabular-nums; }
-.pager .book-time { flex: 1 1 100%; text-align: center; padding-top: 2px; }
 
 /* ---- «کتاب‌های اخیر» on the start screen ---- */
 .welcome .recent-books { width: 100%; max-width: 620px; margin-top: 6px; }
@@ -4492,33 +4093,9 @@ html[data-strong="1"] .text .w.now {
   box-shadow: 0 0 0 6px #ffd400;
 }
 html[data-strong="1"] .text .w.now mark { color: #000; }
-html[data-simple="1"] :is(#typeBtn, #libBtn, #voiceMeterBtn, #togetherBtn, #pairsBtn, #mp3TopBtn, #lowVisionTop, #bookTools, #readingTip, #first, #last) { display: none !important; }
+html[data-simple="1"] :is(#typeBtn, #libBtn, #voiceMeterBtn, #togetherBtn, #pairsBtn, #lowVisionTop, #bookTools, #first, #last) { display: none !important; }
 
-/* Page buttons: next and back are big and far apart from each other, first and last are smaller and set aside,
-   so a finger does not hit the neighbour. */
-.pager .pg-arrows { gap: 18px; }
-.pager .pg-arrows button { inline-size: 48px; block-size: 48px; min-width: 48px; min-height: 48px; }
-.pager .pg-arrows :is(#prev, #next) { inline-size: 62px; block-size: 56px; min-width: 62px; min-height: 56px; }
 .pager .pg-arrows :is(#prev, #next) .pg-ic { inline-size: 30px; block-size: 30px; stroke-width: 2.6; }
-.pager .pg-arrows #first { margin-inline-end: 14px; }
-.pager .pg-arrows #next { margin-inline-end: 14px; }
-html[data-simple="1"] .pager .pg-arrows #next { margin-inline-end: 0; }
-html[data-simple="1"] .pager .pg-arrows :is(#prev, #next) { inline-size: 76px; block-size: 64px; }
-
-/* Sentence buttons beside «خواندن»: back one sentence, this one again, on one sentence. Only while reading (before it they would
-   only take room), and as big as the other round buttons of the reading bar. */
-.dock .sent-nav { display: inline-flex; align-items: center; gap: 6px; }
-body:not(.is-reading) .dock .sent-nav { display: none; }
-.dock .sent-nav button {
-  inline-size: 44px; block-size: 44px; min-width: 44px; min-height: 44px; padding: 0;
-  display: inline-grid; place-items: center;
-  border-radius: var(--r-pill); background: var(--tone); border-color: transparent; box-shadow: none;
-}
-.dock .sent-nav .sn-ic { inline-size: 20px; block-size: 20px; display: block; }
-.dock .sent-nav button:disabled { opacity: 0.45; }
-html[data-lowvision="1"] .dock .sent-nav button { border: 2px solid var(--line); background: var(--surface); }
-html[data-lowvision="1"] .dock .sent-nav button { inline-size: 52px; block-size: 52px; }
-.dock .transport { flex-wrap: wrap; justify-content: center; }
 
 /* about panel: the update page's address (text that can be selected, never a link: the app stays offline) */
 .update-card .update-url { user-select: text; -webkit-user-select: text; word-break: break-all; font-family: ui-monospace, Menlo, monospace; font-size: .9em; padding: .5em .7em; border: 1px dashed currentColor; border-radius: 10px; opacity: .85; text-align: left; }
@@ -4784,41 +4361,146 @@ html.android-reader .welcome .speak-ui-hint { display: none; }
 .speak-ui-hint .keys { display: inline-block; white-space: nowrap; }
 .speak-ui-hint kbd { font: inherit; font-weight: 700; padding: 0 5px; border: 1px solid var(--line); border-radius: 6px; }
 
-/* A phone on its side (short and wide): the reading bar had three rows and left one line of text to see. Its parts
-   share rows, smaller, and while reading the first/last page buttons and the «در حال خواندن» label step aside. */
-@media (max-height: 560px) and (orientation: landscape) {
-  body.has-doc .dock { width: min(100%, calc(100% - 16px)); max-width: none; gap: 4px 8px; padding: 5px 8px; }
-  body.has-doc .dock .reading-context { flex: 0 1 auto; gap: 6px; padding-inline: 0; }
-  body.has-doc .dock button, body.has-doc .dock select, body.has-doc .dock input { min-height: 44px; }
-  body.has-doc .dock .sent-nav button { inline-size: 44px; block-size: 44px; }
-  body.has-doc .dock #play { min-height: 44px; padding: 4px 16px; }
-  body.is-reading .dock #readingState, body.is-reading .dock #first, body.is-reading .dock #last { display: none; }
-}
-
 /* «در کل کتاب» beside the page's search, and the whole-book search's list */
 .book-search-btn { flex: none; min-height: 44px; padding: 4px 10px; border-radius: var(--r-pill); font-size: calc(13px * var(--ui-scale)); }
 .bs-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
 .bs-list .bs-hit { inline-size: 100%; text-align: start; justify-content: flex-start; min-height: 44px; padding: 8px 12px; line-height: 1.7; white-space: normal; }
 
-/* Small screens with large text: the player never takes more than about half the screen (it scrolls
-   inside), play and stop come first, and nothing is squeezed until words break. */
-@media (max-width: 560px), (max-height: 520px) {
-  body.has-doc .dock { max-height: 48vh; max-height: 48dvh; overflow-y: auto; overscroll-behavior: contain; }
-  body.has-doc .dock { scrollbar-width: thin; }
-  .dock .transport { order: -2; }
-  .dock .reading-context { order: -1; }
-  .dock .quick-voice { flex: 1 1 100%; flex-wrap: wrap; justify-content: center; }
-  .dock .quick-voice #dockVoiceBtn { flex: 1 1 calc(150px * var(--ui-scale)); }
+body.has-doc .bar .top :is(#closeDocBtn, #moreTools > summary) { min-height: 48px; }
+body.has-doc .bar .top #bookTools > summary { display: flex; min-height: 48px; }
+
+/* ---- the reading bar: one slim row (page, back, read, on, «بیشتر»), the same on a phone, a tablet and a computer.
+   Everything else is in the panel that opens over it. (Its colours for each look are with the looks, above.) ---- */
+.dock {
+  --dock-left: max(8px, env(safe-area-inset-left, 0px), var(--cut-l, 0px));
+  --dock-right: max(8px, env(safe-area-inset-right, 0px), var(--cut-r, 0px));
+  position: fixed;
+  z-index: 40;
+  left: var(--dock-left);
+  right: var(--dock-right);
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  margin-inline: auto;
+  max-width: 560px;
+  padding: 6px;
+  background: var(--dock-bg);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  border: var(--bw) solid var(--line);
+  border-radius: 24px;
+  box-shadow: var(--elev);
 }
-@media (max-height: 520px) {
-  body.has-doc .dock { max-height: 40vh; max-height: 40dvh; }
+body:not(.has-doc) .dock { display: none !important; }
+.dock .dock-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) 48px minmax(0, 1.4fr) 48px minmax(0, 1.15fr);
+  align-items: stretch;
+  gap: 4px;
 }
-@media (max-width: 380px) {
-  .pager .pg-arrows { gap: 8px; }
-  .pager .pg-arrows #first, .pager .pg-arrows #next { margin-inline-end: 0; }
+.dock .dock-main > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-inline-size: 0;
+  min-block-size: 56px;
+  padding: 4px;
+  border-radius: 18px;
+  line-height: 1.35;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.dock .dock-main > button:not(#play) { background: transparent; border-color: transparent; box-shadow: none; color: var(--ink); }
+.dock .dock-main > button:not(#play):hover:not(:disabled) { background: var(--tone-hover); }
+.dock .dock-main > .dock-btn[aria-expanded="true"] { background: var(--tone); }
+.dock .dock-main > button:disabled { opacity: .4; }
+.dock .db-top { font-size: calc(13px * var(--ui-scale)); color: var(--muted); }
+.dock .db-main { font-size: calc(14px * var(--ui-scale)); font-weight: 700; }
+.dock .db-ic { inline-size: 24px; block-size: 24px; flex: none; }
+.dock .dock-step svg { inline-size: 28px; block-size: 28px; flex: none; }
+.dock .dock-step.when-reading svg { inline-size: 38px; block-size: 38px; }
+.dock .dock-main > #play { font-size: calc(15px * var(--ui-scale)); font-weight: 700; }
+.dock #play .transport-ic { inline-size: 24px; block-size: 24px; flex: none; }
+.dock #play .transport-ic[hidden] { display: none !important; }
+/* pages are turned while it is still; while it reads, the same places go 15 seconds back and on */
+body:not(.is-reading) .dock .when-reading, body.is-reading .dock .when-still { display: none !important; }
+/* very large letters: «خواندن» on a row of its own, so no word is cut (set by fitDock in app.js) */
+.dock.dock-tall .dock-main { grid-template-columns: minmax(0, 1fr) 48px 48px minmax(0, 1fr); }
+.dock.dock-tall #play { grid-row: 1; grid-column: 1 / -1; flex-direction: row; gap: 8px; }
+
+.dock-panel {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px 10px;
+  margin-block-end: 6px;
+  border-block-end: 1px solid var(--line);
+  max-block-size: max(120px, calc(var(--visual-height, 100dvh) - 190px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dock-panel[hidden] { display: none; }
+.dp-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-block-size: 52px; }
+.dp-lbl { font-size: calc(14px * var(--ui-scale)); font-weight: 700; color: var(--muted); }
+body:not(.is-reading) .dp-reading { display: none; }
+.dock-panel button { min-inline-size: 48px; min-block-size: 48px; }
+.dock-panel :is(.pager, .pg-position, .pg-arrows, .quick-voice, .transport, .sent-nav) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-inline-size: 0; }
+.dock-panel .pager { gap: 4px 10px; }
+.dock-panel :is(.pg-arrows, .sent-nav) button { display: grid; place-items: center; padding: 0; border-radius: 14px; background: var(--tone); border-color: transparent; box-shadow: none; }
+.dock-panel .sn-ic { inline-size: 22px; block-size: 22px; }
+.dock-panel button:disabled { opacity: .45; }
+.dock-panel #pageInput { inline-size: calc(5ch + 14px); min-inline-size: 54px; min-block-size: 48px; padding-inline: 5px; text-align: center; font-weight: 700; }
+.dock-panel .pg-of { font-size: calc(14px * var(--ui-scale)); color: var(--muted); padding-inline: 4px; white-space: nowrap; }
+.dock-panel .speedctl { display: inline-flex; direction: ltr; gap: 4px; }
+.dock-panel .speedctl button { font-size: calc(17px * var(--ui-scale)); font-weight: 700; border-radius: 14px; background: var(--tone); border-color: transparent; box-shadow: none; font-variant-numeric: tabular-nums; }
+.dock-panel #speedChip { min-inline-size: 4.6em; }
+.dock-panel #speedChip.changed { color: var(--lapis); }
+.dock-panel .quick-voice { flex: 1 1 0; min-inline-size: min(100%, calc(210px * var(--ui-scale))); justify-content: flex-end; }
+.dock-panel :is(#dockVoiceBtn, #sleepBtn, #stop) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 6px 12px; border-radius: 14px; background: var(--tone); border-color: transparent; box-shadow: none; font-size: calc(14px * var(--ui-scale)); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dock-panel :is(#dockVoiceBtn, #sleepBtn) .qv-ic { inline-size: 18px; block-size: 18px; color: var(--lapis); flex: none; }
+.dock-panel .qv-chev { inline-size: 16px; block-size: 16px; flex: none; }
+.dock-panel .qv-tag:empty { display: none; }
+.dock-panel #sleepBtn.on, .dock #dockMore.on { color: var(--lapis); }
+.book-time { margin: 0; text-align: center; color: var(--muted); font-size: calc(13px * var(--ui-scale)); font-variant-numeric: tabular-nums; }
+html:is([data-lowvision="1"], [data-theme="black"], [data-theme="blackyellow"]) :is(.dock-main > button:not(#play), .dock-panel button, #none) { border: 2px solid var(--line); background: var(--surface); }
+/* a phone on its side: a lower row, and the panel in two columns */
+@media (orientation: landscape) and (max-height: 520px) {
+  .dock { max-width: 780px; border-radius: 18px; padding: 4px; }
+  .dock .dock-main > button { flex-direction: row; gap: 6px; min-block-size: 46px; border-radius: 14px; }
+  .dock-panel { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 24px; max-block-size: max(110px, calc(var(--visual-height, 100dvh) - 130px)); }
+  .dock-panel .book-time { grid-column: 1 / -1; }
 }
 
-/* one row, one height: the top-bar buttons share a centre line */
-body.has-doc .bar .top #openFileBtn { padding-block: 0; min-height: 48px; }
-body.has-doc .bar .top :is(#mp3TopBtn, #closeDocBtn, #moreTools > summary) { min-height: 48px; }
-body.has-doc .bar .top #bookTools > summary { display: flex; min-height: 48px; }
+/* ---- the top of an open book: its name, and three buttons of one kind, each with its word ---- */
+body.has-doc .bar .top { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; }
+body.has-doc .bar .brand { flex: 1 1 0; min-inline-size: 0; margin: 0; gap: 8px; }
+body.has-doc .bar .brand-copy { display: block; min-inline-size: 0; }
+body.has-doc .bar .brand-copy .logo { display: none; }
+body.has-doc .bar .brand-copy .file:not(:empty) { display: block; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(16px * var(--ui-scale)); font-weight: 700; color: var(--ink); }
+html:root[data-icons] body.has-doc .bar .top :is(#closeDocBtn, #lowVisionTop:not([hidden]), #bookTools > summary, #moreTools > summary) {
+  display: inline-flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  inline-size: max-content;
+  max-inline-size: none;
+  block-size: auto;
+  min-inline-size: 58px;
+  min-block-size: 52px;
+  max-block-size: none;
+  padding: 3px 4px;
+  overflow: visible;
+  border-radius: 14px;
+}
+html:root[data-icons] body.has-doc .bar .top :is(.top-mini-label, .lowvision-top-label) { display: block; font-size: calc(13px * var(--ui-scale)); font-weight: 600; line-height: 1.35; white-space: nowrap; }
+html:root[data-icons] body.has-doc .bar .top #lowVisionTop .lowvision-glyph { display: grid; place-items: center; inline-size: 37px; block-size: 37px; }
+body.has-doc .bar .top > details { flex: none; }
+/* a phone on its side has little height: the words beside the pictures */
+@media (orientation: landscape) and (max-height: 520px) {
+  html:root[data-icons] body.has-doc .bar .top :is(#closeDocBtn, #bookTools > summary, #moreTools > summary, #lowVisionTop) { flex-direction: row; gap: 6px; min-block-size: 46px; padding: 2px 8px; }
+}
+/* an open menu is solid: nothing of the book shows through its words */
+body .bar :is(.more-menu, .book-menu) { background: linear-gradient(var(--surface), var(--surface)), var(--paper) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* (and so is the reading bar: its words and numbers must be read, not the book's behind them) */
+body.has-doc .dock { background: linear-gradient(var(--dock-bg), var(--dock-bg)), var(--paper) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }

@@ -155,8 +155,6 @@ function applySettings() {
   document.documentElement.dataset.center = s.centerWord ? "1" : "0";
   $("speed").value = s.speed; $("speedVal").textContent = pct(s.speed);
   $("speedChip").textContent = pct(s.speed);
-  $("quickSpeedValue").textContent = pct(s.speed);
-  $("quickSpeed").setAttribute("aria-label", "سرعت خواندن " + pct(s.speed) + "؛ تنظیم سرعت");
   $("speedChip").classList.toggle("changed", Number(s.speed) !== 1);
   $("speedChip").setAttribute("aria-label", "سرعت " + pct(s.speed) + "؛ برای سرعت عادی بزنید");
   const chosenTheme = s.theme === undefined ? "modern" : s.theme;
@@ -352,6 +350,7 @@ $("voice").onchange = e => selectVoice(e.target.value);
 if ($("dockVoiceBtn")) {
   $("dockVoiceBtn").onclick = () => {
     syncVoiceUI();
+    setDockPanel(false, $("dockMore"));
     openPanel("voicePanel");
     $("dockVoiceBtn").setAttribute("aria-expanded", "true");
   };
@@ -795,6 +794,7 @@ async function saveLexicon(lex) {
 }
 // a file name in a right-to-left line: the extension kept whole («متن من.txt», not «txt.متن من»)
 // (the ending kept left-to-right after a Persian name; #fileName takes its direction from the name, so «t13.pdf» is not «.pdft13»)
+const bookName = n => String(n || "").replace(/\.(pdf|docx?|pptx|epub|rtf|odt|txt|md|html?|fb2|png|jpe?g|webp|gif|bmp|heic)$/i, "") || String(n || "");
 const shownName = n => String(n || "").replace(/(\.[A-Za-z0-9]{1,6})$/, "\u2066$1\u2069");
 const stripWordPunct = s => String(s || "").trim().replace(/^[«»()\[\]{}،؛:.!?؟"'`\-–—\s]+|[«»()\[\]{}،؛:.!?؟"'`\-–—\s]+$/g, "");
 async function sayWord(text, spelling = "", btn = null) {
@@ -1750,7 +1750,7 @@ async function listenToGuide(cards) {
     lastTypedKey = "";
     S.doc = d; S.page = 1; S.view = "text"; S.letters = null;
     pageCache.clear();
-    $("fileName").textContent = shownName(d.name);
+    $("fileName").textContent = bookName(d.name);
     $("from").value = fa(1); $("to").value = fa(d.pages);
     $("welcome").hidden = true;
     $("helpPanel").hidden = true;
@@ -2093,9 +2093,7 @@ function setOpening(busy) {
   S.opening = busy;
   $("mainContent").setAttribute("aria-busy", String(busy));
   for (const id of ["openFileBtn", "welcomeOpen", "fileInput", "typeBtn", "typeBtn2"]) $(id).disabled = busy;
-  const openLbl = $("openFileBtn").querySelector(".btn-label");
-  if (openLbl) openLbl.textContent = busy ? "در حال باز کردن…" : "باز کردن";
-  else $("openFileBtn").textContent = busy ? "در حال باز کردن…" : "باز کردن فایل";
+  $("openFileLabel").textContent = busy ? "در حال باز کردن…" : "باز کردن فایل دیگر";
   $("welcomeOpen").textContent = busy ? "در حال آماده کردن متن…" : "انتخاب متن برای خواندن";
   syncWelcomeMedia();
 }
@@ -2299,7 +2297,7 @@ async function openFile(file, images) {
     S.doc = d; S.page = 1; S.letters = null;
     S.view = "text";
     loadLengths();
-    $("fileName").textContent = shownName(d.name);
+    $("fileName").textContent = bookName(d.name);
     $("welcome").hidden = true;
     $("from").value = fa(1); $("to").value = fa(d.pages);
     const langName = { en: "انگلیسی", nl: "هلندی", de: "آلمانی", fr: "فرانسوی", es: "اسپانیایی", it: "ایتالیایی", pt: "پرتغالی", tr: "ترکی", pl: "لهستانی" }[d.lang] || "خارجی";
@@ -3422,12 +3420,12 @@ function syncChrome() {
   }
   pageInput.dataset.page = String(S.page);
   $("pageCount").textContent = fa(S.doc.pages);
-  $("quickPageNumber").textContent = fa(S.page);
+  $("quickPageNumber").textContent = fa(S.page) + " از " + fa(S.doc.pages);
   $("quickPage").setAttribute("aria-label", "صفحه " + fa(S.page) + " از " + fa(S.doc.pages) + "؛ انتخاب صفحه");
   $("fileName").title = S.doc.name || "";
   $("pageInput").setAttribute("aria-label", "شماره‌ی صفحه؛ از ۱ تا " + fa(S.doc.pages));
   showBookTime();
-  $("prev").disabled = S.page <= 1; $("next").disabled = S.page >= S.doc.pages;
+  $("prev").disabled = $("barPrev").disabled = S.page <= 1; $("next").disabled = $("barNext").disabled = S.page >= S.doc.pages;
   $("first").disabled = S.page <= 1; $("last").disabled = S.page >= S.doc.pages;
   $("viewPage").disabled = !S.doc.hasImages;
   $("trBtn").hidden = !S.doc.canTranslate;
@@ -3444,6 +3442,7 @@ function syncChrome() {
   $("readingTip").hidden = !S.doc.hasText || S.view !== "text";
   $("bookmarkBtn").hidden = S.doc.engine !== "pdfjs" && !S.doc.placeKey;
   $("zoomBtn").hidden = S.view !== "page" || !S.doc.hasImages;
+  if (window.fitDock) window.fitDock();
 }
 function goToPage(n) {
   if (!S.doc || !Number.isInteger(n) || n < 1 || n > S.doc.pages || n === S.page) return;
@@ -3452,8 +3451,33 @@ function goToPage(n) {
 }
 $("first").onclick = () => goToPage(1);
 $("last").onclick = () => { if (S.doc) goToPage(S.doc.pages); };
-$("prev").onclick = () => goToPage(S.page - 1);
-$("next").onclick = () => goToPage(S.page + 1);
+$("prev").onclick = $("barPrev").onclick = () => goToPage(S.page - 1);
+$("next").onclick = $("barNext").onclick = () => goToPage(S.page + 1);
+// the panel over the reading bar: page, speed, voice, sleep timer and, while reading, the sentences
+function setDockPanel(open, from) {
+  const was = !$("dockPanel").hidden;
+  $("dockPanel").hidden = !open;
+  for (const b of [$("quickPage"), $("dockMore")]) b.setAttribute("aria-expanded", String(open));
+  if (!open) { if (was && from) from.focus({ preventScroll: true }); return was; }
+  setDockPanel.by = from;
+  if ($("moreTools")) $("moreTools").open = false;
+  if ($("bookTools")) $("bookTools").open = false;
+  const first = from !== $("quickPage") ? $("slower") : !$("next").disabled ? $("next") : $("prev");
+  $("dockPanel").scrollTop = 0;
+  first.focus({ preventScroll: true });
+}
+for (const id of ["quickPage", "dockMore"]) $(id).onclick = () => { const open = $("dockPanel").hidden; setDockPanel(open, $(id)); };
+document.addEventListener("pointerdown", e => { if (!e.target.closest("#docTools")) setDockPanel(false); });
+document.addEventListener("focusin", e => { if (!e.target.closest("#docTools")) setDockPanel(false); });
+// shut by Escape or the phone's Back, without going to an unfinished page number; false: it was not open
+window.khanaCloseStrip = () => {
+  if ($("dockPanel").hidden) return false;
+  if (document.activeElement === $("pageInput")) $("pageInput").value = fa(S.page);
+  return setDockPanel(false, setDockPanel.by || $("dockMore"));
+};
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && window.khanaCloseStrip()) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
 const pageNumber = $("pageInput");
 function commitPageNumber() {
   if (!S.doc) return;
@@ -3492,7 +3516,7 @@ addEventListener("keydown", e => {
     e.preventDefault(); if (!S.opening) $("fileInput").click(); return;
   }
   if (command && !e.altKey && !e.shiftKey && e.code === "KeyF" && S.doc && S.view === "text") {
-    e.preventDefault(); if (document.body.classList.contains("is-reading") && !document.body.classList.contains("reading-tools-open")) $("readingToolsBtn").click(); if ($("bookTools")) $("bookTools").open = true; else $("moreTools").open = true; $("q").focus(); $("q").select(); return;
+    e.preventDefault(); if ($("bookTools")) $("bookTools").open = true; else $("moreTools").open = true; $("q").focus(); $("q").select(); return;
   }
   if (e.key === "F1") { e.preventDefault(); openPanel("helpPanel"); return; }
   // A focused control keeps its own Space/arrow behavior; dialogs and editable text never start playback.
@@ -4269,7 +4293,7 @@ window.setReadingWait = function (reason, progress = -1, sub = "") {
 function setPlayButton() {
   const wasReading = document.body.classList.contains("is-reading");
   const wasPaused = document.body.classList.contains("is-paused");
-  if (reader.active && !reader.paused && (!wasReading || wasPaused)) { $("moreTools").open = false; if ($("bookTools")) $("bookTools").open = false; }
+  if (reader.active && !reader.paused && (!wasReading || wasPaused)) { setDockPanel(false, $("dockPanel").contains(document.activeElement) ? $("play") : null); $("moreTools").open = false; if ($("bookTools")) $("bookTools").open = false; }
   document.body.classList.toggle("is-paused", !!reader.active && !!reader.paused);
   document.body.classList.toggle("is-reading", !!reader.active);
   if (!reader.active) {
@@ -4277,9 +4301,6 @@ function setPlayButton() {
       readingWaitText = "";
       if (S.pageDone !== false) updatePrepBanner("", -1, "", false);
     }
-    document.body.classList.remove("reading-tools-open");
-    $("readingToolsBtn").setAttribute("aria-expanded", "false");
-    $("readingToolsBtn").textContent = "صفحه و سرعت";
   }
   const isPlaying = !!(reader.active && !reader.paused);
   $("play").setAttribute("aria-pressed", String(isPlaying));
@@ -4295,6 +4316,7 @@ function setPlayButton() {
   $("stop").disabled = !reader.active;
   $("sentPrev").disabled = $("sentAgain").disabled = $("sentNext").disabled = !reader.active;
   if ($("stepBack")) $("stepBack").disabled = $("stepFwd").disabled = $("paraAgain").disabled = !reader.active;
+  if (window.fitDock) window.fitDock();
   tellNowPlaying();
   const waiting = !!readingWaitText && ((reader.active && !reader.paused) || !!reader.pendingTarget);
   document.body.classList.toggle("is-waiting", waiting);
@@ -4948,6 +4970,8 @@ function showSleep() {
   const label = sleepTimer.end ? fa(Math.floor(left / 60)) + ":" + fa(String(left % 60).padStart(2, "0")) : sleepTimer.untilPage ? "پایان فصل" : "تایمر خواب";
   if ($("sleepLabel").textContent !== label) $("sleepLabel").textContent = label;
   $("sleepBtn").classList.toggle("on", on);
+  $("dockMore").classList.toggle("on", on);
+  if ($("dockMoreLabel").textContent !== (on ? label : "بیشتر")) { $("dockMoreLabel").textContent = on ? label : "بیشتر"; if (window.fitDock) window.fitDock(); }
   $("sleepBtn").setAttribute("aria-label", on ? (sleepTimer.end ? `تایمر خواب: ${durText(left, true)} مانده` : "تایمر خواب: تا پایان این فصل") : "تایمر خواب");
   syncSleepMenu();
 }
@@ -5007,7 +5031,7 @@ window.syncNativeSleep = pos => {
 };
 $("sleepBtn").onclick = () => {
   const menu = $("sleepMenu");
-  syncSleepMenu();
+  syncSleepMenu(); setDockPanel(false, $("dockMore"));
   menu.hidden = !menu.hidden;
   $("sleepBtn").setAttribute("aria-expanded", String(!menu.hidden));
   if (!menu.hidden) menu.querySelector("button:not([hidden])").focus({ preventScroll: true });
@@ -5020,7 +5044,7 @@ document.addEventListener("pointerdown", e => {
 $("sleepMenu").addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   e.preventDefault(); e.stopPropagation();
-  $("sleepMenu").hidden = true; $("sleepBtn").setAttribute("aria-expanded", "false"); $("sleepBtn").focus();
+  $("sleepMenu").hidden = true; $("sleepBtn").setAttribute("aria-expanded", "false"); $("dockMore").focus();
 });
 
 /** The save window's line: how long the sound file will be, for the pages chosen. */
@@ -5123,7 +5147,6 @@ $("wholeBookBtn").onclick = () => {
 };
 document.querySelectorAll("input[name=afmt]").forEach(r => r.addEventListener("change", syncBitrate));
 $("mp3Btn").onclick = () => openSave("mp3");
-$("mp3TopBtn").onclick = () => $("mp3Btn").click();
 $("pdfBtn").onclick = () => openSave("pdf");
 if ($("epubBtn")) $("epubBtn").onclick = () => openSave("epub");
 for (const id of ["pageInput", "from", "to"]) $(id).addEventListener("input", e => { const t = fa(latinDigits(e.target.value).replace(/\D/g, "")); if (t !== e.target.value) e.target.value = t; });
@@ -5950,7 +5973,7 @@ async function openTyped(stayInPanel = false) {
   lastTypedKey = t + "|" + fg;
   S.doc = d; S.page = 1; S.view = "text"; S.letters = null;
   pageCache.clear();
-  $("fileName").textContent = shownName(d.name);
+  $("fileName").textContent = bookName(d.name);
   $("from").value = fa(1); $("to").value = fa(d.pages);
   $("welcome").hidden = true;
   note("متن شما آماده است. با «خواندن» بشنوید، با «نوشتن متن» ویرایش کنید، یا با دکمه‌ی روبه‌رو آن را پاک کنید.", false, {
@@ -6380,7 +6403,7 @@ window.khanaBack = function () {
   const top = panelStack.filter(p => !p.hidden).pop() || [...document.querySelectorAll(".panel:not([hidden])")].pop();
   if (top) { top.hidden = true; return true; }
   if (window.khanaCloseShelf && window.khanaCloseShelf()) return true;
-  if (window.khanaCloseStrip && window.khanaCloseStrip()) return true;  // (android.js: the page's and the speed's, over the reading bar)
+  if (window.khanaCloseStrip && window.khanaCloseStrip()) return true;  // (the panel over the reading bar)
   const menus = [$("bookTools"), $("moreTools")].filter(m => m && m.open), zoom = $("zoomMenu"), sleepM = $("sleepMenu");
   if (!menus.length && !(zoom && !zoom.hidden) && sleepM.hidden) return false;
   menus.forEach(m => { m.open = false; });
@@ -6502,7 +6525,14 @@ function askConfirm(message) {
     const h = dock.hidden ? 0 : Math.ceil(dock.getBoundingClientRect().height);
     document.documentElement.style.setProperty("--dock-height", h + "px");
   };
-  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(syncDockHeight)).observe(dock);
+  // very large letters: if a word does not fit its button, «خواندن» takes a row of its own
+  window.fitDock = () => {
+    if (dock.hidden) return;
+    dock.classList.remove("dock-tall");
+    const cut = [...$("dockMain").children].some(b => b.scrollWidth > b.clientWidth + 1);
+    dock.classList.toggle("dock-tall", cut);
+  };
+  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(() => { window.fitDock(); syncDockHeight(); })).observe(dock);
   addEventListener("resize", syncDockHeight);
   syncDockHeight();
 })();
@@ -6551,7 +6581,7 @@ window.khanaOnLock = () => {
 };
 window.khanaOnUnlock = () => {
   if (S.doc) {
-    if ($("fileName")) $("fileName").textContent = shownName(S.doc.name);
+    if ($("fileName")) $("fileName").textContent = bookName(S.doc.name);
     loadPage(S.page).catch(() => {});
   }
   takeOpened();

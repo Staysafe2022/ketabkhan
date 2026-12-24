@@ -50,6 +50,8 @@ window.runScreenTests = async function (options = {}) {
     e.click();
     await wait(50);
   }
+  // what is in the panel over the reading bar: opened first, by «بیشتر»
+  async function dock(id) { if (!shown(el(id))) await tap("dockMore"); await until(() => shown(el(id)), id + " in the panel"); }
   const key = (k, more = {}) => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more }));
   const type = (id, text, ev = "input") => { el(id).value = text; el(id).dispatchEvent(new Event(ev, { bubbles: true })); };
   const phone = document.documentElement.classList.contains("android-reader");
@@ -336,7 +338,7 @@ window.runScreenTests = async function (options = {}) {
   test("the page tools turn the pages", async () => {
     await book();
     const last = S.doc.pages, on = n => until(() => S.page === n && S.paras.length && latinDigits(el("pageInput").value) === String(n), "page " + n);
-    const go = async (id, n) => { if (!shown(el(id)) && shown(el("quickPage"))) await tap("quickPage"); await tap(id); await on(n); };
+    const go = async (id, n) => { if (!shown(el(id))) await tap("quickPage"); await tap(id); await on(n); };
     check(el("prev").disabled && el("first").disabled, "«back» is not off on page 1");
     await go("next", 2); await go("next", 3); await go("prev", 2); await go("last", last);
     check(el("next").disabled && el("last").disabled, "«next» is not off on the last page");
@@ -344,6 +346,33 @@ window.runScreenTests = async function (options = {}) {
     el("pageInput").value = "۳"; el("pageInput").dispatchEvent(new FocusEvent("blur")); await on(3);
     key("ArrowLeft"); await on(4); key("ArrowRight"); await on(3);
     whole(el("docTools")); noSideScroll("open book"); fits(el("docTools"), "the player");
+  });
+  test("the reading bar is one slim row, and its panel opens and shuts", async () => {
+    await book();
+    const bar = [...el("dockMain").children], row = () => bar.filter(shown), cut = () => row().filter(b => b.scrollWidth > b.clientWidth + 1).map(nameOf).join(", ");
+    same(row().map(b => b.id).join(), "quickPage,barPrev,play,barNext,dockMore", "the buttons");
+    row().forEach(b => { const r = b.getBoundingClientRect(); check(r.width >= 44 && r.height >= 44, nameOf(b) + " is small"); check((b.getAttribute("aria-label") || "").length > 3, b.id + " has no name for a screen reader"); });
+    check(el("docTools").getBoundingClientRect().height < 80 * Math.max(1, S.settings.uiScale || 1) || phone, "the bar is tall"); same(cut(), "", "cut words");
+    await tap("barNext"); await until(() => S.page === 2, "page 2"); await tap("barPrev"); await until(() => S.page === 1, "page 1");
+    for (const [id, close] of [["quickPage", () => khanaBack()], ["dockMore", () => { key("Escape"); return true; }]]) {
+      await tap(id); await until(() => shown(el("dockPanel")), "the panel"); same(el(id).getAttribute("aria-expanded"), "true", id);
+      check(el("dockPanel").contains(document.activeElement), "the panel does not get the focus"); whole(el("docTools")); fits(el("docTools"), "the bar with its panel"); noSideScroll("the panel");
+      check(close() && !shown(el("dockPanel")), id + ": it does not shut"); same(document.activeElement && document.activeElement.id, id, "the focus afterwards"); same(el(id).getAttribute("aria-expanded"), "false", id);
+    }
+    await tap("dockMore"); el("mainContent").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); check(!shown(el("dockPanel")), "a touch on the book does not shut it");
+    // (letters twice as large: no word cut, on the bar or at the top)
+    const old = document.documentElement.style.getPropertyValue("--ui-scale");
+    try { document.documentElement.style.setProperty("--ui-scale", "2"); await wait(80); fitDock(); await wait(80); same(cut(), "", "cut words, very large"); fits(el("docTools"), "very large"); noSideScroll("very large letters"); }
+    finally { document.documentElement.style.setProperty("--ui-scale", old); await wait(80); fitDock(); }
+  });
+  test("the top of a book: its name, and buttons with their words", async () => {
+    await book(3);
+    const tops = [el("bookTools").querySelector("summary"), el("closeDocBtn"), el("moreTools").querySelector("summary")];
+    tops.forEach(b => { check(!reach(b), reach(b)); check(shown(b.querySelector(".top-mini-label")), nameOf(b) + " has no word"); });
+    const y = tops.map(b => Math.round(b.querySelector(".top-mini-label").getBoundingClientRect().top)); check(Math.max(...y) - Math.min(...y) <= 1, "the words are not in one line: " + y);
+    check(shown(el("fileName")) && !/\.txt/.test(el("fileName").textContent), "the name: " + el("fileName").textContent);
+    await menu("moreTools"); check(!reach(el("openFileBtn")), "another book: " + reach(el("openFileBtn")));
+    khanaBack();
   });
   test("the last line of a page is not under the player", async () => {
     await book(3);
@@ -359,7 +388,7 @@ window.runScreenTests = async function (options = {}) {
   });
   test("speed and text size by their buttons", async () => {
     await book(3);
-    if (!shown(el("faster")) && shown(el("quickSpeed"))) await tap("quickSpeed");
+    await dock("faster");
     const v = () => Number(S.settings.speed); resetSpeed();
     await tap("faster"); check(v() > 1, "faster: " + v()); await tap("slower"); await tap("slower"); check(v() < 1, "slower: " + v()); await tap("speedChip"); same(v(), 1, "speed again");
     await menu("bookTools");
@@ -410,8 +439,7 @@ window.runScreenTests = async function (options = {}) {
   });
   test("the sleep timer's menu", async () => {
     await book(3);
-    if (!shown(el("sleepBtn")) && shown(el("readingToolsBtn"))) await tap("readingToolsBtn");
-    if (!shown(el("sleepBtn"))) return "shown only while reading";
+    await dock("sleepBtn");
     await tap("sleepBtn"); await until(() => !el("sleepMenu").hidden, "the menu"); fits(el("sleepMenu"), "sleep menu"); whole(el("sleepMenu"));
     el("toast").hidden = true;
     const b = [...el("sleepMenu").querySelectorAll("button")].find(shown); check(!reach(b), "its first button: " + reach(b));
@@ -432,8 +460,7 @@ window.runScreenTests = async function (options = {}) {
   });
   test("the voices window", async () => {
     await book(3);
-    const b = shown(el("dockVoiceBtn")) ? el("dockVoiceBtn") : null; if (!b) return "not on this screen";
-    await tap(b); await until(() => !el("voicePanel").hidden, "the voices"); check(el("voicePanelCards").children.length >= 2, "few voices"); whole(el("voicePanel")); await shut("voicePanel");
+    await dock("dockVoiceBtn"); await tap("dockVoiceBtn"); await until(() => !el("voicePanel").hidden, "the voices"); check(el("voicePanelCards").children.length >= 2, "few voices"); whole(el("voicePanel")); await shut("voicePanel");
   });
 
   /* ---------------- a PDF ---------------- */
@@ -459,8 +486,7 @@ window.runScreenTests = async function (options = {}) {
       await tap("zoomBtn"); await until(() => !el("zoomMenu").hidden, "the zoom menu"); fits(el("zoomMenu"), "zoom menu"); await tap(id); check(test_(t()), id + " gives " + (t() || "nothing"));
     }
     if (el("bookTools").open) khanaBack();
-    if (!shown(el("next")) && shown(el("quickPage"))) await tap("quickPage");
-    const src = el("pageImg").src; await tap("next"); await until(() => S.page === 3 && el("pageImg").src !== src && el("pageImg").naturalWidth > 200, "the next picture", 30000);
+    const src = el("pageImg").src; await tap("barNext"); await until(() => S.page === 3 && el("pageImg").src !== src && el("pageImg").naturalWidth > 200, "the next picture", 30000);
     await menu("bookTools"); await tap("viewText"); await until(() => shown(el("textView")), "the text again");
   });
 
@@ -472,10 +498,12 @@ window.runScreenTests = async function (options = {}) {
     check(el("play").getAttribute("aria-label").includes("مکث"), "the button does not say «pause»");
     whole(el("docTools")); fits(el("docTools"), "the player");
     const at = () => { const c = currentPiece(); return c ? c.p * 10000 + (c.start || 0) : -1; }, a = at();
-    if (!shown(el("sentNext")) && shown(el("readingToolsBtn"))) await tap("readingToolsBtn");
-    await tap(shown(el("sentNext")) ? "sentNext" : "stepFwd"); await until(() => at() > a, "the next sentence", 60000);
+    await dock("sentNext"); whole(el("docTools")); fits(el("docTools"), "the player with its panel");
+    await tap("sentNext"); await until(() => at() > a, "the next sentence", 60000);
     await tap("play"); await until(() => reader.paused, "paused"); await tap("play"); await until(() => reader.active && !reader.paused, "going on");
-    await tap("stop"); await until(() => !reader.active, "stopped"); check(el("stop").disabled, "«stop» stays on");
+    check(shown(el("stepBack")) && shown(el("stepFwd")) && !shown(el("barNext")), "while reading the bar goes 15 seconds back and on");
+    await dock("stop"); await tap("stop"); await until(() => !reader.active, "stopped"); check(el("stop").disabled, "«stop» stays on");
+    check(shown(el("barNext")) && !shown(el("stepFwd")), "the bar turns pages again");
   });
   if (options.reading !== false) test("one page is made into a sound file, and the file is listed", async () => {
     await home(); await openFile(new File(["سلام. امروز هوا خوب است."], "کوتاه.txt", { type: "text/plain" })); await until(() => S.doc && S.paras.length, "the text");
@@ -499,13 +527,13 @@ window.runScreenTests = async function (options = {}) {
       }
       await book(3);
       // (with its menus open, and a warning said)
-      const menus = [el("moreTools"), el("bookTools")], sleep = el("sleepMenu"); menus.forEach(m => { m.open = true; }); sleep.hidden = false;
+      const menus = [el("moreTools"), el("bookTools")], sleep = el("sleepMenu"); menus.forEach(m => { m.open = true; }); sleep.hidden = false; el("dockPanel").hidden = false;
       try {
         for (const r of document.querySelectorAll("input[name=theme]")) {
           r.checked = true; r.onchange(); await wait(60);
           for (const warn of [false, true]) { el("note").classList.toggle("warn", warn); hardToReadWithMessages(document.body).forEach(x => bad.add(r.value + ", open book: " + x)); }
         }
-      } finally { menus.forEach(m => { m.open = false; }); sleep.hidden = true; el("note").classList.remove("warn"); }
+      } finally { menus.forEach(m => { m.open = false; }); sleep.hidden = true; el("dockPanel").hidden = true; el("note").classList.remove("warn"); }
     } finally { document.adoptedStyleSheets = []; await setSetting("theme", old); }
     check(!bad.size, bad.size + ": " + [...bad].slice(0, 12).join("; "));
   });
@@ -606,7 +634,7 @@ window.runScreenTests = async function (options = {}) {
       openPronunciation("باران"); check(!reader.active && !el("pronPanel").hidden, "the window opens and the reading waits");
       await wait(50); await (way === "Escape" ? el("pronPanel").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })) : close("pronPanel"));
       await until(() => el("pronPanel").hidden, way + " shuts it"); await until(() => reader.active, way + ": the reading does not go on", 8000);
-      await tap("stop"); await until(() => !reader.active, "stopped");
+      await dock("stop"); await tap("stop"); await until(() => !reader.active, "stopped");
     }
   });
 

@@ -423,18 +423,6 @@ if (window.KHANA_NO_MIC) {
 
 (function () {
  document.documentElement.classList.add('android-reader');
- // the time left: on a phone with the page number, in the page panel (the reading bar stays one row of buttons); on a
- // tablet at the end of the reading bar's second row, beside the speed
- const wide = matchMedia('(min-width: 681px)');
- const placeBookTime = () => { const t = $('bookTime'); if (t) (wide.matches ? $('docTools') : $('pageControls')).append(t); };
- placeBookTime();
- wide.addEventListener('change', placeBookTime);
- const button = $('readingToolsBtn'); button.hidden = false;
- button.onclick = () => {
-  const open = document.body.classList.toggle('reading-tools-open');
-  button.setAttribute('aria-expanded', String(open));
-  button.textContent = open ? 'بستن ابزارها' : 'صفحه و سرعت';
- };
 })();
 
 // Positive means the next page in the reader's writing direction. Long presses, taps and vertical scrolls stay untouched.
@@ -444,43 +432,8 @@ function bookSwipeDelta(dx, dy, elapsed, width, rtl) {
   return (dx > 0 ? 1 : -1) * (rtl ? 1 : -1);
 }
 (function () {
-  const page = $('quickPage'), speed = $('quickSpeed'), content = $('mainContent');
-  page.hidden = speed.hidden = false;
+  const content = $('mainContent');
   $('paragraphHelp').textContent += ' برای صفحه‌ی بعد به راست و برای صفحه‌ی قبل به چپ بکشید.';
-  function close() {
-    document.body.classList.remove('quick-page-open', 'quick-speed-open');
-    page.setAttribute('aria-expanded', 'false'); speed.setAttribute('aria-expanded', 'false');
-  }
-  function toggle(kind, button) {
-    const open = !document.body.classList.contains(kind);
-    close();
-    document.body.classList.remove('reading-tools-open');
-    $('readingToolsBtn').setAttribute('aria-expanded', 'false');
-    $('readingToolsBtn').textContent = 'صفحه و سرعت';
-    $('moreTools').open = false;
-    if ($('bookTools')) $('bookTools').open = false;
-    if (open) {
-      document.body.classList.add(kind); button.setAttribute('aria-expanded', 'true');
-      const first = kind === 'quick-page-open' ? (!$('prev').disabled ? $('prev') : !$('next').disabled ? $('next') : button) : $('slower');
-      requestAnimationFrame(() => { if (document.body.classList.contains(kind)) first.focus({ preventScroll: true }); });
-    }
-  }
-  page.onclick = () => toggle('quick-page-open', page);
-  speed.onclick = () => toggle('quick-speed-open', speed);
-  document.addEventListener('pointerdown', e => {
-    if (!e.target.closest('#quickPage,#quickSpeed,#pageControls,#speedControls')) close();
-  });
-  document.addEventListener('focusin', e => { if (!e.target.closest('#docTools')) close(); });
-  // an open strip is shut, by Escape or the phone's Back, without submitting an unfinished page number; false: none is open
-  window.khanaCloseStrip = () => {
-    const button = document.body.classList.contains('quick-page-open') ? page : document.body.classList.contains('quick-speed-open') ? speed : null;
-    if (!button) return false;
-    if (button === page && document.activeElement === $('pageInput')) $('pageInput').value = fa(S.page);
-    close(); button.focus({ preventScroll: true }); return true;
-  };
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && window.khanaCloseStrip()) { e.preventDefault(); e.stopImmediatePropagation(); }
-  }, true);
   let gesture = null, suppressClickUntil = 0;
   const selectable = () => !getSelection() || getSelection().isCollapsed;
   const ready = () => S.doc && S.doc.pages > 1 && !S.editing && !document.body.classList.contains('keyboard-open') && !$('moreTools').open && !($('bookTools') && $('bookTools').open) && !document.querySelector('.panel:not([hidden])') && selectable();
@@ -504,7 +457,7 @@ function bookSwipeDelta(dx, dy, elapsed, width, rtl) {
     suppressClickUntil = performance.now() + 500;
     e.preventDefault();
     if (next < 1 || next > S.doc.pages) return;
-    close();
+    setDockPanel(false);
     loadPage(next).catch(e => toast(e.message));
     scrollTo({ top: 0, behavior: 'instant' });
   });
