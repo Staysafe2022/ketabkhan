@@ -85,9 +85,14 @@ internal class MainActivity : Activity(), Exporter.Asker {
         root.setBackgroundColor(ground)
         web?.setBackgroundColor(if (!pageBarPainted) BOOT_BLACK else if (night()) DARK_PAPER else Color.WHITE)
         applyBarColors(ground, if (pageBarPainted) barInk else BOOT_INK)
+        web?.settings?.textZoom = letterSize()
         sendCut()
         applyFullScreen()
     }
+
+    /** The letter size chosen in the phone's own settings, in percent: the page's letters follow it, also when it is
+     *  changed while the app is open. */
+    private fun letterSize(): Int = (resources.configuration.fontScale * 100).roundToInt().coerceIn(50, 300)
 
     /** A phone held sideways (a tablet, 600 dp and wider, keeps its bars: sideways is how it is usually held). */
     private fun landscape(): Boolean = resources.configuration.let { it.orientation == Configuration.ORIENTATION_LANDSCAPE && it.smallestScreenWidthDp < 600 }
@@ -310,7 +315,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             if (Build.VERSION.SDK_INT >= 33) isAlgorithmicDarkeningAllowed = false
             mediaPlaybackRequiresUserGesture = false // (reading aloud plays page after page)
-            textZoom = (resources.configuration.fontScale * 100).roundToInt().coerceIn(50, 300)
+            textZoom = letterSize()
         }
         // Block Android Autofill and Android System Intelligence (ContentCapture) from reading book text or passwords.
         w.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
