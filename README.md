@@ -14,7 +14,7 @@ tracking and no internet connection. For **Mac, Android and Windows** (Windows i
 
 - **Reads aloud** in natural Farsi, with four voices (one man, three women), and saves the reading as MP3 or WAV (also M4A on the Mac).
 - **Opens** PDF, EPUB, FB2, Word, PowerPoint and text files, and reads photos and scanned pages. A file can also be opened from another app.
-- **Translates** English, Dutch, German, French, Spanish, Italian, Portuguese, Turkish and Polish into Farsi, and can save a Farsi PDF (not in the Light downloads, not yet on Windows).
+- **Translates** English, Dutch, German, French, Spanish, Italian, Portuguese, Turkish and Polish into Farsi (not in the Light downloads), and can save the translation as a Farsi PDF (not yet on Windows).
 - **You can correct it:** edit the text on the page, fix how a word is said, write your own text, or read with your own voice.
 - **Speech practice:** read together with a quiet guiding voice, hear yourself with a short delay, practise sound pairs, watch loudness and pitch.
 - **Easy to see and use:** large buttons and text (up to 72), fourteen looks, keyboard, screen readers (VoiceOver, TalkBack).
@@ -63,7 +63,7 @@ signed with the certificate
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
   A["Book, PDF, photo or text"] --> B["Rust engine:<br>lines, paragraphs, word repair"]
   B --> C["Pronunciation<br>(Homo-GE2PE + word lists)"]
   C --> D["Voice<br>(pocket-tts-farsi, ONNX Runtime)"]
@@ -110,7 +110,7 @@ to give, give to [GrapheneOS](https://grapheneos.org/donate).
 
 - **بلند می‌خواند،** با فارسی طبیعی و چهار صدا (یک مرد و سه زن)، و خواندن را MP3 یا WAV ذخیره می‌کند (در مک M4A هم).
 - **باز می‌کند:** PDF، EPUB، FB2، ورد، پاورپوینت و متن ساده؛ عکس و صفحه‌ی اسکن‌شده را هم می‌خواند.
-- **ترجمه می‌کند** از انگلیسی، هلندی، آلمانی، فرانسوی، اسپانیایی، ایتالیایی، پرتغالی، ترکی و لهستانی، و PDF فارسی می‌سازد (نه در نسخه‌های سبک، و هنوز نه در ویندوز).
+- **ترجمه می‌کند** از انگلیسی، هلندی، آلمانی، فرانسوی، اسپانیایی، ایتالیایی، پرتغالی، ترکی و لهستانی (نه در نسخه‌های سبک)، و ترجمه را به صورت PDF فارسی ذخیره می‌کند (هنوز نه در ویندوز).
 - **می‌شود درستش کرد:** متن را در همان صفحه ویرایش کنید، تلفظ واژه را اصلاح کنید، متن خودتان را بنویسید، یا با صدای خودتان بخوانید.
 - **تمرین گفتار:** همخوانی با صدای آرام راهنما، شنیدن صدای خودتان با کمی تأخیر، جفت‌واژه‌ها، و دیدن بلندی و زیر و بمی صدا.
 - **برای کسانی که خوب نمی‌بینند:** دکمه و نوشته‌ی بزرگ (تا ۷۲)، چهارده پوسته، صفحه‌کلید و صفحه‌خوان.
