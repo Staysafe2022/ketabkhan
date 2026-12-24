@@ -424,7 +424,7 @@ def update(locked):
     if locked:
         until(lambda: page.js("return document.body.classList.contains('locked')"), "the lock screen", 10)
         page.js("document.getElementById('lockPw').value='test-only-123';document.getElementById('lockGo').click();return 1"); until(lambda: not page.js("return document.body.classList.contains('locked')"), "unlocked", 40)
-    until(lambda: page.js("return !!document.querySelector('#recentBooks button')"), "the recent book on the first page"); page.js("document.querySelector('#recentBooks button').click();return 1")
+    until(lambda: page.js("return !!document.querySelector('#continueCard:not([hidden]) #continueOpen')"), "the recent book on the first page"); page.js("document.getElementById('continueOpen').click();return 1")
     until(lambda: page.js("return S.paras.length>0"), "the book", 20); page.js("await loadMarks();return 1"); after = page.js(look)
     assert after == before, "not the same:\n  " + "\n  ".join(f"{k}: {before[k]} -> {after[k]}" for k in before if before[k] != after[k])
     if locked: page.js("await jpost('/api/lock_off',{password:'test-only-123'});return 1")

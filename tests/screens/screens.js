@@ -235,6 +235,28 @@ window.runScreenTests = async function (options = {}) {
     same(behind().length, 1, "what can be reached under a question");
     await tap(document.querySelector(".confirm-no")); check(!el("welcome").closest("[inert]"), "the first page cannot be used after a question");
   });
+  test("a reader who comes back sees the last book and its page first", async () => {
+    const box = el("keepRecentBox"), keep = on => { box.checked = on; box.dispatchEvent(new Event("change")); };
+    await home();
+    check(/[آ-ی]/.test(el("shelfOpen2").innerText), "the books button has no name to see");
+    if (document.documentElement.classList.contains("android-reader")) check(!shown(el("speakUiHint")), "a phone is told of keys it has not");
+    keep(false); check(!shown(el("continueCard")), "a book is named though «کتاب‌های اخیر» is off");
+    try {
+      keep(true); await until(() => el("toast").textContent.includes("قفل برنامه"), "it is said who can see the names"); await book(); const older = S.doc.name; await until(() => recentList().some(r => r.name === older), "the first book is kept");
+      await book(); const last = S.doc.name; goToPage(2); await until(() => S.page === 2 && S.paras.length, "page 2");
+      await until(() => recentHave && recentList()[0].name === last && recentHave.has(recentList()[0].key), "the second book is kept");
+      const pages = S.doc.pages; await home(); await until(() => shown(el("continueCard")), "the card");
+      check(el("welcome").firstElementChild === el("continueCard"), "the card is not the first thing on the page");
+      check(last.startsWith(el("continueName").textContent.replace(/[\u2066\u2069]/g, "")), `the name: ${el("continueName").textContent}, not ${last}; ` + JSON.stringify(recentList()));
+      check(latinDigits(el("continueWhere").textContent).includes(`2 از ${pages}`), "the page: " + el("continueWhere").textContent);
+      same(el("recentList").querySelectorAll(".recent-open").length, recentList().length - 1, "the older books below");
+      whole(el("welcome")); noSideScroll("the first page with the card");
+      await tap("continueOpen"); await until(() => S.doc && S.doc.name === last && S.page === 2 && S.paras.length, "the same book on page 2");
+      await home(); await until(() => shown(el("continueCard")), "the card again");
+      await tap(el("continueCard").querySelector(".recent-del")); await until(() => el("continueName").textContent && !last.startsWith(el("continueName").textContent), "the older book takes its place");
+    } finally { keep(false); }
+    check(!shown(el("continueCard")) && !shown(el("recentBooks")), "books are named after the setting is turned off");
+  });
   test("the blackboard opens, grows, shrinks and goes back", async () => {
     await home();
     await tap("boardBio");

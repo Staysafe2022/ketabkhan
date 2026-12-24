@@ -119,6 +119,23 @@
 <main id="mainContent" tabindex="-1">
   <div class="sheet">
     <section class="welcome" id="welcome">
+      <!-- (first on the page for a reader who comes back: the last book, and the page it was left on) -->
+      <section class="continue-card" id="continueCard" aria-label="ادامه‌ی خواندن" hidden>
+        <button type="button" class="continue-open" id="continueOpen">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6.3C10 4.7 7 4.2 3.8 4.6v13.6c3.2-.4 6.2.1 8.2 1.7 2-1.6 5-2.1 8.2-1.7V4.6C17 4.2 14 4.7 12 6.3zm0 0v13.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          <span class="continue-in">
+            <span class="continue-lbl">ادامه‌ی خواندن</span>
+            <span class="continue-name" id="continueName"></span>
+            <span class="continue-where" id="continueWhere"></span>
+            <span class="continue-bar" aria-hidden="true"><i id="continueBar"></i></span>
+          </span>
+        </button>
+      </section>
+      <div class="resume-hint" id="resumeHint" role="note" hidden>
+        <p>برای ادامه‌ی کتاب قبلی، همان را دوباره باز کنید؛ از همان صفحه می‌خواند.</p>
+        <p><button type="button" class="linklike" id="resumeOn">نگه داشتن ۵ کتاب آخر</button>: هر کسی که برنامه را باز کند نامشان را می‌بیند.</p>
+        <button type="button" class="resume-x" id="resumeHide" aria-label="بستن این راهنمایی برای همیشه" title="این راهنمایی دیگر نشان داده نشود"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 7l10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+      </div>
       <svg class="hero" viewBox="0 0 108 96" width="108" height="96" aria-hidden="true" focusable="false">
         <path d="M14 16a4 4 0 1 0 0.01 0 M22 8a3 3 0 1 0 0.01 0" fill="none" stroke="#8E8E93" stroke-width="2"/>
         <defs><linearGradient id="heroBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3C3C40"/><stop offset=".5" stop-color="#141416"/><stop offset="1" stop-color="#050505"/></linearGradient></defs><g class="fish-all">
@@ -176,22 +193,17 @@
         <button type="button" class="primary big" id="welcomeOpen"><svg class="ui-icon home-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h4l2 2h6a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 10h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>انتخاب متن برای خواندن</button>
         <button type="button" class="big" id="typeBtn2"><svg class="ui-icon home-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4.5h9l4 4V14M14 4.5v4h4M8 12h4M8 16h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="m14 17.5 4.9-4.9a1.6 1.6 0 0 1 2.3 2.3l-4.9 4.9-3.4 1.1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>نوشتن متن</button>
       </div>
-      <button type="button" class="shelf-open" id="shelfOpen2" aria-haspopup="dialog" aria-controls="shelfView" aria-label="کتاب‌های داستان و مقاله — ۴۲ کتاب آماده‌ی خواندن" title="کتاب‌های داستان"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h4v14H5zM9 6h4v12H9zM14.2 6.6l3.7-1 3.2 11.6-3.7 1zM3 20.5h18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
+      <button type="button" class="shelf-open" id="shelfOpen2" aria-haspopup="dialog" aria-controls="shelfView" aria-label="کتاب‌های داستان و مقاله — ۴۲ کتاب آماده‌ی خواندن"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h4v14H5zM9 6h4v12H9zM14.2 6.6l3.7-1 3.2 11.6-3.7 1zM3 20.5h18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg><span>کتاب‌های داستان و مقاله</span></button>
       <!-- (the picture is one button to a screen reader, which hides the blackboard inside it: this one is found) -->
       <button type="button" class="sr-only bio-open" id="bioOpen2" aria-haspopup="dialog" aria-controls="bioPanel"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13M15.4 15.4 20 20M10.5 7.8v5.4M7.8 10.5h5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>چند کلمه از «اولدوز» (نوشته‌ی روی تخته‌سیاه)</span></button>
-      <p class="welcome-safe"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 10V8a5 5 0 0 1 10 0v2M6 10h12v10H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>بدون اینترنت کار می‌کند؛ کتاب‌ها و فایل‌های صوتی فقط روی همین دستگاه می‌مانند.</span></p>
-      <div class="resume-hint" id="resumeHint" role="note" hidden>
-        <p>برای ادامه، همان کتاب را دوباره انتخاب کنید؛ از جایی که مانده بودید ادامه می‌دهد.</p>
-        <p>برای باز کردن با یک لمس، <button type="button" class="linklike" id="resumeOn">نگه داشتن ۵ کتاب آخر</button> را روشن کنید. نام کتاب‌ها آن وقت در همین صفحه دیده می‌شود.</p>
-        <button type="button" class="resume-x" id="resumeHide" aria-label="بستن این راهنمایی برای همیشه" title="این راهنمایی دیگر نشان داده نشود"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 7l10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
-      </div>
+      <p class="welcome-safe"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 10V8a5 5 0 0 1 10 0v2M6 10h12v10H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>بدون اینترنت؛ فقط روی همین دستگاه.</span></p>
       <section class="recent-books" id="recentBooks" aria-labelledby="recentTitle" hidden>
-        <h2 id="recentTitle">ادامه‌ی خواندن</h2>
+        <h2 id="recentTitle">کتاب‌های اخیر</h2>
         <ul id="recentList"></ul>
       </section>
-      <p class="hint speak-ui-hint" id="speakUiHint">نمی‌بینید؟ <kbd>⌘</kbd> و <kbd>Shift</kbd> و <kbd>V</kbd> را با هم بزنید (در ویندوز <kbd>Ctrl</kbd> به جای <kbd>⌘</kbd>) تا کتاب‌خوان نام دکمه‌ها و پیام‌ها را با صدای فارسی بگوید.</p>
-      <p class="hint type-hint" id="typeHint">اگر برای صحبت کردن به کمک نیاز دارید، در «نوشتن متن» بنویسید تا کتاب‌خوان آن را برایتان بخواند.</p>
-      <p class="hint drop-hint"><span class="drop-part">می‌توانید متن یا فایل را اینجا بکشید و رها کنید</span></p>
+      <p class="hint speak-ui-hint" id="speakUiHint">نمی‌بینید؟ <span class="keys" dir="ltr"><kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>V</kbd></span> نام دکمه‌ها را می‌گوید؛ در ویندوز <span class="keys" dir="ltr"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd></span></p>
+      <p class="hint type-hint" id="typeHint">حرف زدن سخت است؟ بنویسید تا کتاب‌خوان بگوید.</p>
+      <p class="hint drop-hint"><span class="drop-part">فایل یا متن را اینجا رها کنید</span></p>
 
       <div class="formats" aria-label="فایل‌های پشتیبانی‌شده"><span>PDF</span><span>Word</span><span>EPUB</span><span>TXT</span><span>عکس صفحه</span><span>و قالب‌های دیگر</span></div>
       <button type="button" id="welcomeHelp" class="welcome-help" aria-haspopup="dialog" aria-controls="helpPanel"><svg class="ui-icon home-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.6 9a2.5 2.5 0 1 1 4.2 1.8c-1.1.8-1.8 1.2-1.8 2.8M12 17h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>اولین بار است؟ راهنما را ببینید</button>
@@ -783,7 +795,7 @@
     </div>
     <div class="field" data-set="safe" id="recentField">
       <label class="check"><input type="checkbox" id="keepRecentBox"> <span>نگه داشتن ۵ کتاب آخر برای باز کردن دوباره</span></label>
-      <p class="editnote">یک نسخه از هر کتاب (تا ۱۰۰ مگابایت) داخل برنامه می‌ماند و در صفحه‌ی اول دیده می‌شود. با خاموش کردن این گزینه، یا روشن و خاموش کردن قفل، پاک می‌شوند.</p>
+      <p class="editnote">اگر ممکن است کس دیگری دستگاه شما را ببیند، این را خاموش بگذارید یا «قفل برنامه» را روشن کنید: هر کسی که برنامه را باز کند نام این کتاب‌ها را می‌بیند. یک نسخه از هر کتاب (تا ۱۰۰ مگابایت) داخل برنامه می‌ماند. با خاموش کردن این گزینه، یا روشن و خاموش کردن قفل، پاک می‌شوند.</p>
     </div>
     <div class="field" data-set="safe" id="shotsField" hidden data-find="اسکرین‌شات">
       <label class="check"><input type="checkbox" id="allowShotsMac"> <span>اجازه‌ی عکس و فیلم گرفتن از پنجره‌ی کتاب‌خوان</span></label>

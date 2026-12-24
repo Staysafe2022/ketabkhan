@@ -2173,38 +2173,62 @@ async function keepRecent(file, d) {
   keepSettings();
   try {
     if (!recentHave) recentHave = new Set((await jget("/api/recent")).keys || []);
-    // (after the book's first page: the copy is not in the way of opening it)
-    if (!recentHave.has(key)) { await api(`/api/recent_book?key=${key}`, { method: "POST", body: file }); recentHave.add(key); }
+    // (after the book's first page: the copy is not in the way of opening it; its bytes, not the file: the Mac's web engine sent that empty)
+    if (!recentHave.has(key)) { await api(`/api/recent_book?key=${key}`, { method: "POST", body: await file.arrayBuffer() }); recentHave.add(key); }
     await jpost("/api/recent_keep", { keep });
     recentHave.forEach(k => { if (!keep.includes(k)) recentHave.delete(k); });
   } catch (_) { delete all[key]; keepSettings(); }
 }
 async function showRecent() {
-  const box = $("recentBooks");
+  const box = $("recentBooks"), card = $("continueCard");
   showResumeHint();
-  if (S.doc || !S.settings || S.settings.recentCopies !== true) { box.hidden = true; return; }
+  if (S.doc || !S.settings || S.settings.recentCopies !== true) { box.hidden = card.hidden = true; return; }
+  // (what is known is shown at once, not the book before it; drawn again only if the app's folder says otherwise)
+  const known = recentHave && [...recentHave].sort().join();
+  if (recentHave) drawRecent();
   try { recentHave = new Set((await jget("/api/recent")).keys || []); } catch (_) { recentHave = recentHave || new Set(); }
+  if (!S.doc && S.settings.recentCopies === true && known !== [...recentHave].sort().join()) drawRecent();
+}
+function drawRecent() {
+  const box = $("recentBooks"), card = $("continueCard");
   const list = recentList().filter(r => recentHave.has(r.key)).slice(0, RECENT_KEPT), ul = $("recentList");
+  const title = r => shownName(r.name.replace(/\.[A-Za-z0-9]{1,6}$/, ""));
+  const pageOf = r => { const at = S.settings.positions && S.settings.positions[r.key]; return at && at.page > 1 ? Math.min(at.page, r.pages || at.page) : 1; };
+  const whereOf = r => pageOf(r) > 1 ? `صفحه‌ی ${fa(pageOf(r))} از ${fa(r.pages)}` : `${fa(r.pages)} صفحه`;
+  const forget = r => {
+    const del = document.createElement("button");
+    del.type = "button"; del.className = "recent-del";
+    del.setAttribute("aria-label", `برداشتن «${r.name}» از کتاب‌های اخیر`); del.title = "برداشتن از این فهرست";
+    del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 7l10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+    del.onclick = () => forgetRecent(r.key);
+    return del;
+  };
+  // the last book is the card at the top of the page; the ones before it are listed below
+  const last = list.shift();
+  for (const old of card.querySelectorAll(".recent-del")) old.remove();
+  if (last) {
+    $("continueName").textContent = title(last);
+    $("continueWhere").textContent = whereOf(last);
+    $("continueBar").style.width = `${last.pages > 0 ? Math.round(100 * pageOf(last) / last.pages) : 0}%`;
+    $("continueOpen").setAttribute("aria-label", `ادامه‌ی خواندن «${last.name}»، ${whereOf(last)}`);
+    $("continueOpen").onclick = () => openRecent(last);
+    card.append(forget(last));
+  }
+  card.hidden = !last;
   ul.replaceChildren();
   for (const r of list) {
     const li = document.createElement("li");
     const open = document.createElement("button");
     open.type = "button"; open.className = "recent-open";
     const name = document.createElement("span");
-    name.className = "recent-name"; name.textContent = shownName(r.name.replace(/\.[A-Za-z0-9]{1,6}$/, "")) ;
-    const at = S.settings.positions && S.settings.positions[r.key];
+    name.className = "recent-name"; name.textContent = title(r);
     const where = document.createElement("span");
     where.className = "recent-where";
-    where.textContent = at && at.page > 1 ? `صفحه‌ی ${fa(at.page)} از ${fa(r.pages)}` : `${fa(r.pages)} صفحه`;
+    where.textContent = whereOf(r);
     open.append(name, where);
     open.setAttribute("aria-label", `باز کردن «${r.name}»، ${where.textContent}`);
     open.onclick = () => openRecent(r);
-    const del = document.createElement("button");
-    del.type = "button"; del.className = "recent-del";
-    del.setAttribute("aria-label", `برداشتن «${r.name}» از کتاب‌های اخیر`); del.title = "برداشتن از این فهرست";
-    del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 7l10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
-    del.onclick = () => forgetRecent(r.key);
-    li.append(open, del);
+    li.append(open, forget(r));
     ul.append(li);
   }
   box.hidden = !list.length;
@@ -2222,7 +2246,6 @@ $("resumeOn").onclick = () => {
   const box = $("keepRecentBox");
   box.checked = true;
   box.dispatchEvent(new Event("change"));
-  toast("از این به بعد، ۵ کتاب آخر در این صفحه می‌مانند.");
 };
 async function openRecent(r) {
   if (S.opening) return toast("لطفاً صبر کنید تا فایل باز شود.");
@@ -2247,6 +2270,11 @@ $("keepRecentBox").onchange = e => {
     S.settings.recent = {};
     jpost("/api/recent_keep", { keep: [] }).catch(() => {});
     toast("نسخه‌های کتاب‌های اخیر پاک شد.");
+  } else {
+    // (who can see them is said at once: the names and copies are encrypted only with the app's lock on)
+    jget("/api/lock_status").then(st => st.enabled === true, () => false).then(on => toast(on
+      ? "از این به بعد، ۵ کتاب آخر در صفحه‌ی اول می‌مانند."
+      : "از این به بعد، ۵ کتاب آخر در صفحه‌ی اول می‌مانند و هر کسی که برنامه را باز کند نامشان را می‌بیند. برای امنیت، «قفل برنامه» را هم روشن کنید."));
   }
   keepSettings();
   showRecent();
