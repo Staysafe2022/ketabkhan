@@ -4005,6 +4005,9 @@ html:not([data-lowvision="1"]):root[data-theme="glassdark"] :is(.more-menu, .boo
   width: max-content;
   max-width: calc(100% - 24px);
   bottom: calc(var(--dock-height, 110px) + 26px);
+  /* (large letters on a phone held sideways: the menu scrolls, and does not leave the screen) */
+  max-height: calc(100dvh - var(--dock-height, 110px) - 38px);
+  overflow-y: auto;
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
@@ -4076,7 +4079,21 @@ html:not([data-lowvision="1"]):root[data-theme="glassdark"] :is(.more-menu, .boo
 .marks-list .mark-del { min-width: 48px; font-size: calc(20px * var(--ui-scale, 1)); }
 .marks-list textarea { grid-column: 1 / -1; width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
 #markChip { position: fixed; inset-inline-start: 50%; transform: translateX(50%); bottom: 180px; z-index: 40; min-height: 44px; padding-inline: 20px; }
-#markChip[hidden] { display: none; }
+#markChip[hidden], #meanChip[hidden] { display: none; }
+#meanChip { position: fixed; inset-inline-start: 50%; transform: translateX(50%); bottom: 236px; z-index: 40; min-height: 44px; max-width: calc(100vw - 24px); padding-inline: 20px; }
+/* ---- the words of the page: a line of dots under one with a meaning, a wave under a doubtful one of a scan ---- */
+.text .w.hard { text-decoration: underline dotted var(--lapis); text-decoration-thickness: 2px; text-underline-offset: .32em; }
+.text .w.doubt { text-decoration: underline wavy #C2410C; text-decoration-thickness: 1.5px; text-underline-offset: .32em; }
+.words-list { list-style: none; margin: 8px 0; padding: 0; }
+.words-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 10px; border-block-end: 1px solid var(--line); }
+.words-list li > div:first-child { flex: 1 1 200px; min-inline-size: 0; overflow-wrap: anywhere; }
+.words-list b { font-size: calc(19px * var(--ui-scale)); }
+.words-list p { margin: 2px 0 0; line-height: 1.9; }
+.words-list button { min-block-size: 48px; }
+.mis-words p { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.mis-words button { min-block-size: 48px; min-inline-size: 48px; font-size: calc(18px * var(--ui-scale)); }
+.mis-words button[aria-pressed="true"] { background: var(--lapis); color: var(--lapis-ink); border-color: var(--lapis); }
+html:is([data-theme="black"], [data-theme="blackyellow"]) .mis-words button[aria-pressed="true"] { background: #ffd400; color: #000; border-color: #ffd400; }
 /* room under the last lines, so they too can come to the middle */
 html[data-center="1"] #textView { padding-block-end: 45vh; }
 

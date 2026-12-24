@@ -32,7 +32,7 @@ const STEMS: &[(&str, &str)] = &[
     ("سهند", "sahand"), ("عزراییل", "?ezrA?il"), ("عزرائیل", "?ezrA?il"), ("مرجع", "marja?"), ("بهمان", "bahmAn"), ("دگنک", "daganak"), ("خیال", "xiyAl"),
     ("خاک", "xAk"), ("رگ", "rag"), ("سگ", "sag"), ("اجلت", "?ajalat"), ("کتک", "kotak"), ("گورتان", "guretAn"), ("گولت", "gulat"), ("کشکت", "kaSkat"),
     ("گاوش", "gAvaS"), ("نیششان", "niSeSAn"), ("سرت", "sarat"), ("چشمانش", "CeSmAnaS"), ("تشک", "toSak"), ("چادر", "CAdor"),
-    ("ندای", "nedAye"), ("زنت", "zanat"), ("دوستت", "dustat"), ("اسبت", "?asbat"), ("مچش", "moCaS"),
+    ("ندای", "nedAye"), ("زنت", "zanat"), ("دوستت", "dustat"), ("اسبت", "?asbat"), ("اسبش", "?asbaS"), ("مچش", "moCaS"),
     // adjectives and nouns of the essays
     ("قطع", "qat?"), ("نفع", "naf?"), ("رفع", "raf?"), ("منع", "man?"), ("طبع", "tab?"), ("جمع", "jam?"), ("وقایع", "vaqAye?"), ("وضع", "vaz?"),
     ("ضم", "zamm"), ("طب", "tebb"), ("طبابت", "tebAbat"), ("سنن", "sonan"), ("تطور", "tatavvor"), ("فصد", "fasd"), ("مسهل", "moshel"), ("قبور", "qobur"),
@@ -143,7 +143,7 @@ const STEMS: &[(&str, &str)] = &[
     ("پرچمدار", "parCamdAr"), ("کروبی", "karrubi"), ("گدایی", "gedAyi"), ("گدائی", "gedA?i"), ("الساعه", "?assA?e"), ("باضافه", "be?ezAfe"), ("باصطلاح", "be?estelAh"), ("بلوا", "balvA"), ("دوراندیش", "dur?andiS"),
     ("دوراندیشی", "dur?andiSi"), ("دوراندیشانه", "dur?andiSAne"), ("رجحان", "rojhAn"), ("شریان", "SaryAn"), ("فارغ\u{200c}التحصیل", "fAreqottahsil"), ("فارغ\u{200c}التحصیلی", "fAreqottahsili"), ("مضرات", "mazarrAt"),
     ("مقاطعه", "moqAte?e"), ("ملتمسانه", "moltamesAne"), ("مهدویت", "mahdaviyyat"), ("مکنت", "meknat"), ("هیاهو", "hayAhu"), ("پرهیاهو", "porhayAhu"), ("کشتار", "koStAr"), ("کشتارگاه", "koStArgAh"), ("کویتی", "koveyti"),
-    ("اشتباها", "?eStebAhan"), ("اهداکننده", "?ehdAkonande"), ("اولتیماتوم", "?oltimAtom"), ("ایروان", "?iravAn"), ("بولشویک", "bolSevik"), ("تاتر", "te?Atr"), ("تاویل", "ta?vil"), ("تأویل", "ta?vil"), ("تبرزین", "tabarzin"),
+    ("ولش", "veleS"), ("ولشون", "veleSun"), ("ولشان", "veleSAn"), ("اشتباها", "?eStebAhan"), ("اهداکننده", "?ehdAkonande"), ("اولتیماتوم", "?oltimAtom"), ("ایروان", "?iravAn"), ("بولشویک", "bolSevik"), ("تاتر", "te?Atr"), ("تاویل", "ta?vil"), ("تأویل", "ta?vil"), ("تبرزین", "tabarzin"),
     ("تحت\u{200c}الحمایه", "tahtolhemAye"), ("تحت\u{200c}الحمایگی", "tahtolhemAyegi"), ("جرم\u{200c}انگاری", "jorm?engAri"), ("جفرسون", "jeferson"), ("دودستگی", "dodastegi"), ("سپاسگزار", "sepAsgozAr"),
     ("سپاسگزاری", "sepAsgozAri"), ("شکاک", "SakkAk"), ("شکاکیت", "SakkAkiyyat"), ("فقاهت", "feqAhat"), ("قلهک", "qolhak"), ("لگدکوب", "lagadkub"), ("مابعدالطبیعی", "mAba?dottabi?i"), ("مابعدالطبیعه", "mAba?dottabi?e"),
     ("مایوس", "ma?yus"), ("مأیوس", "ma?yus"), ("مجعد", "moja??ad"), ("مستثنیات", "mostasnayAt"), ("مهمیز", "mehmiz"), ("می\u{200c}سراید", "misorAyad"), ("می\u{200c}شویند", "miSuyand"), ("همدان", "hamedAn"), ("همدانی", "hamedAni"),
@@ -210,6 +210,14 @@ fn no_ezafe(key: &str, cur: &str) -> String {
 /// What the letters at the end of `key` say for certain
 fn ending(key: &str, cur: &str) -> Option<String> {
     let bare = cur.trim_end_matches('1');
+    // «پوشیده» read "puSida": the «ه» of what is done is -e
+    if key.chars().count() > 4 && ["یده", "شته", "سته", "فته", "نده", "رده"].iter().any(|e| key.ends_with(e)) && let Some(p) = bare.strip_suffix('a') {
+        return Some(format!("{p}e"));
+    }
+    // «می‌زندت» read "mizanadt"
+    if key.ends_with("دت") && bare.ends_with("dt") {
+        return Some(format!("{}at", &bare[..bare.len() - 1]));
+    }
     // «ان» has an alef: «کارخانه‌هایشان» kArxAnehAyeSAn, never ‑San
     if key.chars().count() > 4 && key.ends_with("ان") {
         for (wrong, tail) in [("an", ""), ("ane", "e")] {
@@ -369,7 +377,7 @@ fn listed(key: &str, cur: &str) -> Option<String> {
 }
 
 const NUMBERS: &[&str] = &["یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده", "دوازده", "پانزده", "بیست", "سی", "چهل", "پنجاه", "شصت",
-    "هفتاد", "هشتاد", "نود", "صد", "دویست", "پانصد", "هزار", "میلیون", "میلیارد", "چند"];
+    "هفتاد", "هشتاد", "نود", "صد", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد", "هفتصد", "هشتصد", "نهصد", "هزار", "میلیون", "میلیارد", "چند"];
 const UNITS: &[&str] = &["تا", "نفر", "نفری", "سال", "ساله", "سالم", "سالش", "سالگی", "روز", "روزه", "روزی", "روزمان", "روزش", "دقیقه", "دقیقه‌ای", "ثانیه", "ساعت",
     "ماه", "ماهه", "هفته", "متر", "متری", "کیلومتر", "کیلومتری", "کیلو", "گرم", "سیر", "تومان", "تومن", "تومانی", "ریال", "ریالی", "شاهی", "قران", "بار", "برابر",
     "درصد", "قدم", "جلد", "صفحه", "شماره", "منبع", "نوع", "کتاب", "برگ", "فرسخ", "فرسنگ", "نامه", "دفعه", "اصل", "فرمان", "درجه"];
@@ -484,6 +492,8 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
             // «تو ده غریبه», «یک کوره ده», «اهل ده تا خرخره»: the village whatever follows
             if bare.starts_with("dehy") { Some(keep_ezafe(cur, "deh")) }
             else if is(b1, &["کوره", "اهل", "اهالی", "مدرسه\u{200c}ی", "خود"]) { keep("deh") }
+            // «مزد در ده بیست و پنج ریال بود» (but «ده بیست نفر»: ten or twenty)
+            else if b1 == "در" && is(n1, &["بیست", "سی", "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود", "صد"]) && n2 == "و" { keep("deh") }
             else if number { keep("dah") } else if village { keep("deh") } else { None }
         }
         // «در دهی» (a village), «سازمان دهی» (the giving), «انجام دهی» (you give): all «dehi», as the owner says it
@@ -555,6 +565,7 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
         // the month («اواخر مهر»), not the seal
         "مهر" if bare.starts_with("mohr") && (words[i].ends_with(':') && b1.is_empty() || is(b1, &["اواخر", "اوایل", "اواسط", "ماه", "اول", "آخر", "دوم", "دهم", "بیستم"])) => Some(cur.replacen("mohr", "mehr", 1)),
         "قسم" if bare == "qesm" && (n1 == "به" || starts(n1, &["خور", "می‌خور", "نخور", "بخور", "یاد"])) && !is(b1, NUMBERS) && !is(b1, &["چند", "این", "آن", "هر"]) => Some(keep_ezafe(cur, "qasam")),
+        "گرم" if bare == "garm" && (is(b1, NUMBERS) || b1.chars().all(char::is_numeric) && !b1.is_empty()) && !matches!(n1, "" | "است" | "بود" | "شد" | "و" | "تر" | "کرد") => Some("geram".into()),
         "گرم" if bare == "giram" => Some(if is(b1, NUMBERS) { "geram" } else { "garm" }.into()),
         // «دور گردن»: round it; «از دور»: far off, with no «e»
         "دور" if bare == "dure" && b1 == "از" && !is(n1, &["کمر", "گردن"]) => Some("dur".into()),
@@ -838,6 +849,9 @@ fn cut_or_chew(key: &str, bare: &str, earlier: &[String]) -> Option<String> {
     let with_blade = (0..earlier.len()).any(|k| k > 0 && earlier[k] == "با" && ["چاقو", "کارد", "قیچی", "اره", "تبر", "ساطور", "داس", "خنجر", "تیغ", "شمشیر"].iter().any(|x| of(&earlier[k - 1], x)));
     let cloth = object(earlier).is_some_and(|o| o.iter().take(2).any(|w| ["پارچه", "نان", "گوشت", "کاغذ", "شاخه", "چوب"].iter().any(|x| of(w, x))));
     match flat.as_str() {
+        // «این چاقو خوب می‌برد»: a blade that cuts, with nothing it takes
+        "میبرد" | "نمیبرد" if earlier.iter().take(3).any(|w| ["چاقو", "کارد", "قیچی", "اره", "تیغ", "ساطور"].iter().any(|x| of(w, x))) && !earlier.iter().any(|w| matches!(w.as_str(), "را" | "رو" | "به" | "با" | "از")) =>
+            Some(if flat == "میبرد" { "miborrad" } else { "nemiborrad" }.into()),
         "میبرد" | "نمیبرد" | "ببرد" if (with_blade && earlier.iter().any(|w| w == "را" || w == "رو") || cloth && earlier.iter().any(|w| w == "دارد" || w == "قصاب" || w == "خیاط" || w == "نجار")) && !bare.contains("borr") =>
             Some(match flat.as_str() { "میبرد" => "miborrad", "نمیبرد" => "nemiborrad", _ => "beborrad" }.into()),
         "میجوید" if bare.ends_with("juyad") => {
@@ -931,6 +945,11 @@ pub fn mend(words: &[String], ph: String) -> String {
             pw[j].pop();
             changed = true;
         }
+    }
+    // «همهٔ مردم» read "hmeye"
+    for p in pw.iter_mut().filter(|p| p.starts_with("hmeye")) {
+        *p = "hameye1".into();
+        changed = true;
     }
     let ph = if changed { pw.join(" ") } else { ph };
     // the prince of the tales, written as one word and read as two

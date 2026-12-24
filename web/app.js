@@ -144,6 +144,7 @@ function applySettings() {
   $("pageMargin").value = pm; $("pageMarginVal").textContent = fa(pm) + "٪";
   $("clickSound").checked = !!s.clickSound;
   $("sentenceLines").checked = !!s.sentenceLines;
+  $("wordMarks").checked = !!s.wordMarks;
   // (the Mac and Windows guard their window against screenshots and recording; the phone adds its own box in android.js)
   $("shotsField").hidden = !/Macintosh|Windows/.test(navigator.userAgent) || /Android/.test(navigator.userAgent);
   $("allowShotsMac").checked = !!s.allowScreenshots;
@@ -2154,7 +2155,7 @@ async function readFromTheStart(d) {
    stopped. The list is in the settings; the copies in the app's own folder, encrypted with App Lock (/api/recent_book).
    «پاک کردن همه», turning the setting off and changing the app lock remove them. */
 const RECENT_KEPT = 5, RECENT_MAX_BYTES = 100 * 1024 * 1024;
-let recentHave = null;
+let recentHave = null, recentWork = Promise.resolve();   // (the copies are kept one after another)
 function recentList() {
   const all = S.settings && S.settings.recent && typeof S.settings.recent === "object" ? S.settings.recent : {};
   return Object.entries(all).filter(([, v]) => v && typeof v.n === "string")
@@ -2169,6 +2170,11 @@ async function keepRecent(file, d) {
   const keep = recentList().slice(0, RECENT_KEPT).map(r => r.key);
   for (const k of Object.keys(all)) if (!keep.includes(k)) delete all[k];
   keepSettings();
+  return recentWork = recentWork.then(() => copyRecent(file, key));
+}
+async function copyRecent(file, key) {
+  const all = S.settings.recent || {}, keep = recentList().slice(0, RECENT_KEPT).map(r => r.key);
+  if (S.settings.recentCopies !== true || !all[key]) return;   // (turned off or taken away meanwhile)
   try {
     if (!recentHave) recentHave = new Set((await jget("/api/recent")).keys || []);
     // (after the book's first page: the copy is not in the way of opening it; its bytes, not the file: the Mac's web engine sent that empty)
@@ -2184,7 +2190,7 @@ async function showRecent() {
   // (what is known is shown at once, not the book before it; drawn again only if the app's folder says otherwise)
   const known = recentHave && [...recentHave].sort().join();
   if (recentHave) drawRecent();
-  try { recentHave = new Set((await jget("/api/recent")).keys || []); } catch (_) { recentHave = recentHave || new Set(); }
+  try { await recentWork; recentHave = new Set((await jget("/api/recent")).keys || []); } catch (_) { recentHave = recentHave || new Set(); }
   if (!S.doc && S.settings.recentCopies === true && known !== [...recentHave].sort().join()) drawRecent();
 }
 function drawRecent() {
@@ -2623,6 +2629,137 @@ $("marksExport").onclick = async () => {
     toast("فهرست یادداشت‌ها در پوشه‌ی Downloads ذخیره شد.");
   } catch (e) { toast(e.message); }
 };
+// ---- the words of the page: hard ones with a meaning, doubtful ones of a scan, and the ones heard wrong ----
+const pageWords = { key: "", hard: [], doubt: [], timer: 0 };
+const wordsKey = () => S.doc && !S.editing ? S.doc.id + "|" + S.page + "|" + (S.paras || []).join("\n") : "";
+const wordEnds = (from, word) => from + Math.max(1, word.length);
+function markWords() {
+  const box = $("textView");
+  box.querySelectorAll(".w.hard, .w.doubt").forEach(w => w.classList.remove("hard", "doubt"));
+  if (!S.settings.wordMarks || pageWords.key !== wordsKey()) return;
+  for (const kind of ["hard", "doubt"]) for (const x of pageWords[kind]) {
+    const span = box.querySelector(`p[data-i="${x.p}"] .w[data-s="${x.s}"]`);
+    if (span) span.classList.add(kind);
+  }
+}
+// (asked a moment after the page is drawn, so nothing waits for it)
+function wantPageWords() {
+  clearTimeout(pageWords.timer);
+  if (pageWords.key && pageWords.key === wordsKey()) return markWords();
+  pageWords.timer = setTimeout(() => loadPageWords().catch(() => {}), 350);
+}
+async function loadPageWords() {
+  const key = wordsKey();
+  if (!key || key === pageWords.key) return;
+  const r = await jpost(`/api/words?doc=${S.doc.id}&n=${S.page}`, { paras: S.paras, translated: translating() });
+  if (key !== wordsKey()) return;
+  Object.assign(pageWords, { key, hard: r.hard || [], doubt: r.doubt || [] });
+  markWords();
+}
+function wordRow(word, below, buttons) {
+  const li = document.createElement("li"), text = document.createElement("div"), b = document.createElement("b"), p = document.createElement("p"), row = document.createElement("div");
+  b.textContent = word; p.textContent = below; row.className = "inline"; text.append(b, p);
+  for (const [label, name, run] of buttons) {
+    const x = document.createElement("button");
+    x.type = "button"; x.textContent = label; x.setAttribute("aria-label", name); x.onclick = () => run(x);
+    row.append(x);
+  }
+  li.append(text, row);
+  return li;
+}
+const sentenceAt = (p, at) => (spokenSentences(S.paras[p] || "").filter(s => s.start <= at).pop() || { text: S.paras[p] || "" }).text.trim();
+function showPageWords() {
+  const { hard, doubt } = pageWords;
+  $("hardList").replaceChildren(...hard.map(x => wordRow(x.shown, x.meaning, [["شنیدن", `شنیدن معنی «${x.shown}»`, b => sayWord(x.shown + ": " + x.meaning, "", b)]])));
+  $("hardNone").hidden = !!hard.length;
+  $("doubtBox").hidden = !doubt.length;
+  $("doubtList").replaceChildren(...doubt.map(x => wordRow(x.word, sentenceAt(x.p, x.s), [["اصلاح", `اصلاح «${x.word}»`, () => { $("wordsPanel").hidden = true; openWordEditor(x.word); }]])));
+}
+async function openWords(word) {
+  stopReading();
+  await loadPageWords().catch(e => toast(e.message));
+  showPageWords(); await loadMisread();
+  openPanel("wordsPanel");
+  const at = word ? pageWords.hard.findIndex(x => x.word === word) : -1;
+  if (at >= 0) { const li = $("hardList").children[at]; li.scrollIntoView({ block: "center" }); li.querySelector("button").focus({ preventScroll: true }); }
+}
+$("wordsBtn").onclick = () => openWords();
+$("wordMarks").onchange = e => { setSetting("wordMarks", e.target.checked); markWords(); };
+
+const misread = { list: [], pick: null, resume: false };
+async function loadMisread() {
+  try { misread.list = (await jget("/api/misread")).words || []; } catch (e) { misread.list = []; toast(e.message); }
+  showMisread();
+}
+const saveMisread = () => jpost("/api/misread", { words: misread.list });
+function showMisread() {
+  $("misNone").hidden = !!misread.list.length; $("misTools").hidden = !misread.list.length;
+  $("misList").replaceChildren(...misread.list.map(m => wordRow(m.word, m.text, [
+    ["درست کردن تلفظ", `درست کردن تلفظ «${m.word}»`, () => { $("wordsPanel").hidden = true; openPronunciation(m.word); }],
+    ["حذف", `حذف «${m.word}» از فهرست`, async () => { misread.list.splice(misread.list.indexOf(m), 1); showMisread(); try { await saveMisread(); } catch (e) { toast(e.message); } ($("misList").querySelector("button") || $("wordsPanel").querySelector("[data-close]")).focus(); }]])));
+}
+// the sentence being read and the one before it: a mistake is noticed a moment after it was said
+async function openMisread() {
+  const at = pieceNow();
+  if (!S.doc || !at || !(at.p >= 0)) return toast("اول «خواندن» را بزنید.");
+  misread.resume = reader.active && !reader.paused;
+  if (misread.resume) $("play").click();
+  const paras = at.page === S.page ? S.paras : await parasOfPage(at.page), all = spokenSentences(paras[at.p] || "");
+  const now = Math.max(0, all.findLastIndex(s => s.start <= (at.start | 0))), shown = all.slice(Math.max(0, now - 1), now + 1);
+  if (!shown.length && at.p > 0) shown.push(...spokenSentences(paras[at.p - 1] || "").slice(-1));
+  misread.pick = null; $("misSave").disabled = $("misFix").disabled = true;
+  $("misWords").replaceChildren(...shown.map(s => {
+    const line = document.createElement("p");
+    for (const w of s.text.trim().split(/\s+/)) {
+      const word = stripWordPunct(w);
+      if (!word) continue;
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = word; b.setAttribute("aria-pressed", "false");
+      b.onclick = () => {
+        $("misWords").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+        misread.pick = { word, text: s.text.trim().slice(0, 300) }; $("misSave").disabled = $("misFix").disabled = false;
+      };
+      line.append(b);
+    }
+    return line;
+  }));
+  openPanel("misPanel");
+}
+$("misreadBtn").onclick = () => openMisread().catch(e => toast(e.message));
+async function keepMisread() {
+  const m = misread.pick;
+  await loadMisread();
+  if (misread.list.some(x => x.word === m.word && x.text === m.text)) return;
+  if (misread.list.length >= 300) throw new Error("فهرست پر است. چند کلمه‌ی قدیمی را حذف کنید.");
+  misread.list.push(m);
+  await saveMisread();
+}
+$("misSave").onclick = async () => {
+  try { await keepMisread(); $("misPanel").hidden = true; toast(`«${misread.pick.word}» در فهرست ماند.`); } catch (e) { toast(e.message); }
+};
+$("misFix").onclick = async () => {
+  try { await keepMisread(); } catch (e) { toast(e.message); }
+  misread.resume = false; $("misPanel").hidden = true; openPronunciation(misread.pick.word);
+};
+// (however it is shut, a reading that waited for it goes on)
+new MutationObserver(() => {
+  if (!$("misPanel").hidden || !misread.resume) return;
+  misread.resume = false;
+  if (reader.active && reader.paused && !document.body.classList.contains("locked")) $("play").click();
+}).observe($("misPanel"), { attributes: true, attributeFilter: ["hidden"] });
+$("misCopy").onclick = async () => {
+  const text = "کلمه‌هایی که کتاب‌خوان غلط خواند:\n\n" + misread.list.map(m => `${m.word}\n${m.text}`).join("\n\n") + "\n";
+  try { await api("/api/clip", { method: "POST", body: text }); } catch (e) { try { await navigator.clipboard.writeText(text); } catch (x) { return toast(x.message); } }
+  toast("فهرست کپی شد. جمله‌ها از کتاب شماست؛ پیش از فرستادن نگاهشان کنید.");
+};
+$("misClear").onclick = async () => {
+  if (!await askConfirm("همه‌ی کلمه‌های این فهرست پاک شود؟")) return;
+  misread.list = []; showMisread();
+  try { await saveMisread(); toast("فهرست پاک شد."); } catch (e) { toast(e.message); }
+};
+$("meanChip").addEventListener("pointerdown", e => e.preventDefault());
+$("meanChip").onclick = () => { const w = $("meanChip").dataset.word; $("meanChip").hidden = true; getSelection().removeAllRanges(); openWords(w); };
+
 let chipTimer;
 document.addEventListener("selectionchange", () => {
   clearTimeout(chipTimer);
@@ -2636,7 +2773,14 @@ document.addEventListener("selectionchange", () => {
       const sent = word && spokenSentences(S.paras[i] || "").filter(s => s.start <= +word.dataset.s).pop();
       marks.picked = { p: i, text: sel.toString().trim().length > 15 ? sel.toString() : (sent ? sent.text : S.paras[i]) };
       $("markChip").hidden = false;
-    } else if (!$("markChip").matches(":active")) $("markChip").hidden = true;
+      const hard = word && pageWords.key === wordsKey() && pageWords.hard.find(x => x.p === i && +word.dataset.s >= x.s && +word.dataset.s < wordEnds(x.s, x.word))
+        || word && pageWords.hard.find(x => x.word === stripWordPunct(word.textContent));
+      $("meanChip").hidden = !hard;
+      if (hard) { $("meanChip").textContent = `معنی «${hard.shown}»`; $("meanChip").dataset.word = hard.word; }
+    } else {
+      if (!$("markChip").matches(":active")) $("markChip").hidden = true;
+      if (!$("meanChip").matches(":active")) $("meanChip").hidden = true;
+    }
   }, 250);
 });
 $("markChip").addEventListener("pointerdown", e => e.preventDefault());
@@ -3012,6 +3156,7 @@ function appendText(from) {
   const html = S.paras.slice(from).map((p, k) => paraHtml(p, from + k, null, () => {})).join("");
   const more = $("trMore");
   if (more) more.insertAdjacentHTML("beforebegin", html); else box.insertAdjacentHTML("beforeend", html + moreNote());
+  wantPageWords();
 }
 function renderText(preservePosition = false) {
   $("play").disabled = !S.paras.length;
@@ -3032,6 +3177,7 @@ function renderText(preservePosition = false) {
   if (first) { first.classList.add("cur"); if (!preservePosition) first.scrollIntoView({ block: "center" }); }
   reader.shownWord = null;
   armParagraphs();
+  wantPageWords();
   if (focusedIndex !== null) {
     const next = box.querySelector(`p[data-i="${focusedIndex}"]`);
     if (next) {
@@ -3724,7 +3870,7 @@ function setSpeakUi(on) {
 /* «گوش دادن» in the settings and the other windows of choices, for someone who cannot see them: each section's name,
    what it says, what can be chosen and what is chosen now, said in the book's voice over the open window (the book
    itself is not touched; a book being read is paused). A second press stops. */
-const LISTEN_PANELS = ["settings", "visionPanel", "voicePanel", "togetherPanel", "pairsPanel", "voiceMeterPanel", "aboutPanel", "lockForm", "bioPanel"];
+const LISTEN_PANELS = ["settings", "visionPanel", "voicePanel", "togetherPanel", "pairsPanel", "voiceMeterPanel", "aboutPanel", "lockForm", "bioPanel", "wordsPanel"];
 const LISTEN_ICON = '<svg class="gl-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 function spokenText(el) {
   const c = el.cloneNode(true);

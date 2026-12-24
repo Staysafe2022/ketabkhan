@@ -1503,6 +1503,14 @@ fn unknown_word(w: &str) -> bool {
     !kept_word(w) && !crate::vocab::word_costs().contains_key(k.as_str()) && !in_v(&k) && !crate::lexicon::is_dictionary_word(w)
 }
 
+/// A word of a scanned page that no word list has, with or without its ending: it may have been read wrong
+pub fn strange_word(w: &str) -> bool {
+    let bare = |e: &&str| w.strip_suffix(*e).map(|h| h.trim_end_matches('\u{200c}')).is_some_and(|h| len(h) >= 2 && !unknown_word(h));
+    !crate::vocab::word_costs().is_empty() && unknown_word(w)
+        && !["ها", "های", "هایی", "هایش", "هایم", "هایت", "هایشان", "ی", "ای", "ش", "اش", "م", "ام", "ت", "ات", "شان", "مان", "تان", "ند", "ید", "یم"].iter().any(bare)
+        && !w.split('\u{200c}').all(|h| len(h) >= 2 && !unknown_word(h))
+}
+
 /// «براکندهو», «درسهانه»: a short word glued to the next or the one before, with what is left a word (or one with lost dots)
 fn glued_short_word(w: &str) -> Option<String> {
     if crate::vocab::word_costs().is_empty() || w.chars().count() < 5 || !unknown_word(w) {

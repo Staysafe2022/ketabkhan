@@ -176,7 +176,7 @@ if (window.KHANA_NO_MIC) {
    player or depends on background JavaScript timers. Only foreground highlighting is polled. */
 (function () {
   const pageStop = stopReading;
-  let control = Promise.resolve(), timer = null, polling = false, lastPosition = null, finishing = false, startAt = null;
+  let control = Promise.resolve(), timer = null, polling = false, lastPosition = null, finishing = false, startAt = null, pausedAt = 0;
   const command = (path, body = {}) => (control = control.catch(() => {}).then(() => jpost(path, body)));
   // read-together: the native player's volume (it plays the reading, not this page)
   window.setGuideVolume = v => { command('/api/read_volume', { volume: v }).catch(() => {}); };
@@ -240,7 +240,7 @@ if (window.KHANA_NO_MIC) {
     if (reader.run !== run || !reader.active || document.hidden || polling) return;
     polling = true;
     try {
-      const pos = await jget('/api/read_status');
+      const asked = Date.now(), pos = await jget('/api/read_status');
       if (reader.run !== run) return;
       if (!pos || !pos.active) {
         if (waiting < 15 && !lastPosition && (!pos || (!pos.error && !pos.stopReason))) { timer = setTimeout(() => poll(run, waiting + 1), 200); return; }
@@ -292,6 +292,8 @@ if (window.KHANA_NO_MIC) {
         if (r && Array.isArray(r.paragraphs)) growPage(pos.page, r.paragraphs, !!r.done);
       }
       // (paused from here, the notification or a headset: where it stopped is kept for the next time the book is opened)
+      // (an answer from before «pause» was pressed, or from the moment after it, says what was: the button stays as it was pressed)
+      if (asked < pausedAt + 500) pos.paused = reader.paused;
       if (pos.paused && !reader.paused && typeof rememberPlace === 'function') rememberPlace();
       reader.paused = !!pos.paused;
       if (window.setPauseReason) window.setPauseReason(pos.paused && pos.pauseReason ? pos.pauseReason : '');
@@ -311,7 +313,7 @@ if (window.KHANA_NO_MIC) {
     const run = reader.run, doc = S.doc, settings = { ...S.settings }, first = S.page;
     startAt = { page: first, para, start: offset, end: offset };
     pageTone = { doc: null, page: 0 };  // (where reading starts, or was moved to, is not a page turn)
-    reader.active = true; reader.paused = false; setPlayButton();
+    reader.active = true; reader.paused = false; pausedAt = 0; setPlayButton();
     const initReason = opts.reason || 'در حال آماده‌سازی صدا…';
     if (window.setReadingWait) window.setReadingWait(initReason);
     try {
@@ -365,8 +367,8 @@ if (window.KHANA_NO_MIC) {
   };
   async function pause(paused) {
     if (paused && typeof rememberPlace === 'function') rememberPlace();
-    reader.paused = paused; setPlayButton();
-    try { await command('/api/read_pause', { paused }); } catch (e) { stopReading(false); toast(e.message); }
+    reader.paused = paused; pausedAt = Infinity; setPlayButton();
+    try { await command('/api/read_pause', { paused }); pausedAt = Date.now(); } catch (e) { stopReading(false); toast(e.message); }
   }
   window.togglePause = () => { if (reader.active) pause(!reader.paused); };
   // previous / same / next sentence: done by the phone's reading service (the same one a headphone's next/previous button asks)

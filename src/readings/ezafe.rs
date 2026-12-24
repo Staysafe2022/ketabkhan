@@ -86,6 +86,7 @@ const ALIKE: &[(&str, &str)] = &[("برف", "سفید"), ("گچ", "سفید"), (
     ("زغال", "سیاه"), ("ذغال", "سیاه"), ("قیر", "سیاه"), ("مشک", "سیاه"), ("کلاغ", "سیاه"), ("سنگ", "سخت"), ("سنگ", "سفت"), ("روز", "روشن"), ("زهر", "تلخ"), ("عسل", "شیرین"), ("قند", "شیرین"), ("آتش", "داغ"),
     ("کوه", "استوار"), ("کوه", "محکم"), ("زعفران", "زرد"), ("مخمل", "نرم"), ("موم", "نرم"), ("ابریشم", "نرم"), ("تیغ", "تیز"), ("پر", "سبک"), ("مو", "باریک"), ("ماه", "زیبا"), ("ماه", "قشنگ")];
 
+const MONTHS: &[&str] = &["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
 /// Where a thing is: «کتاب روی میز است»
 static PLACE: LazyLock<HashSet<&str>> = LazyLock::new(|| set("روی توی زیر بالای کنار پشت جلوی داخل درون وسط نزدیک لای پهلوی روبروی"));
 static LIES: LazyLock<HashSet<&str>> = LazyLock::new(|| set("نشست نشستند نشسته ایستاد ایستادند ایستاده خوابید خوابیدند خوابیده افتاد افتادند افتاده"));
@@ -118,13 +119,35 @@ pub(crate) fn settle(text: &str, ph: String) -> String {
     let decimal = c.windows(3).any(|w| w[0].is_numeric() && matches!(w[1], '٫' | '.' | '/') && w[2].is_numeric());
     let ph = if decimal { ph.replace("momayyeze1", "momayyez") } else { ph };
     let words: Vec<&str> = text.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).collect();
-    let mut pw: Vec<String> = ph.split_whitespace().map(str::to_string).collect();
-    if words.len() != pw.len() || words.len() < 2 || !ph.contains('1') {
+    let mut said: Vec<String> = ph.split_whitespace().map(str::to_string).collect();
+    if words.len() < 2 || !ph.contains('1') {
         return ph;
     }
+    // one sound for each word; where a figure or «آن‌ها» is several, the words are matched, and one without a match has none
+    let mut place: Vec<Option<usize>> = (0..words.len()).map(Some).collect();
+    if words.len() != said.len() {
+        let own: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+        place = vec![None; words.len()];
+        for (i, j) in crate::lexicon::align_words(&own, &said) {
+            place[i] = Some(j);
+        }
+    }
+    let mut one = false;
+    // («پشت‌بام» "poSte1 bAme1": inside one word there is no «-e»)
+    for (i, w) in words.iter().enumerate() {
+        if let (Some(j), Some((half, _))) = (place[i], w.split_once('\u{200c}'))
+            && place.iter().all(|p| *p != Some(j + 1)) && said[j].ends_with('1') && !written(half)
+            && said.get(j + 1).is_some_and(|x| related(w, &format!("{}{x}", said[j]), 0.9)) {
+            said[j] = no_ezafe(half, &said[j]);
+            one = true;
+        }
+    }
+    // («پشت‌بام» "poSt bAme1": one word in two sounds, and the «-e» is on the second)
+    let two: Vec<bool> = (0..words.len()).map(|i| place[i].is_some_and(|j| !said[j].ends_with('1')
+        && said.get(j + 1).is_some_and(|x| x.ends_with('1')) && !place.contains(&Some(j + 1)) && related(words[i], &format!("{}{}", said[j], said[j + 1]), 0.9))).collect();
+    let mut pw: Vec<String> = place.iter().zip(&two).map(|(j, two)| j.and_then(|j| said.get(j).map(|x| if *two { format!("{x}{}", said[j + 1]) } else { x.clone() })).unwrap_or_default()).collect();
     let key: Vec<String> = words.iter().map(|w| flat(w)).collect();
     let mut off: Vec<usize> = Vec::new();
-    let mut one = false;
     for i in 0..words.len() {
         // «قورباغه‌یی را» a frog, as «قورباغه‌ای»
         if key[i].ends_with("ه\u{200c}یی") && pw[i].ends_with("eye1") {
@@ -134,13 +157,17 @@ pub(crate) fn settle(text: &str, ph: String) -> String {
             one = true;
         }
     }
-    for i in 0..words.len() - 1 {
-        if pw[i].ends_with('1') && !written(words[i]) && !stop(words[i]) && wrong(&words, &key, &pw, i) {
+    for i in 0..words.len() {
+        // (nothing is joined over a full stop or a comma: «تو خارج شده است.»)
+        let shut = words[i].ends_with(['،', '؛', '.', '!', '؟', ',', ';', '?']) && related(&key[i], &pw[i], 0.6);
+        // («گربهی سیاه»: an old file that lost the half-space; the «-e» is written)
+        let lost = key[i].ends_with("هی") && pw[i].ends_with("eye1");
+        if pw[i].ends_with('1') && !written(words[i]) && !lost && (shut || i + 1 < words.len() && !stop(words[i]) && wrong(&words, &key, &pw, i)) {
             off.push(i);
         }
     }
-    if off.is_empty() {
-        return if one { pw.join(" ") } else { ph };
+    if off.is_empty() && !one {
+        return ph;
     }
     for i in off {
         pw[i] = match NEVER.iter().find(|x| x.0 == key[i]) {
@@ -154,8 +181,27 @@ pub(crate) fn settle(text: &str, ph: String) -> String {
             }
         };
     }
-    pw.join(" ")
+    for (i, j) in place.into_iter().enumerate() {
+        let Some(j) = j else { continue };
+        let new = std::mem::take(&mut pw[i]);
+        if two[i] {
+            let first = said[j].len();
+            said[j + 1] = new[first..].to_string();
+        } else {
+            said[j] = new;
+        }
+    }
+    said.join(" ")
 }
+
+/// What is done to me: «باران مرا بیدار کرد» (but «صدای مرا شنید»: my voice)
+static TO_ME: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
+    "بیدار صدا خسته اذیت مسخره نجات خیس کتک غضب می\u{200c}ترساند ترساند گول خوشحال ناراحت غمگین عصبانی شاد راضی مجبور وادار"));
+/// Verbs that are nothing else, so nothing is joined to them
+static VERB: LazyLock<HashSet<&str>> = LazyLock::new(|| set(
+    "دوید پرید خندید پرسید فهمید شنید ایستاد خوابید ترسید چسبید کشید گرفت انداخت بخشید بوسید بارید پیچید لرزید چرخید غرید نالید گریخت \
+     ریخت آویخت گذاشت فرستاد افتاد دویدند پریدند خندیدند پرسیدند گرفتند انداختند گذاشتند افتادند گفتند رفتند آمدند کردند زدند شدند بودند \
+     داشت نداشت دارد ندارد است نیست بود نبود"));
 
 fn wrong(words: &[&str], key: &[String], pw: &[String], i: usize) -> bool {
     let at = |k: usize| key.get(k).map_or("", String::as_str);
@@ -184,6 +230,33 @@ fn wrong(words: &[&str], key: &[String], pw: &[String], i: usize) -> bool {
     }
     if UP.contains(&next) && GOES.contains(then) && !stop(words[i + 1]) {
         return !STOREY.contains(me);
+    }
+    // «در راه مرد و او ماند»: died, not «the man of the road»
+    if next == "مرد" && pw[i + 1] == "mord" {
+        return true;
+    }
+    if matches!(next, "مرا" | "ترا" | "تورا") {
+        return matches!(me, "اول" | "دوباره" | "بعد" | "حالا" | "باز") || TO_ME.contains(then);
+    }
+    // «حرف دوید»; «جاده خوابش برده»; «در می‌زد»
+    if VERB.contains(next) || next.starts_with("می\u{200c}") || next.starts_with("نمی\u{200c}") || next.starts_with("خواب") && matches!(then, "برد" | "برده" | "می\u{200c}برد" | "نبرد") {
+        return !BEFORE_ALL.contains(me);
+    }
+    // «پنیر خرید.» bought cheese, not «مرکز خرید»; «از شکار برگشت»
+    if matches!(next, "خرید" | "برگشت") && (stop(words[i + 1]) || then == "و" || i + 2 == words.len()) {
+        return !matches!(me, "مرکز" | "لیست" | "فهرست" | "قدرت" | "سبد" | "قیمت" | "پول" | "هزینه" | "قصد" | "وقت" | "حق" | "سفارش" | "توان" | "کارت" | "راه" | "بلیت" | "بلیط" | "مسیر" | "نقطه" | "سفر" | "امکان" | "برای" | "زمان" | "هنگام");
+    }
+    // «ماه مهر مدرسه باز می‌شود»: the month is a whole
+    if before == "ماه" && MONTHS.contains(&me) && matches!(next, "مدرسه" | "مدرسه\u{200c}ها" | "هوا" | "برف" | "باران") {
+        return true;
+    }
+    // «ایستاده دم در»: how it stood, and where
+    if matches!(me, "ایستاده" | "نشسته" | "خوابیده" | "افتاده" | "آویخته" | "وایستاده") && (PLACE.contains(next) || matches!(next, "دم" | "لب" | "سر")) {
+        return true;
+    }
+    // «این جنس ۲۵ درصد تخفیف دارد»
+    if then == "درصد" && next.chars().all(char::is_numeric) && matches!(before, "این" | "آن") {
+        return true;
     }
     if matches!(next, "را" | "که" | "و" | "یا" | "وقتی" | "چون") {
         return !BEFORE_ALL.contains(me);
@@ -289,6 +362,24 @@ mod tests {
         read("وزنش ۳٫۵ کیلو بود", "vazneS se momayyeze1 panj dahome1 kilu bud", "vazneS se momayyez panj dahome1 kilu bud");
         // the old «‌یی» is «‌ای»
         read("قورباغه\u{200c}یی را", "qurbAqeye1 rA", "qurbAqeyi rA");
+    }
+
+    #[test]
+    fn nothing_is_joined_to_a_verb_or_over_a_stop() {
+        read("باران مرا بیدار کرد", "bArAne1 marA bidAr kard", "bArAn marA bidAr kard");
+        read("صدای مرا شنید و نام مرا گفت", "sedAye1 marA Senid va nAme1 marA goft", "sedAye1 marA Senid va nAme1 marA goft");
+        read("وسط حرف دوید و", "vasate1 harfe1 david va", "vasate1 harf david va");
+        read("کنار جاده خوابش برده بود", "kenAre1 jAddeye1 xAbaS borde bud", "kenAre1 jAdde xAbaS borde bud");
+        read("تو خارج شده است.", "to xArej Sode ?aste1", "to xArej Sode ?ast");
+        read("دست یاشار را بست.", "daste1 yASAr rA baste1", "daste1 yASAr rA bast");
+        read("کسی ایستاده دم در", "kasi ?istAdeye1 dame1 dar", "kasi ?istAde dame1 dar");
+        read("روی پشت\u{200c}بام مرا بیدار کرد", "ruye1 poSt bAme1 marA bidAr kard", "ruye1 poSt bAm marA bidAr kard");
+        read("نوبت گربهی سیاه بود", "nowbate1 gorbeye1 siyAh bud", "nowbate1 gorbeye1 siyAh bud");
+        read("روی پشت\u{200c}بام مرا بیدار کرد", "ruye1 poSte1 bAme1 marA bidAr kard", "ruye1 poSt bAm marA bidAr kard");
+        read("روی پشت بام مرا بیدار کرد", "ruye1 poSt bAme1 marA bidAr kard", "ruye1 poSt bAm marA bidAr kard");
+        read("در راه مرد و او ماند", "dar rAhe1 mord va ?u mAnd", "dar rAh mord va ?u mAnd");
+        // a figure is several sounds: the words are matched
+        read("این جنس ۲۵ درصد تخفیف دارد", "?in jense1 bist ?o panj darsad taxfif dArad", "?in jens bist ?o panj darsad taxfif dArad");
     }
 
     #[test]

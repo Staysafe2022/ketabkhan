@@ -60,6 +60,7 @@
               <div class="group" role="group" aria-label="کار روی متن">
                 <button id="editBtn" type="button" title="تغییر یا حذف یک بند یا کلمه‌ی متن؛ برای خواندن، ذخیره‌ی MP3 و PDF هم اثر می‌کند"><svg class="ui-icon ic-orange" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V13"/><path d="m16.5 3.8 3.7 3.7L12 15.7l-4.2.8.8-4.2Z"/></g></svg>ویرایش متن</button>
                 <button id="voiceBtn" type="button" hidden title="با صدای خودتان یک کلمه را عوض یا حذف کنید، یا بندی را که می‌شنوید حذف کنید"><svg class="ui-icon ic-red" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></g></svg>ویرایش با صدا</button>
+                <button id="wordsBtn" type="button" aria-haspopup="dialog" title="معنی کلمه‌های سخت این صفحه، کلمه‌های مشکوک صفحه‌ی اسکن‌شده، و کلمه‌هایی که گفته‌اید غلط خوانده شد"><svg class="ui-icon ic-orange" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h11.5A2.5 2.5 0 0 1 19 7v12.5H7.5A2.5 2.5 0 0 1 5 17V4.5Z"/><path d="M5 17a2.5 2.5 0 0 1 2.5-2.5H19"/><path d="M9 8.5h6"/></g></svg>کلمه‌ها و معنی‌ها</button>
                 <button id="copy" type="button"><svg class="ui-icon ic-teal" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11.5" rx="2.2"/><path d="M15.5 8.5V6.2A2.2 2.2 0 0 0 13.3 4H6.7A2.2 2.2 0 0 0 4.5 6.2v8.6A2.2 2.2 0 0 0 6.7 17h1.8"/></g></svg>کپی متن</button>
               </div>
             </div>
@@ -275,6 +276,10 @@
         <button id="stop" type="button" aria-label="توقف خواندن" disabled>■ توقف</button>
       </div>
     </div>
+    <div class="dp-row dp-reading">
+      <span class="dp-lbl" aria-hidden="true">کلمه</span>
+      <button id="misreadBtn" type="button" aria-haspopup="dialog" title="کلمه‌ای را که غلط شنیدید نگه دارید یا تلفظش را درست کنید">غلط خوانده شد</button>
+    </div>
     <p id="bookTime" class="book-time" hidden></p>
   </div>
   <div class="dock-main" id="dockMain">
@@ -335,6 +340,45 @@
 </div>
 
 <button type="button" id="markChip" hidden>نشانه‌گذاری</button>
+<button type="button" id="meanChip" hidden></button>
+
+<!-- a word heard wrong: the last sentences as buttons, one for each word -->
+<div class="panel" id="misPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="misTitle">
+    <div class="panel-head"><h2 id="misTitle">کدام کلمه غلط خوانده شد؟</h2><button type="button" data-close>بستن</button></div>
+    <div id="misWords" class="mis-words" role="group" aria-label="کلمه‌های جمله‌ی آخر" dir="rtl"></div>
+    <div class="inline">
+      <button type="button" class="primary" id="misSave" disabled>نگه داشتن در فهرست</button>
+      <button type="button" id="misFix" disabled>درست کردن تلفظ</button>
+    </div>
+    <p class="hint">کلمه با جمله‌اش فقط در همین دستگاه می‌ماند، بدون نام کتاب، و به جایی فرستاده نمی‌شود. فهرست در «ابزارها»، «کلمه‌ها و معنی‌ها» است.</p>
+  </div>
+</div>
+
+<!-- the words of the page: meanings, doubtful ones of a scan, and the ones heard wrong -->
+<div class="panel" id="wordsPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="wordsTitle">
+    <div class="panel-head"><h2 id="wordsTitle">کلمه‌ها و معنی‌ها</h2><button type="button" data-close>بستن</button></div>
+    <section class="field">
+      <h3>معنی کلمه‌های سخت این صفحه</h3>
+      <ul id="hardList" class="words-list"></ul>
+      <p id="hardNone" class="hint">در این صفحه کلمه‌ای از فهرست ما نیست. این فهرست بیشتر برای داستان‌های قدیمی و زندگی روستاست.</p>
+    </section>
+    <section class="field" id="doubtBox" hidden>
+      <h3>شاید درست خوانده نشده باشند</h3>
+      <p class="hint">این صفحه عکس است و متنش را برنامه خوانده. این کلمه‌ها را نمی‌شناسد؛ با اصل مقایسه کنید. نام‌ها هم ممکن است اینجا باشند.</p>
+      <ul id="doubtList" class="words-list"></ul>
+    </section>
+    <section class="field">
+      <h3>کلمه‌هایی که غلط شنیده‌اید</h3>
+      <ul id="misList" class="words-list"></ul>
+      <p id="misNone" class="hint">هنگام خواندن، «بیشتر» و بعد «غلط خوانده شد» را بزنید تا کلمه اینجا بماند.</p>
+      <div class="inline" id="misTools" hidden><button type="button" id="misCopy">کپی فهرست</button><button type="button" id="misClear">پاک کردن فهرست</button></div>
+      <p class="hint">این فهرست جایی فرستاده نمی‌شود. اگر بخواهید، خودتان آن را کپی کنید و برای سازنده بفرستید.</p>
+    </section>
+    <label class="check"><input type="checkbox" id="wordMarks"><span>خط‌چین زیر این کلمه‌ها در متن</span></label>
+  </div>
+</div>
 
 <menu id="zoomMenu" hidden role="menu" aria-label="بزرگ‌نمایی PDF">
   <button id="zoomOut" type="button" role="menuitem">کاهش 🔍−</button>
@@ -554,6 +598,10 @@
     <section class="field guide-card">
       <h3>باز کردن کتاب از برنامه‌های دیگر</h3>
       <ul><li><p><b>مک:</b> در Finder روی فایل، کلیک راست کنید و از «Open With»، برنامه‌ی Ketab Khan را بزنید.</p></li><li><p><b>ویندوز:</b> روی فایل، کلیک راست کنید و با «Open with» کتاب‌خوان را انتخاب کنید.</p></li><li><p><b>اندروید:</b> برای حفظ حریم خصوصی خاموش است. در تنظیمات، بخش «امنیت»، «باز کردن فایل از برنامه‌های دیگر» را روشن کنید.</p></li></ul>
+    </section>
+    <section class="field guide-card">
+      <h3>کلمه‌ی سخت یا غلط</h3>
+      <ul><li><p><b>معنی:</b> زیر کلمه‌های قدیمی خط‌چین است. در «ابزارها»، «کلمه‌ها و معنی‌ها» را بزنید.</p></li><li><p><b>غلط شنیدید؟</b> هنگام خواندن، «بیشتر» و «غلط خوانده شد» را بزنید و کلمه را انتخاب کنید. فهرست فقط در همین دستگاه می‌ماند.</p></li><li><p><b>صفحه‌ی عکس:</b> زیر کلمه‌ای که شاید درست خوانده نشده، خط موج‌دار است.</p></li></ul>
     </section>
     <section class="field guide-card">
       <h3>همخوانی، جفت‌واژه‌ها و تمرین صدا</h3>

@@ -21,6 +21,7 @@ pub mod audio;
 pub mod prosody;
 pub mod lexicon;
 pub mod readings;
+pub mod glossary;
 pub mod tense;
 pub mod lock;
 pub mod asr;

@@ -230,6 +230,10 @@ pub fn repair(line: &str, reversed_text: bool, persian_yeh: bool) -> String {
         }
         format!("{}\u{200c}{}", &c[1], &c[2])
     });
+    t = sub_fn(&format!(r"(?<![{FA_LETTER}\u200c])([{FA_LETTER}]{{2,}})ه(ای|ی|اش|ام|ات|اند|ایم|اید|ایی)(?![{FA_LETTER}\u200c])"), &t, |c| {
+        let after = t[c.get(0).unwrap().end()..].chars().find(|x| !matches!(x, ' ' | '\u{0654}'));
+        if heh_ends_the_word(&c[1], &c[2], after) { format!("{}ه\u{200c}{}", &c[1], &c[2]) } else { c[0].to_string() }
+    });
     t = sub_fn(WORD_SUFFIX, &t, |c| format!("\u{200c}{}", &c[1]));
     t = sub_fn(SPLIT_WORDS, &t, |c| {
         JOINED.iter().find(|(k, _)| *k == &c[1]).map(|(_, v)| v.to_string()).unwrap_or_else(|| c[0].to_string())
@@ -252,6 +256,32 @@ pub fn repair(line: &str, reversed_text: bool, persian_yeh: bool) -> String {
     // an artificial space after "تأ". Keep this narrowly scoped so real
     // word boundaries are preserved.
     sub(r"تأ\s+ثیر", "تأثیر", &t)
+}
+
+/// Old files lost the half-space after «ه»: «لحظهای», «بچهاش», «میوهای» are لحظه, بچه, میوه with an ending, and «حرفهای» is
+/// حرف with «های». The words before and with the «ه» are weighed: «لحظ» is no word (`next`: the first mark or letter after it)
+fn heh_ends_the_word(stem: &str, end: &str, next: Option<char>) -> bool {
+    // no verb in the past has a plural («چرا نگفتهای؟»); «کردهای» may be the Kurds
+    const PAST: &[&str] = &["شد", "نشد", "دید", "ندید", "گرفت", "نگرفت", "گفت", "نگفت", "انداخت", "گذاشت", "نگذاشت", "کشید", "نکشید", "آورد", "نیاورد", "رفت",
+        "نرفت", "آمد", "نیامد", "خورد", "نخورد", "نوشت", "ننوشت", "شنید", "نشنید", "فهمید", "نفهمید", "پوشید", "نشست", "ننشست", "خوابید", "رسید", "نرسید", "پسندید",
+        "نکرد", "ترسید", "پرسید", "خرید", "فروخت", "ریخت", "گشت", "برگشت", "افتاد", "ایستاد", "فرستاد"];
+    let costs = crate::vocab::word_costs();
+    let cost = |w: &str| costs.get(translate_map(w, YEH_KAF).as_str()).map_or(99.0, |v| v.cost);
+    let k = translate_map(stem, YEH_KAF);
+    if PAST.contains(&k.as_str()) || k == "کرد" && matches!(next, Some(c) if !c.is_alphabetic()) && end != "ی" {
+        return end != "ات";
+    }
+    // («خواهی», «گناهی»: there the «ه» is said, and nothing was lost)
+    if k.ends_with('ا') || k == "خان" {
+        return k == "خان"; // (a house, far more often than the khans)
+    }
+    let (bare, with) = (cost(&k), cost(&format!("{k}ه")));
+    // («عاشقانه» and «عاشقان»: the lovers; «قوهای»: swans)
+    if with >= 17.0 || bare < with + 2.0 || k.ends_with("ان") && bare < 99.0 || k.chars().count() == 2 && bare < 13.5 {
+        return false;
+    }
+    // a word of its own: «الهام», «اتهام»
+    matches!(end, "ای" | "ایم" | "اید" | "ایی") || cost(&format!("{k}ه{end}")) > with + 3.0
 }
 
 
@@ -3549,6 +3579,22 @@ mod pdf_layout_tests {
         let before = stretched.clone();
         fill_lost_glyphs(&mut stretched);
         assert_eq!(stretched[0][0].s, before[0][0].s);
+    }
+
+    #[test]
+    fn the_half_space_lost_after_heh_comes_back() {
+        if crate::vocab::word_costs().is_empty() {
+            return eprintln!("no word lists: not checked");
+        }
+        for (old, new) in [("لحظهای صبر کرد.", "لحظه\u{200c}ای صبر کرد."), ("از درختی میوهای کند.", "از درختی میوه\u{200c}ای کند."), ("ننهاش گفت", "ننه\u{200c}اش گفت"),
+            ("چرا نگفتهای؟", "چرا نگفته\u{200c}ای؟"), ("این کار را کردهای؟", "این کار را کرده\u{200c}ای؟"), ("قصهی آه", "قصه\u{200c}ی آه"), ("در خانهای کوچک", "در خانه\u{200c}ای کوچک")] {
+            assert_eq!(repair_default(old), new);
+        }
+        for w in ["حرفهای", "دستهای", "کتابهای", "قوهای", "چشمهای", "شبهای", "خواهی", "گناهی", "ماهی", "تنهایی", "الهام", "اتهام", "عاشقانه", "کوهی", "بچههای", "گروهی", "شاهی", "راههای", "اژدهایم"] {
+            let got = repair_default(&format!("{w} خوب"));
+            assert!(!got.contains("ه\u{200c}ا") && !got.contains("ه\u{200c}ی"), "{w}: {got}");
+        }
+        assert!(!repair_default("کردهای ایران").contains("کرده\u{200c}"));
     }
 
     #[test]

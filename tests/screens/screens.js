@@ -42,7 +42,7 @@ window.runScreenTests = async function (options = {}) {
     if (reach(e)) { e.scrollIntoView({ block: "center", inline: "center" }); await wait(60); }
     let why = reach(e);
     // (a window or a menu may still be moving into its place)
-    for (let k = 0; why && k < 25; k++) { await wait(60); why = reach(e); }
+    for (let k = 0; why && k < 25; k++) { if (why.startsWith("covered by #toast")) el("toast").hidden = true; await wait(60); why = reach(e); }
     check(!why, nameOf(e) + ": " + why);
     check(!e.disabled, nameOf(e) + " is switched off");
     const r = e.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerId: 1, isPrimary: true, pointerType: "touch" };
@@ -82,6 +82,8 @@ window.runScreenTests = async function (options = {}) {
   }
   async function menu(id) { if (!el(id).open) { await tap(el(id).querySelector("summary")); await until(() => el(id).open, id + " opens"); } }
   async function shut(panel) { await tap(el(panel).querySelector("[data-close]")); await until(() => el(panel).hidden, panel + " shuts"); }
+  // how much larger the phone itself makes the letters (its text size)
+  function letters() { const x = document.createElement("span"); x.style.cssText = "position:absolute;font-size:20px"; document.body.append(x); const n = parseFloat(getComputedStyle(x).fontSize) / 20; x.remove(); return n; }
   function fits(e, what) {
     const r = e.getBoundingClientRect();
     check(r.width > 40 && r.left >= -1 && r.right <= innerWidth + 1 && r.top < innerHeight && r.bottom > 0, `${what} does not fit the screen: ${[r.left, r.top, r.right, r.bottom].map(Math.round)} of ${innerWidth}×${innerHeight}`);
@@ -251,7 +253,7 @@ window.runScreenTests = async function (options = {}) {
       check(el("welcome").firstElementChild === el("continueCard"), "the card is not the first thing on the page");
       check(last.startsWith(el("continueName").textContent.replace(/[\u2066\u2069]/g, "")), `the name: ${el("continueName").textContent}, not ${last}; ` + JSON.stringify(recentList()));
       check(latinDigits(el("continueWhere").textContent).includes(`2 از ${pages}`), "the page: " + el("continueWhere").textContent);
-      same(el("recentList").querySelectorAll(".recent-open").length, recentList().length - 1, "the older books below");
+      await until(() => el("recentList").querySelectorAll(".recent-open").length === recentList().length - 1, "the older books below");
       whole(el("welcome")); noSideScroll("the first page with the card");
       await tap("continueOpen"); await until(() => S.doc && S.doc.name === last && S.page === 2 && S.paras.length, "the same book on page 2");
       await home(); await until(() => shown(el("continueCard")), "the card again");
@@ -360,9 +362,9 @@ window.runScreenTests = async function (options = {}) {
       check(close() && !shown(el("dockPanel")), id + ": it does not shut"); same(document.activeElement && document.activeElement.id, id, "the focus afterwards"); same(el(id).getAttribute("aria-expanded"), "false", id);
     }
     await tap("dockMore"); el("mainContent").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); check(!shown(el("dockPanel")), "a touch on the book does not shut it");
-    // (letters twice as large: no word cut, on the bar or at the top)
+    // (the largest letters there are, the phone's own twice and the app's 1.5: no word cut, and nothing past the edges)
     const old = document.documentElement.style.getPropertyValue("--ui-scale");
-    try { document.documentElement.style.setProperty("--ui-scale", "2"); await wait(80); fitDock(); await wait(80); same(cut(), "", "cut words, very large"); fits(el("docTools"), "very large"); noSideScroll("very large letters"); }
+    try { document.documentElement.style.setProperty("--ui-scale", letters() > 1.2 ? "1.5" : phone ? "2" : "3"); await wait(80); fitDock(); await wait(80); same(cut(), "", "cut words, very large"); fits(el("docTools"), "very large"); noSideScroll("very large letters"); }
     finally { document.documentElement.style.setProperty("--ui-scale", old); await wait(80); fitDock(); }
   });
   test("the top of a book: its name, and buttons with their words", async () => {
@@ -443,6 +445,7 @@ window.runScreenTests = async function (options = {}) {
     await tap("sleepBtn"); await until(() => !el("sleepMenu").hidden, "the menu"); fits(el("sleepMenu"), "sleep menu"); whole(el("sleepMenu"));
     el("toast").hidden = true;
     const b = [...el("sleepMenu").querySelectorAll("button")].find(shown); check(!reach(b), "its first button: " + reach(b));
+    check(el("sleepMenu").getBoundingClientRect().top >= 0, "the menu leaves the screen at the top");
     check(khanaBack() && el("sleepMenu").hidden, "Back shuts it");
   });
   test("the save windows, for sound and for EPUB", async () => {
@@ -457,6 +460,32 @@ window.runScreenTests = async function (options = {}) {
     el("typeRead").scrollIntoView({ block: "center" }); await wait(50);
     check(!reach(el("typeRead")), "the read button: " + reach(el("typeRead")));
     await openTyped(); await until(() => S.doc && S.doc.isTyped && /هوا خوب/.test(S.paras.join()), "the text"); check(el("typePanel").hidden, "the window stays");
+  });
+  test("the words of the page: a meaning, a doubtful word, and the marks under them", async () => {
+    await home(); await tap("typeBtn2"); type("typeText", "پیرزن چارقدش را سر کرد. قشون‌ها از کنار قنات گذشتند."); await openTyped();
+    await until(() => S.doc && S.doc.isTyped && /چارقد/.test(S.paras.join()), "the text");
+    await until(() => document.querySelectorAll("#textView .w.hard").length === 3, "three marked words");
+    same([...document.querySelectorAll("#textView .w.hard")].map(w => w.textContent.replace(/[.]/g, "")).join(), "چارقدش,قشون‌ها,قنات", "the marked words");
+    await menu("bookTools"); await tap("wordsBtn"); await until(() => !el("wordsPanel").hidden, "the words");
+    same(el("hardList").children.length, 3, "meanings"); check(/روسری/.test(el("hardList").children[0].textContent), "«چارقد»: " + el("hardList").children[0].textContent);
+    check(el("doubtBox").hidden && el("hardNone").hidden, "what is not there shows");
+    // (as on a scanned page, with a word that no list has)
+    pageWords.doubt = [{ p: 0, s: 0, word: "پیرزن" }]; showPageWords(); check(shown(el("doubtBox")), "the doubtful words"); whole(el("wordsPanel")); noSideScroll("the words");
+    await tap("wordMarks"); same(document.querySelectorAll("#textView .w.hard").length, 0, "marks turned off"); await tap("wordMarks"); same(document.querySelectorAll("#textView .w.hard").length, 3, "marks turned on again");
+    await tap(el("doubtList").querySelector("button")); await until(() => !el("wordPanel").hidden, "the word's window"); same(el("edFrom").value, "پیرزن", "its word"); await shut("wordPanel");
+  });
+  if (options.reading !== false) test("a word heard wrong is kept, listed, and taken away; the reading waits and goes on", async () => {
+    await book(3); await jpost("/api/misread", { words: [] });
+    await tap("play"); await until(() => reader.active && !reader.paused && pieceNow(), "it reads", 60000);
+    await dock("misreadBtn"); await tap("misreadBtn"); await until(() => !el("misPanel").hidden, "the window");
+    check(reader.paused, "the reading does not wait"); check(el("misSave").disabled, "it can be kept with no word chosen"); whole(el("misPanel")); fits(el("misPanel").firstElementChild, "the window");
+    const b = el("misWords").querySelector("button"), word = b.textContent; await tap(b); same(b.getAttribute("aria-pressed"), "true", "the word chosen");
+    await tap("misSave"); await until(() => el("misPanel").hidden, "it shuts"); await until(() => reader.active && !reader.paused, "the reading does not go on", 8000);
+    await dock("stop"); await tap("stop"); await until(() => !reader.active, "stopped");
+    await menu("bookTools"); await tap("wordsBtn"); await until(() => !el("wordsPanel").hidden && el("misList").children.length === 1, "one word in the list");
+    same(el("misList").querySelector("b").textContent, word, "the word"); check(shown(el("misCopy")), "no way to copy it"); whole(el("wordsPanel"));
+    await tap([...el("misList").querySelectorAll("button")].pop()); await until(() => !el("misList").children.length && shown(el("misNone")), "it is taken away");
+    await until(async () => !(await jget("/api/misread")).words.length, "it is taken from the disk"); await shut("wordsPanel");
   });
   test("the voices window", async () => {
     await book(3);

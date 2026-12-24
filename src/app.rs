@@ -132,6 +132,29 @@ fn clean_marks(v: &Value) -> Vec<Value> {
         .map(|m| json!({"page": num(m, "page"), "p": num(m, "p"), "text": cut(m, "text", 300), "note": cut(m, "note", 2000)})).collect()).unwrap_or_default()
 }
 
+/// The words a reader heard said wrong, with their sentences (no name of a book). Kept beside the edits, as the bookmarks are:
+/// App Lock encrypts them, «پاک کردن همه» removes them, and nothing sends them anywhere.
+fn misread_file() -> PathBuf {
+    data_dir().join("edits").join("misread.json")
+}
+
+fn misread_words() -> Vec<Value> {
+    crate::vault::read_bytes(&misread_file()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).map(|v| clean_misread(&v)).unwrap_or_default()
+}
+
+/// At most 300 words, each once in its sentence
+fn clean_misread(v: &Value) -> Vec<Value> {
+    let cut = |m: &Value, k: &str, n: usize| m.get(k).and_then(Value::as_str).unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(n).collect::<String>();
+    let mut out: Vec<Value> = Vec::new();
+    for m in v.get("words").and_then(Value::as_array).into_iter().flatten() {
+        let one = json!({"word": cut(m, "word", 60), "text": cut(m, "text", 300)});
+        if one["word"] != "" && !out.contains(&one) && out.len() < 300 {
+            out.push(one);
+        }
+    }
+    out
+}
+
 fn library_dir() -> Option<PathBuf> {
     if let Ok(d) = std::env::var("KHANA_LIBRARY_DIR") {
         return Some(PathBuf::from(d));
@@ -234,6 +257,7 @@ fn default_settings() -> Map<String, Value> {
     // accessibility page: only the main buttons, the sentence being read in large type, a thick mark on the word
     m.insert("simpleMode".into(), json!(false));
     m.insert("captionOn".into(), json!(false));
+    m.insert("wordMarks".into(), json!(true));
     m.insert("strongMark".into(), json!(false));
     m.insert("skipNoise".into(), json!(true));
     m.insert("poetryMode".into(), json!(false));
@@ -2073,6 +2097,34 @@ impl App {
                 });
                 Ok(reply_json(&json!({"n": n, "paragraphs": paras, "done": true, "boxes": boxes, "ocrLines": ocr_lines, "lang": d.lang(), "canTranslate": d.can_translate()})))
             }
+            // the hard words of a page with their meanings, and the doubtful ones of a scan. The page sends the text it shows
+            // (edited, or translated so far), so the places are right.
+            "words_post" => {
+                let d = self.doc(q)?;
+                let n: usize = q.get("n").and_then(|x| x.parse().ok()).unwrap_or(1);
+                let req = Value::Object(body_json()?);
+                let paras: Vec<String> = req.get("paras").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                let scan = req.get("translated").and_then(Value::as_bool) != Some(true) && d.st.lock().unwrap().ocr_lines.contains_key(&n);
+                let hard: Vec<Value> = crate::glossary::hard(&paras).into_iter()
+                    .map(|f| json!({"p": f.p, "s": f.at, "word": f.word, "shown": f.shown, "meaning": f.meaning})).collect();
+                let doubt: Vec<Value> = if scan { crate::glossary::doubtful(&paras) } else { Vec::new() }.into_iter()
+                    .map(|(p, s, word)| json!({"p": p, "s": s, "word": word})).collect();
+                Ok(reply_json(&json!({"hard": hard, "doubt": doubt, "scan": scan})))
+            }
+            "misread_get" => Ok(reply_json(&json!({"words": misread_words()}))),
+            "misread_post" => {
+                let words = clean_misread(&Value::Object(body_json()?));
+                let f = misread_file();
+                if words.is_empty() {
+                    crate::private_fs::wipe_and_remove(&f);
+                } else {
+                    if let Some(dir) = f.parent() {
+                        let _ = std::fs::create_dir_all(dir);
+                    }
+                    crate::vault::write_bytes(&f, json!({"words": words}).to_string().as_bytes()).map_err(|e| ApiError::Internal(e.to_string()))?;
+                }
+                Ok(reply_json(&json!({"ok": true})))
+            }
             "edit_post" => {
                 let d = self.doc(q)?;
                 let req = body_json()?;
@@ -2914,5 +2966,19 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod misread_tests {
+    use super::*;
 
-
+    #[test]
+    fn the_list_of_misread_words_keeps_only_a_word_and_its_sentence() {
+        let got = clean_misread(&json!({"words": [
+            {"word": " گیوه ", "text": "گیوه\n را پوشید.", "book": "نام کتاب"}, {"word": "گیوه", "text": "گیوه را پوشید."}, {"word": "", "text": "x"}, 7, {"text": "y"}]}));
+        assert_eq!(got, vec![json!({"word": "گیوه", "text": "گیوه را پوشید."})]);
+        let many: Vec<Value> = (0..400).map(|n| json!({"word": format!("w{n}").repeat(50), "text": "ا".repeat(900)})).collect();
+        let got = clean_misread(&json!({ "words": many }));
+        assert_eq!(got.len(), 300);
+        assert!(got.iter().all(|m| m["word"].as_str().unwrap().chars().count() <= 60 && m["text"].as_str().unwrap().chars().count() <= 300));
+        assert!(clean_misread(&json!({"words": "x"})).is_empty() && clean_misread(&json!([])).is_empty());
+    }
+}
