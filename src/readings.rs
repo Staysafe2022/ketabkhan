@@ -207,10 +207,6 @@ fn no_ezafe(key: &str, cur: &str) -> String {
     cur.strip_suffix("ye1").filter(|p| vowel_end(p)).or_else(|| cur.strip_suffix("e1")).unwrap_or(cur.trim_end_matches('1')).to_string()
 }
 
-fn starts_as_verb(key: &str) -> bool {
-    ["می", "نمی", "بر\u{200c}می", "در\u{200c}می"].iter().any(|p| key.starts_with(p))
-}
-
 /// What the letters at the end of `key` say for certain
 fn ending(key: &str, cur: &str) -> Option<String> {
     let bare = cur.trim_end_matches('1');
@@ -222,8 +218,8 @@ fn ending(key: &str, cur: &str) -> Option<String> {
             }
         }
     }
-    // «سازمان‌دهی», «بازدهی»: the giving; «می‌دهی», «بدهی» are verbs
-    if key.ends_with("دهی") && key.chars().count() > 5 && !starts_as_verb(key) && (bare.ends_with("dahi") || bare.ends_with("dahiye")) {
+    // «سازمان‌دهی» (the giving), «می‌دهی», «بدهی» (you give): all «dehi», as the owner says it
+    if key.ends_with("دهی") && (bare.ends_with("dahi") || bare.ends_with("dahiye")) {
         return Some(match cur.rfind("dahi") { Some(k) => format!("{}dehi{}", &cur[..k], &cur[k + 4..]), None => cur.to_string() });
     }
     // «جامعه‌ی» jAme?eye
