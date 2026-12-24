@@ -112,6 +112,11 @@ fn stop(w: &str) -> bool {
 
 /// `ph` (one sound for each word of `text`, «1» after an ezafe) without the ezafes that cannot be
 pub(crate) fn settle(text: &str, ph: String) -> String {
+    // «۳٫۵»: the point of a decimal is joined to nothing (its figures are one word of the text and several sounds, so the
+    // words below are not counted out for such a sentence)
+    let c: Vec<char> = text.chars().collect();
+    let decimal = c.windows(3).any(|w| w[0].is_numeric() && matches!(w[1], '٫' | '.' | '/') && w[2].is_numeric());
+    let ph = if decimal { ph.replace("momayyeze1", "momayyez") } else { ph };
     let words: Vec<&str> = text.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).collect();
     let mut pw: Vec<String> = ph.split_whitespace().map(str::to_string).collect();
     if words.len() != pw.len() || words.len() < 2 || !ph.contains('1') {
@@ -281,6 +286,7 @@ mod tests {
         read("قیمت بالا رفت", "qeymate1 bAlA raft", "qeymat bAlA raft");
         read("از دیوار بالا رفت", "?az divAre1 bAlA raft", "?az divAr bAlA raft");
         read("سه ممیز پنج دهم", "se momayyeze1 panj dahom", "se momayyez panj dahom");
+        read("وزنش ۳٫۵ کیلو بود", "vazneS se momayyeze1 panj dahome1 kilu bud", "vazneS se momayyez panj dahome1 kilu bud");
         // the old «‌یی» is «‌ای»
         read("قورباغه\u{200c}یی را", "qurbAqeye1 rA", "qurbAqeyi rA");
     }

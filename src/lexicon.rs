@@ -1436,9 +1436,9 @@ const RUST_LEXICON: &[(&str, &str)] = &[
     // Systemic & full 21-book Samad Behrangi audit fixes
     ("سرش", "saraS"),
     ("ترا", "torA"),
-    ("کز کرد", "kez kard"),
-    ("کز کرده", "kez karde"),
-    ("کز کرده بود", "kez karde bud"),
+    ("کز کرد", "koz kard"),
+    ("کز کرده", "koz karde"),
+    ("کز کرده بود", "koz karde bud"),
     ("تو آمد", "tu ?Amad"),
     ("تو بیاید", "tu biyAyad"),
     ("تو رفت", "tu raft"),
