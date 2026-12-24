@@ -1,9 +1,9 @@
 #!/bin/bash
 # The public Mac downloads, in dist/: the built app without the voices whose source is unknown, as disk images. Three sizes,
 # because many readers pay dearly for every megabyte:
-#   KetabKhan-Mac-lite.dmg    about 0.5 GB, one file: reads Farsi aloud, MP3, scanned pages; no translator, no dictation
-#   KetabKhan-Mac-medium.dmg  about 1.8 GB, one file: the same with the translator (Hy-MT3, as on Android)
-#   KetabKhan-Mac.dmg + parts about 3.3 GB, split under GitHub's 2 GiB limit per file: the translator and dictation
+#   KetabKhan-Mac-lite.dmg    about 0.2 GB, one file: reads Farsi aloud, MP3, scanned pages; no translator, no dictation
+#   KetabKhan-Mac-medium.dmg  about 1.6 GB, one file: the same with the translator (Hy-MT3, as on Android)
+#   KetabKhan-Mac.dmg + parts about 3.1 GB, split under GitHub's 2 GiB limit per file: the translator and dictation
 # Run tools/make_app.sh first. The app in this folder is not changed.
 set -e
 cd "$(dirname "$0")/.."

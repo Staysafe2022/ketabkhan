@@ -6,8 +6,12 @@
 
 The models and prebuilt libraries are too large for this repository; the [credits](THIRD_PARTY_NOTICES.md) list where each comes from.
 `tools/make_app.sh` builds the Mac app, `tools/make_release.sh` the three Mac downloads, and `android/build.sh` the Android app
-(`KHANA_LITE=1` for the Lite one). The Windows app is built by GitHub (`.github/workflows/windows.yml`), with every outside step
+(`KHANA_LITE=1` for the Lite one); `tools/build_all.sh` runs all of them. The Windows app is built by GitHub (`.github/workflows/windows.yml`), with every outside step
 pinned to an exact commit. A release of your own needs your own Android signing key.
+
+**How the voice models were changed.** The voice in the apps is made from its maker's files with `tools/quant_voice.py` (the 8-bit copy),
+`tools/optimize_parsigo_cache.py` (no needless copies of its memory) and `tools/build_decoder_k16.py` (sound in longer pieces). They need
+Python with `onnx` and `onnxruntime`; a build does not run them.
 
 **Tests.** `cargo test --release` tries the engine; `tests/screens/mac.sh` tries the screens (the real page with the real engine, at the
 size of a window, a phone, and a phone held sideways); GitHub runs both on every change (`.github/workflows/tests.yml`).
