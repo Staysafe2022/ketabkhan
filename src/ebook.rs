@@ -1,5 +1,6 @@
 
 use crate::pyre::*;
+use crate::text::{decode_text, named_sign};
 use std::io::Read;
 
 const PART_LIMIT: u64 = 32 * 1024 * 1024;
@@ -15,29 +16,48 @@ pub fn xml_options<'a>(allow_dtd: bool) -> roxmltree::ParsingOptions<'a> {
 
 const MAX_XML_DEPTH: usize = 256;
 
+/// Whether elements stand in one another more than 255 deep (the readers below go down one call for each)
 pub fn too_deep(doc: &roxmltree::Document) -> bool {
-    doc.descendants().any(|n| n.is_element() && n.ancestors().take(MAX_XML_DEPTH + 1).count() > MAX_XML_DEPTH)
+    let (mut n, mut depth) = (doc.root(), 0);
+    loop {
+        if let Some(c) = n.first_child() {
+            n = c;
+            depth += 1;
+            if depth >= MAX_XML_DEPTH && n.is_element() {
+                return true;
+            }
+            continue;
+        }
+        while n.next_sibling().is_none() {
+            let Some(p) = n.parent() else { return false };
+            n = p;
+            depth -= 1;
+        }
+        n = n.next_sibling().unwrap();
+    }
 }
 
 fn part(z: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>, name: &str) -> Option<String> {
-    let f = z.by_name(name).ok()?;
-    let mut s = String::new();
-    f.take(PART_LIMIT).read_to_string(&mut s).ok()?;
-    Some(s)
+    let mut b = Vec::new();
+    z.by_name(name).ok()?.take(PART_LIMIT).read_to_end(&mut b).ok()?;
+    Some(decode_text(&b))
 }
 
+/// The names of signs that XML does not know, as the signs themselves
 fn xml_safe(html: &str) -> String {
-    let named = [("&nbsp;", "&#160;"), ("&zwnj;", "&#8204;"), ("&zwj;", "&#8205;"), ("&lrm;", "&#8206;"), ("&rlm;", "&#8207;"),
-                 ("&laquo;", "&#171;"), ("&raquo;", "&#187;"), ("&ndash;", "&#8211;"), ("&mdash;", "&#8212;"), ("&hellip;", "&#8230;"),
-                 ("&lsquo;", "&#8216;"), ("&rsquo;", "&#8217;"), ("&ldquo;", "&#8220;"), ("&rdquo;", "&#8221;"), ("&shy;", "")];
-    let mut s = html.to_string();
-    for (a, b) in named {
-        s = s.replace(a, b);
-    }
-    sub(r"&(?!#\d+;|#x[0-9A-Fa-f]+;|amp;|lt;|gt;|quot;|apos;)[A-Za-z][A-Za-z0-9]*;", "", &s)
+    sub_fn(r"&([A-Za-z][A-Za-z0-9]*);", html, |c| match &c[1] {
+        "amp" | "lt" | "gt" | "quot" | "apos" => c[0].to_string(),
+        name => named_sign(name).map(String::from).unwrap_or_default(),
+    })
 }
 
-const BLOCKS: &[&str] = &["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "td", "th", "dd", "dt", "pre", "title", "subtitle", "v", "text-author"];
+/// Elements that end the paragraph before them and begin their own (EPUB and FB2)
+const BLOCKS: &[&str] = &[
+    "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "td", "th", "dd", "dt", "pre", "title", "subtitle", "v", "text-author", "body", "section", "article", "aside",
+    "header", "footer", "main", "nav", "ul", "ol", "dl", "table", "tr", "caption", "figure", "figcaption", "address", "center", "hr", "stanza", "poem", "epigraph", "annotation", "empty-line",
+];
+/// Elements whose text is not part of the page: its head, and the reading help above a word
+const SILENT: &[&str] = &["head", "script", "style", "rt", "rp"];
 
 fn strip_doctype(xml: &str) -> String {
     // Strip <!DOCTYPE ...> (including internal [...] subsets) so allow_dtd: false cleanly parses
@@ -74,36 +94,53 @@ fn strip_doctype(xml: &str) -> String {
     out
 }
 
-fn blocks(xml: &str) -> Vec<String> {
-    let opt = xml_options(false);
-    let safe = xml_safe(&strip_doctype(xml));
-    let Ok(doc) = roxmltree::Document::parse_with_options(&safe, opt) else { return Vec::new() };
-    if too_deep(&doc) {
-        return Vec::new();
+fn end_block(line: &mut String, out: &mut Vec<String>) {
+    let t = split_ws(line).join(" ");
+    if !t.is_empty() && out.len() < MAX_PARAGRAPHS {
+        out.push(t);
     }
-    let mut out = Vec::new();
-    for n in doc.descendants().filter(|n| n.is_element() && BLOCKS.contains(&n.tag_name().name())) {
-        let mut t = String::new();
-        for d in n.descendants() {
-            if d.is_element() && ["br"].contains(&d.tag_name().name()) {
-                t.push(' ');
-            } else if d.is_text() && !d.ancestors().any(|a| a.is_element() && ["script", "style", "rt"].contains(&a.tag_name().name())) {
-                let inner = d.ancestors().take_while(|a| *a != n).any(|a| a.is_element() && BLOCKS.contains(&a.tag_name().name()));
-                if !inner {
-                    t.push_str(d.text().unwrap_or(""));
-                }
-            }
-        }
-        let t = split_ws(&t).join(" ");
-        if !t.is_empty() {
-            out.push(t);
-            if out.len() >= MAX_PARAGRAPHS {
-                break;
-            }
-        }
-    }
-    out
+    line.clear();
 }
+
+/// Every text goes to the block it stands in, in the order of the page
+fn walk(n: roxmltree::Node, line: &mut String, out: &mut Vec<String>) {
+    for c in n.children() {
+        if c.is_text() {
+            line.push_str(c.text().unwrap_or(""));
+            continue;
+        }
+        let name = c.tag_name().name();
+        if !c.is_element() || SILENT.contains(&name) {
+            continue;
+        }
+        let block = BLOCKS.contains(&name);
+        if block {
+            end_block(line, out);
+        } else if name == "br" {
+            line.push(' ');
+        }
+        walk(c, line, out);
+        if block {
+            end_block(line, out);
+        }
+    }
+}
+
+/// The paragraphs of a chapter; none if it is not XML, or not such as this reader can walk
+fn blocks(xml: &str) -> Option<Vec<String>> {
+    let safe = xml_safe(&strip_doctype(xml));
+    let doc = roxmltree::Document::parse_with_options(&safe, xml_options(false)).ok()?;
+    if too_deep(&doc) {
+        return None;
+    }
+    let (mut line, mut out) = (String::new(), Vec::new());
+    walk(doc.root(), &mut line, &mut out);
+    end_block(&mut line, &mut out);
+    Some(out)
+}
+
+/// What the reader finds where a chapter cannot be read, so that nothing goes missing unnoticed
+const LOST_CHAPTER: &str = "[این بخش از کتاب خراب است و خوانده نشد.]";
 
 pub fn epub_paragraphs(data: &[u8]) -> Result<Vec<String>, String> {
     let bad = || "این کتاب EPUB باز نشد. شاید خراب باشد.".to_string();
@@ -118,17 +155,18 @@ pub fn epub_paragraphs(data: &[u8]) -> Result<Vec<String>, String> {
     let base = opf_path.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
     let opf = part(&mut z, &opf_path).ok_or_else(bad)?;
     let o = roxmltree::Document::parse_with_options(&opf, xml_options(false)).map_err(|_| bad())?;
-    let items: Vec<(String, String)> = o
+    let items: Vec<(String, String, bool)> = o
         .descendants()
         .filter(|n| n.tag_name().name() == "item")
-        .filter_map(|n| Some((n.attribute("id")?.to_string(), n.attribute("href")?.to_string())))
+        .filter_map(|n| Some((n.attribute("id")?.to_string(), n.attribute("href")?.to_string(), n.attribute("media-type").is_none_or(|m| m.contains("html")))))
         .collect();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let by_id: std::collections::HashMap<&str, &str> = items.iter().rev().map(|i| (i.0.as_str(), i.1.as_str())).collect();
+    let by_id: std::collections::HashMap<&str, (&str, bool)> = items.iter().rev().map(|i| (i.0.as_str(), (i.1.as_str(), i.2))).collect();
     let mut used: u64 = 0;
     let mut out = Vec::new();
+    let mut read = false;
     for r in o.descendants().filter(|n| n.tag_name().name() == "itemref") {
-        let Some(href) = r.attribute("idref").and_then(|id| by_id.get(id)) else { continue };
+        let Some(&(href, page)) = r.attribute("idref").and_then(|id| by_id.get(id)) else { continue };
         if href.len().saturating_add(base.len()) > 4096 { return Err(too_big()); }
         let mut path: Vec<&str> = Vec::new();
         let full = format!("{base}{}", href.split('#').next().unwrap_or(""));
@@ -145,15 +183,22 @@ pub fn epub_paragraphs(data: &[u8]) -> Result<Vec<String>, String> {
         if !seen.insert(name.clone()) {
             continue;
         }
-        if let Some(x) = part(&mut z, &name) {
-            used += x.len() as u64;
-            out.extend(blocks(&x));
-            if used > TOTAL_LIMIT || out.len() >= MAX_PARAGRAPHS {
-                return Err(too_big());
+        match part(&mut z, &name).or_else(|| part(&mut z, &path.join("/"))) {
+            Some(x) => {
+                used += x.len() as u64;
+                // (many books hold chapters that are not strict XML: those are read as a browser reads a page)
+                let paras = blocks(&x).unwrap_or_else(|| crate::doc::html_paragraphs(x.as_bytes()).unwrap_or_default());
+                read |= !paras.is_empty();
+                out.extend(paras);
+                if used > TOTAL_LIMIT || out.len() >= MAX_PARAGRAPHS {
+                    return Err(too_big());
+                }
             }
+            None if page => out.push(LOST_CHAPTER.to_string()),
+            None => {}
         }
     }
-    if out.is_empty() {
+    if !read {
         return Err("در این کتاب EPUB متنی پیدا نشد.".into());
     }
     Ok(out)
@@ -163,9 +208,9 @@ pub fn fb2_paragraphs(data: &[u8]) -> Result<Vec<String>, String> {
     if data.len() > MAX_FB2_BYTES {
         return Err("این کتاب FB2 خیلی بزرگ است.".into());
     }
-    let text = String::from_utf8_lossy(data);
+    let text = decode_text(data);
     let body: String = findall(r"(?s)<body[^>]*>.*?</body>", &text).join("\n");
-    let out = blocks(&format!("<fb>{body}</fb>"));
+    let out = blocks(&format!("<fb>{body}</fb>")).unwrap_or_else(|| crate::doc::html_paragraphs(body.as_bytes()).unwrap_or_default());
     if out.is_empty() {
         return Err("در این کتاب FB2 متنی پیدا نشد.".into());
     }

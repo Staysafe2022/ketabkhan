@@ -127,6 +127,10 @@ fn quote_suffix(t: &str) -> String {
 
 pub fn repair(line: &str, reversed_text: bool, persian_yeh: bool) -> String {
     let mut t = translate_map(&nfkc(line), HEH);
+    // (a soft hyphen only says where a line may be broken: at the end of one, the word goes on in the next)
+    if t.contains('\u{ad}') {
+        t = sub(r"(?<=\w)\u00ad\s+(?=\w)|\u00ad", "", &t);
+    }
     if !reversed_text && rtl(&t) {
         t = mend_cut_letters(&t);
     }
@@ -159,8 +163,8 @@ pub fn repair(line: &str, reversed_text: bool, persian_yeh: bool) -> String {
     t = sub(r"\(\s*»", "»", &t);
     t = sub(r"([(\[«])\s+", r"\1", &t);
     t = sub(r"\s+([)\]»])", r"\1", &t);
-    // (not before a dot that starts a Latin word: «in .DLLs», «the .NET»)
-    t = sub(r"\s+([,،؛:!?؟]|\.(?![A-Za-z0-9]))", r"\1", &t);
+    // (not before a dot that starts a Latin word: «in .DLLs», «the .NET»; looked for once in every run of spaces)
+    t = sub(r"(?<!\s)\s+([,،؛:!?؟]|\.(?![A-Za-z0-9]))", r"\1", &t);
     t = sub(r"([،؛])(?=[ء-غف-يپچژکگی])", r"\1 ", &t);
     t = sub(&format!(r"(?<=[{FA_LETTER}]{{2}})\.(?=[{FA_LETTER}]{{2}})"), ". ", &t);
     t = sub(r"(?<=[ء-ی])[()](?=[ء-ی])", " ", &t);
@@ -210,8 +214,8 @@ pub fn repair(line: &str, reversed_text: bool, persian_yeh: bool) -> String {
             c[0].to_string()
         }
     });
-    t = sub_re(rx(MI_PREFIX), &t, 0, |c| format!("{}\u{200c}", &c[1]));
-    t = sub_re(rx(MI_GLUED), &t, 0, |c| format!("{}\u{200c}", &c[1]));
+    t = sub_fn(MI_PREFIX, &t, |c| format!("{}\u{200c}", &c[1]));
+    t = sub_fn(MI_GLUED, &t, |c| format!("{}\u{200c}", &c[1]));
     t = sub_fn(&format!(r"(?<![{FA_LETTER}\u200c])([{FA_LETTER}]{{2,}}(?:ده|ته))(است|اند|ایم|اید)(?![{FA_LETTER}])"), &t, |c| {
         // «گفتهاست» is «گفته‌است», but «وقتهاست» is «وقت‌هاست»: «گفتن» is a verb, «وقتن» is no word
         let stem = c[1].strip_suffix('ه').unwrap_or(&c[1]);
@@ -226,13 +230,13 @@ pub fn repair(line: &str, reversed_text: bool, persian_yeh: bool) -> String {
         }
         format!("{}\u{200c}{}", &c[1], &c[2])
     });
-    t = sub_re(rx(WORD_SUFFIX), &t, 0, |c| format!("\u{200c}{}", &c[1]));
-    t = sub_re(rx(SPLIT_WORDS), &t, 0, |c| {
+    t = sub_fn(WORD_SUFFIX, &t, |c| format!("\u{200c}{}", &c[1]));
+    t = sub_fn(SPLIT_WORDS, &t, |c| {
         JOINED.iter().find(|(k, _)| *k == &c[1]).map(|(_, v)| v.to_string()).unwrap_or_else(|| c[0].to_string())
     });
-    t = sub_re(rx(PREFIXED_VERB), &t, 0, |c| format!("{}\u{200c}", &c[1]));
+    t = sub_fn(PREFIXED_VERB, &t, |c| format!("{}\u{200c}", &c[1]));
     let before = t.clone();
-    t = sub_re(rx(HA_SUFFIX), &t, 0, |c| {
+    t = sub_fn(HA_SUFFIX, &t, |c| {
         // «همه جا تر و تمیز است», «خانه را تر و تمیز کرد», «ای وای های های»: words of their own, not endings
         let m = c.get(0).unwrap();
         let word = before[..m.start()].rsplit(|ch: char| !ch.is_alphabetic()).next().unwrap_or("");
@@ -488,7 +492,7 @@ impl Judge<'_> {
 
     fn dp_segment(&self, chars: &[char], kc: &[char]) -> Option<Vec<String>> {
         let n = kc.len();
-        if !(5..=48).contains(&n) {
+        if !(5..=LONGEST_SEGMENTED).contains(&n) {
             return None;
         }
         let mut dp = vec![f32::INFINITY; n + 1];
@@ -564,7 +568,7 @@ impl Judge<'_> {
         }
         let chars: Vec<char> = w.chars().collect();
         let kc: Vec<char> = k.chars().collect();
-        if chars.len() != kc.len() || chars.len() < 9 {
+        if chars.len() != kc.len() || !(9..=LONGEST_SEGMENTED).contains(&chars.len()) {
             return None;
         }
         let whole = self.cost(&k);
@@ -603,7 +607,7 @@ impl Judge<'_> {
         }
         let b_chars: Vec<char> = b.chars().collect();
         let kb_chars: Vec<char> = kb.chars().collect();
-        if b_chars.len() != kb_chars.len() || kb_chars.len() < 4 {
+        if b_chars.len() != kb_chars.len() || !(4..=LONGEST_RUN).contains(&kb_chars.len()) {
             return None;
         }
         let mut best: Option<(f32, String, String)> = None;
@@ -641,7 +645,7 @@ impl Judge<'_> {
     fn split_merged(&self, w: &str, only_vav: bool) -> Option<String> {
         let k = lookup_key(w);
         let chars: Vec<char> = w.chars().collect();
-        if chars.len() != k.chars().count() || chars.len() < 4 || (!only_vav && self.doc.get(&k) > 1) {
+        if chars.len() != k.chars().count() || !(4..=LONGEST_RUN).contains(&chars.len()) || (!only_vav && self.doc.get(&k) > 1) {
             return None;
         }
         let whole = self.cost(&k);
@@ -780,6 +784,10 @@ impl Judge<'_> {
     }
 }
 
+/// A longer run of letters is not cut into words one by one
+const LONGEST_SEGMENTED: usize = 48;
+/// A longer run of letters is no words typed without their spaces, but a line of ornament or a damaged file
+const LONGEST_RUN: usize = 200;
 /// Letters that never join the letter after them: a missing space after one cannot be seen in print
 const UNJOINING: &[char] = &['ا', 'آ', 'أ', 'إ', 'د', 'ذ', 'ر', 'ز', 'ژ', 'و', 'ؤ'];
 /// The two-letter words a word typed without its space may be cut into
@@ -1035,12 +1043,15 @@ pub fn drop_repeated_phrase(p: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
     let mut i = 0;
     'next: while i < w.len().min(OPENING) {
-        for n in 2..=(w.len() - i) / 2 {
-            let unit = &w[i..i + n];
+        // (a phrase has no comma, and is more than one word over and over)
+        let comma = w[i..].iter().position(|x| x.contains(['،', ','])).unwrap_or(w.len() - i);
+        let one_word = w[i..].iter().take_while(|x| **x == w[i]).count();
+        for n in 2..=((w.len() - i) / 2).min(comma) {
             // («رفت و رفت و نزدیک شد» is how a story is told, not a title printed twice)
-            if unit.iter().any(|x| x.contains(['،', ','])) || unit.iter().all(|x| *x == unit[0]) || (n == 2 && unit[1] == "و") {
+            if w[i + n] != w[i] || w[i + n + 1] != w[i + 1] || n <= one_word || (n == 2 && w[i + 1] == "و") {
                 continue;
             }
+            let unit = &w[i..i + n];
             let k = w[i..].chunks_exact(n).take_while(|c| *c == unit).count();
             if k >= 2 {
                 out.extend_from_slice(unit);
@@ -1272,6 +1283,8 @@ pub fn join_across_pages_guarded(
 pub const MAX_PARAGRAPH_CHARS_IN_PAGE: usize = 8000;
 
 fn split_long(p: String) -> Vec<String> {
+    // (a sign such as «ﷺ» is read as a whole sentence: many of them make a text many times as long as it looks)
+    let p = if p.chars().filter(|c| matches!(c, '\u{fdf0}'..='\u{fdfd}')).nth(100).is_some() { nfkc(&p) } else { p };
     let chars: Vec<char> = p.chars().collect();
     if chars.len() <= MAX_PARAGRAPH_CHARS_IN_PAGE {
         return vec![p];
@@ -1317,32 +1330,79 @@ pub fn chunk_text_pages(paragraphs: Vec<String>) -> Vec<Vec<String>> {
     pages
 }
 
+/// The upper half of windows-1256, in which old Windows programs saved Persian and Arabic text
+const CP1256: &str = "€پ‚ƒ„…†‡ˆ‰ٹ‹Œچژڈگ‘’“”•–—ک™ڑ›œ\u{200c}\u{200d}ں\u{a0}،¢£¤¥¦§¨©ھ«¬\u{ad}®¯°±²³´µ¶·¸¹؛»¼½¾؟ہءآأؤإئابةتثجحخدذرزسشصض×طظعغ\u{640}فقكàلâمنهوçèéêëىيîï\u{64b}\u{64c}\u{64d}\u{64e}ô\u{64f}\u{650}÷\u{651}ù\u{652}ûü\u{200e}\u{200f}ے";
+
+fn from_cp1256(data: &[u8]) -> String {
+    let upper: Vec<char> = CP1256.chars().collect();
+    data.iter().map(|&b| if b < 128 { b as char } else { upper[b as usize - 128] }).collect()
+}
+
+/// How much of a text is what books are made of: letters of our scripts, signs and spaces (1 is all of it)
+fn plain_share(s: &str) -> f64 {
+    let plain = |c: char| matches!(c, '\t' | '\n' | '\r' | ' '..='~' | '\u{a0}'..='\u{24f}' | '\u{600}'..='\u{6ff}' | '\u{200b}'..='\u{203a}' | '\u{feff}');
+    s.chars().filter(|&c| plain(c)).count() as f64 / s.chars().count().max(1) as f64
+}
+
+/// Whether what was read from a file is a text at all, and not a picture or a program under the name of one. A damaged text may hold
+/// a few signs that no text has.
+pub fn looks_like_text(s: &str) -> bool {
+    let (mut all, mut odd) = (0usize, 0usize);
+    for c in s.chars() {
+        all += 1;
+        odd += usize::from(c == '\u{fffd}' || c.is_control() && !matches!(c, '\t'..='\r' | '\u{1a}' | '\u{85}'));
+    }
+    odd * 5 < all.max(1)
+}
+
+/// The text of a file that does not say how it was saved
 pub fn decode_text(data: &[u8]) -> String {
     let d = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
     if let Ok(s) = std::str::from_utf8(d) {
         return s.to_string();
     }
-    if data.len().is_multiple_of(2) {
-        let (le, body) = if data.starts_with(b"\xff\xfe") {
-            (true, &data[2..])
-        } else if data.starts_with(b"\xfe\xff") {
-            (false, &data[2..])
-        } else {
-            (true, data)
-        };
-        let units: Vec<u16> = body
-            .chunks_exact(2)
-            .map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) })
-            .collect();
-        if let Ok(s) = String::from_utf16(&units) {
-            return s;
+    let utf16 = |b: &[u8], unit: fn([u8; 2]) -> u16| String::from_utf16_lossy(&b.chunks_exact(2).map(|c| unit([c[0], c[1]])).collect::<Vec<_>>());
+    if let Some(b) = data.strip_prefix(b"\xff\xfe") {
+        return utf16(b, u16::from_le_bytes);
+    }
+    if let Some(b) = data.strip_prefix(b"\xfe\xff") {
+        return utf16(b, u16::from_be_bytes);
+    }
+    // (without its mark, UTF-16 is only believed when it reads as text: any bytes at all make some signs of it)
+    for unit in [u16::from_le_bytes as fn([u8; 2]) -> u16, u16::from_be_bytes] {
+        let s = utf16(&data[..data.len().min(4000) & !1], unit);
+        if data.len().is_multiple_of(2) && plain_share(&s) > 0.95 {
+            return utf16(data, unit);
         }
     }
-    String::from_utf8_lossy(data).into_owned()
+    let s = String::from_utf8_lossy(d);
+    // (a few wrong bytes are a damaged UTF-8 file; where most letters are wrong, it is another way of writing them)
+    let (wrong, foreign) = (s.chars().filter(|&c| c == '\u{fffd}').count(), s.chars().filter(|c| !c.is_ascii()).count());
+    if wrong * 4 > foreign {
+        let old = from_cp1256(d);
+        let persian = old.chars().filter(|c| ('\u{600}'..='\u{6ff}').contains(c)).count();
+        if persian * 10 > old.chars().filter(|c| !c.is_ascii()).count() * 7 {
+            return old;
+        }
+    }
+    s.into_owned()
+}
+
+/// The sign a name stands for in HTML («&eacute;»), beside the five of XML itself
+pub fn named_sign(name: &str) -> Option<char> {
+    // (the names of the signs 160 to 255, in their order)
+    const LATIN: &str = "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml";
+    const OTHERS: &[(&str, char)] = &[
+        ("zwnj", '\u{200c}'), ("zwj", '\u{200d}'), ("lrm", '\u{200e}'), ("rlm", '\u{200f}'), ("ndash", '–'), ("mdash", '—'), ("hellip", '…'), ("lsquo", '‘'), ("rsquo", '’'),
+        ("sbquo", '‚'), ("ldquo", '“'), ("rdquo", '”'), ("bdquo", '„'), ("lsaquo", '‹'), ("rsaquo", '›'), ("bull", '•'), ("prime", '′'), ("Prime", '″'), ("dagger", '†'), ("Dagger", '‡'),
+        ("permil", '‰'), ("euro", '€'), ("trade", '™'), ("minus", '−'), ("ensp", ' '), ("emsp", ' '), ("thinsp", ' '), ("OElig", 'Œ'), ("oelig", 'œ'), ("Scaron", 'Š'), ("scaron", 'š'), ("Yuml", 'Ÿ'),
+    ];
+    let latin = LATIN.split(' ').position(|n| n == name).and_then(|i| char::from_u32(160 + i as u32));
+    latin.or_else(|| OTHERS.iter().find(|o| o.0 == name).map(|o| o.1))
 }
 
 pub fn split_paragraphs(text: &str) -> Vec<String> {
-    split(r"\n\s*\n|\r?\n", text).iter().map(|p| strip(p).to_string()).filter(|p| !p.is_empty()).collect()
+    split(r"\n\s*\n|\r\n?|[\n\x0B\x0C\u2028\u2029]", text).iter().map(|p| strip(p).to_string()).filter(|p| !p.is_empty()).collect()
 }
 
 
@@ -1748,7 +1808,17 @@ pub fn note_hints(raw: &[String]) -> NoteHints {
     NoteHints { labels: at.len(), last_label: at.last().map(|i| (*i as f64 + 1.0) / raw.len() as f64) }
 }
 
-pub fn skip_notes_hinted(notes: &mut NotesState, n: usize, paras: &[String], hints: NoteHints, prev_page: &mut dyn FnMut(usize) -> (Vec<String>, NoteHints)) -> Vec<String> {
+/// Whether a paragraph, as it stands in the file, may prove to be the heading of the notes once it is put right. A heading is a few
+/// words, and putting a text right takes away web addresses and foreign references, but hardly a Persian letter.
+pub fn may_head_notes(raw: &str) -> bool {
+    const LETTERS: usize = 100;
+    let persian = raw.chars().filter(|c| ('\u{600}'..='\u{6ff}').contains(c) || ('\u{fb50}'..='\u{fefc}').contains(c)).take(LETTERS + 1).count();
+    persian <= LETTERS && (persian > 0 || raw.contains("://") || raw.contains("www.") || raw.contains('@') || raw.chars().filter(|c| c.is_alphabetic()).take(LETTERS + 1).count() <= LETTERS)
+}
+
+/// The paragraphs of a page without its notes. `prev_page` gives an earlier page and whether notes stood before it; it gives none when
+/// that page has no notes for certain: none before it, and no heading of theirs on it.
+pub fn skip_notes_hinted(notes: &mut NotesState, n: usize, paras: &[String], hints: NoteHints, prev_page: &mut dyn FnMut(usize, bool) -> Option<(Vec<String>, NoteHints)>) -> Vec<String> {
     let labels = hints.labels;
     let mut state = if n > 1 { *notes.get(&(n - 1)).unwrap_or(&false) } else { false };
     if n > 1 && !notes.contains_key(&(n - 1)) {
@@ -1757,16 +1827,24 @@ pub fn skip_notes_hinted(notes: &mut NotesState, n: usize, paras: &[String], hin
             k -= 1;
         }
         for m in k..n {
-            let (prev, prev_hints) = prev_page(m);
-            skip_notes_hinted(notes, m, &prev, prev_hints, prev_page);
+            let after_notes = m > 1 && *notes.get(&(m - 1)).unwrap_or(&false);
+            match prev_page(m, after_notes) {
+                Some((prev, prev_hints)) => {
+                    skip_notes_hinted(notes, m, &prev, prev_hints, prev_page);
+                }
+                None => {
+                    notes.insert(m, false);
+                }
+            }
         }
         state = *notes.get(&(n - 1)).unwrap_or(&false);
     }
     let paras: Vec<&String> = paras.iter().filter(|p| !strip(p).is_empty()).collect();
-    let items = paras.iter().filter(|p| is_match_start(NOTE_ITEM, p)).count().max(labels);
-    let like = paras.iter().filter(|p| note_like(p)).count();
-    if state && !paras.is_empty() && items < 2 && items * 3 < paras.len() && like * 2 < paras.len() {
-        state = false;
+    if state && !paras.is_empty() {
+        let items = paras.iter().filter(|p| is_match_start(NOTE_ITEM, p)).count().max(labels);
+        if items < 2 && items * 3 < paras.len() && paras.iter().filter(|p| note_like(p)).count() * 2 < paras.len() {
+            state = false;
+        }
     }
     let mut out = Vec::new();
     for (k, p) in paras.iter().enumerate() {

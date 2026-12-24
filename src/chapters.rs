@@ -91,7 +91,10 @@ fn score(title: &str, page: &[String]) -> f64 {
 }
 
 /// The chapters of a book of `n_pages` pages, `page(n)` giving page n's paragraphs; empty when no contents page is found.
-pub fn from_contents(n_pages: usize, page: &dyn Fn(usize) -> Vec<String>) -> Vec<Chapter> {
+pub fn from_contents(n_pages: usize, read_page: &dyn Fn(usize) -> Vec<String>) -> Vec<Chapter> {
+    // (the same page is looked at for one entry after another)
+    let kept = std::cell::RefCell::new(std::collections::HashMap::new());
+    let page: &dyn Fn(usize) -> Vec<String> = &|n| kept.borrow_mut().entry(n).or_insert_with(|| read_page(n)).clone();
     let looks: Vec<usize> = (1..=n_pages.min(20)).chain(n_pages.saturating_sub(19).max(21)..=n_pages).collect();
     for &start in &looks {
         let first = page(start);

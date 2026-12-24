@@ -1,16 +1,40 @@
 
 use std::path::Path;
 
+/// A header may promise more sound than the file holds, even hours of it: a recording cut short, or one saved while it was being
+/// made. It then says what is there.
+fn mend_length(raw: &mut [u8]) {
+    let number = |b: &[u8]| b.iter().rev().fold(0usize, |n, &x| n << 8 | x as usize);
+    let (mut at, mut frame) = (12, 1);
+    while at + 8 <= raw.len() {
+        let (size, there) = (number(&raw[at + 4..at + 8]), raw.len() - at - 8);
+        if &raw[at..at + 4] == b"fmt " && there >= 14 {
+            frame = number(&raw[at + 20..at + 22]).max(1);
+        }
+        if &raw[at..at + 4] == b"data" {
+            if size > there {
+                raw[at + 4..at + 8].copy_from_slice(&((there - there % frame) as u32).to_le_bytes());
+            }
+            return;
+        }
+        at += 8 + size + size % 2;
+    }
+}
+
 pub fn read_wav(path: &Path) -> Result<(Vec<f32>, u32), String> {
     let mut raw = crate::vault::read_bytes(path).map_err(|e| e.to_string())?;
+    mend_length(&mut raw);
     let mut r = hound::WavReader::new(std::io::Cursor::new(&raw)).map_err(|e| e.to_string())?;
     let spec = r.spec();
+    if spec.sample_rate == 0 || !(1..=32).contains(&spec.bits_per_sample) {
+        return Err("این فایل صوتی خراب است.".into());
+    }
     let ch = spec.channels.max(1) as usize;
     let data: Vec<f32> = match spec.sample_format {
-        hound::SampleFormat::Float => r.samples::<f32>().map(|s| s.unwrap_or(0.0)).collect(),
+        hound::SampleFormat::Float => r.samples::<f32>().map_while(Result::ok).collect(),
         hound::SampleFormat::Int => {
             let scale = (1u64 << (spec.bits_per_sample - 1)) as f64;
-            r.samples::<i32>().map(|s| (s.unwrap_or(0) as f64 / scale) as f32).collect()
+            r.samples::<i32>().map_while(Result::ok).map(|s| (s as f64 / scale) as f32).collect()
         }
     };
     crate::ffi::wipe::bytes(&mut raw);

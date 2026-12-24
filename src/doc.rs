@@ -7,6 +7,8 @@ use std::io::Read;
 use std::sync::{Arc, Mutex};
 
 pub const TEXTUTIL_TYPES: &[&str] = &[".doc", ".rtf"];
+/// The Mac's own tool needs a moment for a long book; on a damaged file it may never come back
+const TEXTUTIL_TIME: std::time::Duration = std::time::Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Opts {
@@ -203,16 +205,11 @@ impl Document {
         let mut initial_fallbacks: Vec<(usize, Vec<String>)> = Vec::new();
         let mut probes: HashSet<usize> = HashSet::new();
         if pdfjs && ocr_ready {
-            let mut known: Vec<(usize, f64)> = Vec::new();
-            for (n, page) in pages.iter().enumerate() {
-                let rep: Vec<String> = page.iter().map(|p| repair_default(p)).collect();
-                if let Some(k) = known_ratio(&rep) {
-                    known.push((n + 1, k));
-                }
-            }
+            let repaired: Vec<Vec<String>> = pages.iter().map(|page| page.iter().map(|p| repair_default(p)).collect()).collect();
+            let known: Vec<(usize, f64)> = repaired.iter().enumerate().filter_map(|(n, page)| Some((n + 1, known_ratio(page)?))).collect();
             if !known.is_empty() {
                 let mut vals: Vec<f64> = known.iter().map(|x| x.1).collect();
-                vals.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                vals.sort_by(f64::total_cmp);
                 if vals[known.len() / 2] < 0.42 {
                     for &(pno, _) in &known {
                         if !pages[pno - 1].is_empty() {
@@ -237,7 +234,7 @@ impl Document {
                 }
             }
             for (n, page) in pages.iter().enumerate() {
-                if !scanned.contains(&(n + 1)) && loose_letters(&page.iter().map(|p| repair_default(p)).collect::<Vec<_>>()) {
+                if !scanned.contains(&(n + 1)) && loose_letters(&repaired[n]) {
                     initial_fallbacks.push((n + 1, page.clone()));
                     scanned.insert(n + 1);
                 }
@@ -694,9 +691,12 @@ impl Document {
         }
         let mut notes = std::mem::take(&mut self.st.lock().unwrap().notes_after);
         let me = self.clone();
-        let mut prev = move |k: usize| -> (Vec<String>, NoteHints) {
+        let mut prev = move |k: usize, after_notes: bool| {
             let r = me.raw(k, true);
-            (r.iter().map(|p| repair_default(p)).collect(), note_hints(&r))
+            if !after_notes && !r.iter().any(|p| may_head_notes(p) && notes_heading(&repair_default(p))) {
+                return None;
+            }
+            Some((r.iter().map(|p| repair_default(p)).collect(), note_hints(&r)))
         };
         let out = skip_notes_hinted(&mut notes, n, &paras, note_hints(&raw), &mut prev);
         {
@@ -717,19 +717,104 @@ fn new_id() -> String {
 }
 
 
-fn local(n: &roxmltree::Node) -> String {
-    n.tag_name().name().to_string()
+/// The parts of a Word, PowerPoint or OpenDocument file that are not its text: how it looks, what was deleted or moved away,
+/// the code of a field, comments, and the reading help above a word
+const NOT_TEXT: &[&str] = &[
+    "pPr", "rPr", "tblPr", "tblPrEx", "tblGrid", "trPr", "tcPr", "sectPr", "sdtPr", "sdtEndPr", "del", "moveFrom", "delText", "instrText", "rt", "rubyPr",
+    "tracked-changes", "annotation", "note-citation", "ruby-text", "title", "desc",
+];
+
+/// Of two ways to draw the same thing (a text box, for new programs and for old ones) the one to read
+fn one_way<'a, 'i>(n: roxmltree::Node<'a, 'i>) -> Option<roxmltree::Node<'a, 'i>> {
+    let says = |c: &roxmltree::Node| c.descendants().any(|t| t.is_element() && t.tag_name().name() == "t" && t.text().is_some());
+    let way = |name: &str| n.children().find(|c| c.is_element() && c.tag_name().name() == name && says(c));
+    way("Choice").or_else(|| way("Fallback"))
 }
 
-fn t_text(n: roxmltree::Node, remaining: &mut usize) -> Result<String, String> {
-    let mut text = String::new();
-    for node in n.descendants().filter(|d| d.is_element() && d.tag_name().name() == "t" && d.tag_name().namespace().is_some()) {
-        let fragment = node.text().unwrap_or("");
-        *remaining = remaining.checked_sub(fragment.len())
-            .ok_or_else(|| "متن فایل Word خیلی بزرگ است.".to_string())?;
-        text.push_str(fragment);
+/// The paragraphs of a Word file, in order. A row of a table is one line; a text box comes after the paragraph it hangs on.
+#[derive(Default)]
+struct WordText {
+    out: Vec<String>,
+    line: String,
+    boxes: Vec<String>,
+    remaining: usize,
+}
+
+impl WordText {
+    fn end(&mut self) {
+        let t = strip(&self.line);
+        if !t.is_empty() {
+            self.out.push(t.to_string());
+        }
+        self.line.clear();
+        self.out.append(&mut self.boxes);
     }
-    Ok(text)
+
+    /// The paragraphs of a cell or a text box
+    fn inside(&mut self, n: roxmltree::Node) -> Result<Vec<String>, String> {
+        let mut r = WordText { remaining: self.remaining, ..Default::default() };
+        r.children(n)?;
+        r.end();
+        self.remaining = r.remaining;
+        Ok(r.out)
+    }
+
+    fn children(&mut self, n: roxmltree::Node) -> Result<(), String> {
+        n.children().filter(|c| c.is_element()).try_for_each(|c| self.read(c))
+    }
+
+    fn cells(&mut self, n: roxmltree::Node, cells: &mut Vec<Vec<String>>) -> Result<(), String> {
+        for c in n.children().filter(|c| c.is_element()) {
+            match c.tag_name().name() {
+                "tc" => cells.push(self.inside(c)?),
+                name if NOT_TEXT.contains(&name) => {}
+                _ => self.cells(c, cells)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn read(&mut self, n: roxmltree::Node) -> Result<(), String> {
+        match n.tag_name().name() {
+            "t" if n.tag_name().namespace().is_some() => {
+                let text = n.text().unwrap_or("");
+                self.remaining = self.remaining.checked_sub(text.len()).ok_or_else(|| "متن فایل Word خیلی بزرگ است.".to_string())?;
+                self.line.push_str(text);
+            }
+            "tab" | "ptab" | "br" | "cr" => self.line.push(' '),
+            "noBreakHyphen" => self.line.push('-'),
+            "p" => {
+                self.end();
+                self.children(n)?;
+                self.end();
+            }
+            "tr" => {
+                self.end();
+                let mut cells = Vec::new();
+                self.cells(n, &mut cells)?;
+                cells.retain(|c| !c.is_empty());
+                // (a page may be laid out in a table: long cells are read one after the other, not as a row)
+                let laid_out = cells.len() == 1 || cells.iter().any(|c| c.len() > 1 && c.iter().map(|p| p.len()).sum::<usize>() > 1000);
+                if laid_out {
+                    self.out.extend(cells.into_iter().flatten());
+                } else if !cells.is_empty() {
+                    self.out.push(cells.iter().map(|c| c.join(" ")).collect::<Vec<_>>().join(" | "));
+                }
+            }
+            "txbxContent" => {
+                let t = self.inside(n)?;
+                self.boxes.extend(t);
+            }
+            "AlternateContent" => {
+                if let Some(c) = one_way(n) {
+                    self.children(c)?;
+                }
+            }
+            name if NOT_TEXT.contains(&name) => {}
+            _ => self.children(n)?,
+        }
+        Ok(())
+    }
 }
 
 /// Pages whose share of known Persian words is under this are read by OCR as a trial (see `Document::probes`)
@@ -772,31 +857,78 @@ pub fn docx_paragraphs(data: &[u8]) -> Result<Vec<String>, String> {
         return Err(bad());
     }
     let body = x.descendants().find(|n| n.is_element() && n.tag_name().name() == "body").ok_or_else(bad)?;
-    let mut out = Vec::new();
-    let mut remaining = MAX_TEXT_BYTES;
-    for child in body.children().filter(|n| n.is_element()) {
-        let tag = local(&child);
-        if tag == "p" {
-            let text = t_text(child, &mut remaining)?;
-            if !strip(&text).is_empty() {
-                out.push(strip(&text).to_string());
-            }
-        } else if tag == "tbl" {
-            for row in child.descendants().filter(|n| n.is_element() && n.tag_name().name() == "tr") {
-                let mut cells = Vec::new();
-                for cell in row.children().filter(|n| n.is_element() && n.tag_name().name() == "tc") {
-                    let ct = strip(&t_text(cell, &mut remaining)?).to_string();
-                    if !ct.is_empty() {
-                        cells.push(ct);
-                    }
-                }
-                if !cells.is_empty() {
-                    out.push(cells.join(" | "));
-                }
+    WordText { remaining: MAX_TEXT_BYTES, ..Default::default() }.inside(body)
+}
+
+/// The text of a slide: its paragraphs, each with the shape it stands in and whether it is an item of a list, and the rows of its tables
+#[derive(Default)]
+struct SlideText {
+    paras: Vec<(String, Option<roxmltree::NodeId>, bool)>,
+    rows: Vec<String>,
+}
+
+const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+
+fn drawn(n: &roxmltree::Node, tag: &str) -> bool {
+    n.is_element() && n.tag_name().name() == tag && n.tag_name().namespace() == Some(DRAWING)
+}
+
+impl SlideText {
+    fn line(n: roxmltree::Node, out: &mut String) {
+        for c in n.children().filter(|c| c.is_element()) {
+            // (the slide's number and the day it is shown are not its text)
+            let field = drawn(&c, "fld") && c.attribute("type").is_some_and(|t| t == "slidenum" || t.starts_with("datetime"));
+            if drawn(&c, "t") {
+                out.push_str(c.text().unwrap_or(""));
+            } else if drawn(&c, "br") {
+                out.push(' ');
+            } else if !field && !NOT_TEXT.contains(&c.tag_name().name()) {
+                Self::line(c, out);
             }
         }
     }
-    Ok(out)
+
+    fn cell(n: roxmltree::Node, out: &mut Vec<String>) {
+        for c in n.children().filter(|c| c.is_element()) {
+            if drawn(&c, "p") {
+                let mut t = String::new();
+                Self::line(c, &mut t);
+                out.push(t);
+            } else {
+                Self::cell(c, out);
+            }
+        }
+    }
+
+    fn read(&mut self, n: roxmltree::Node) {
+        for c in n.children().filter(|c| c.is_element()) {
+            if drawn(&c, "p") {
+                let mut t = String::new();
+                Self::line(c, &mut t);
+                let bullet = c.children().filter(|p| drawn(p, "pPr")).flat_map(|p| p.children()).any(|b| drawn(&b, "buChar") || drawn(&b, "buAutoNum"));
+                if !strip(&t).is_empty() {
+                    self.paras.push((strip(&t).to_string(), c.parent().map(|b| b.id()), bullet));
+                }
+            } else if drawn(&c, "tr") {
+                let mut cells = Vec::new();
+                for tc in c.children().filter(|tc| drawn(tc, "tc")) {
+                    let mut paras = Vec::new();
+                    Self::cell(tc, &mut paras);
+                    cells.push(strip(&paras.join(" ")).to_string());
+                }
+                cells.retain(|c| !c.is_empty());
+                if !cells.is_empty() {
+                    self.rows.push(cells.join(" | "));
+                }
+            } else if c.tag_name().name() == "AlternateContent" {
+                if let Some(way) = one_way(c) {
+                    self.read(way);
+                }
+            } else {
+                self.read(c);
+            }
+        }
+    }
 }
 
 pub fn pptx_pages(data: &[u8]) -> Result<Vec<Vec<String>>, String> {
@@ -819,7 +951,6 @@ pub fn pptx_pages(data: &[u8]) -> Result<Vec<Vec<String>>, String> {
     if total > 80 * 1024 * 1024 {
         return Err("این فایل پاورپوینت باز نشد. شاید خراب باشد.".into());
     }
-    const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
     const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     const P: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
     let mut slides: Vec<String> = Vec::new();
@@ -861,10 +992,6 @@ pub fn pptx_pages(data: &[u8]) -> Result<Vec<Vec<String>>, String> {
     if slides.len() > MAX_PPTX_SLIDES {
         return Err("این فایل پاورپوینت خیلی بزرگ است (بیش از ۱۰۰۰ اسلاید).".into());
     }
-    let is = |n: &roxmltree::Node, tag: &str| n.is_element() && n.tag_name().name() == tag && n.tag_name().namespace() == Some(A);
-    let ptext = |p: roxmltree::Node| -> String {
-        p.descendants().filter(|t| is(t, "t")).map(|t| t.text().unwrap_or("")).collect()
-    };
     let mut pages = Vec::new();
     let mut read_total = 0u64;
     for path in slides {
@@ -879,30 +1006,9 @@ pub fn pptx_pages(data: &[u8]) -> Result<Vec<Vec<String>>, String> {
         if crate::ebook::too_deep(&root) {
             return Err("این فایل پاورپوینت باز نشد. شاید خراب باشد.".into());
         }
-        let mut rows = Vec::new();
-        let mut in_table: HashSet<roxmltree::NodeId> = HashSet::new();
-        for tr in root.descendants().filter(|n| is(n, "tr")) {
-            let cells: Vec<String> = tr
-                .children()
-                .filter(|c| is(c, "tc"))
-                .map(|c| strip(&c.descendants().filter(|p| is(p, "p")).map(&ptext).collect::<Vec<_>>().join(" ")).to_string())
-                .collect();
-            if cells.iter().any(|c| !c.is_empty()) {
-                rows.push(cells.iter().filter(|c| !c.is_empty()).cloned().collect::<Vec<_>>().join(" | "));
-            }
-            for p in tr.descendants().filter(|p| is(p, "p")) {
-                in_table.insert(p.id());
-            }
-        }
-        let paras: Vec<(String, Option<roxmltree::NodeId>, bool)> = root
-            .descendants()
-            .filter(|p| is(p, "p") && !in_table.contains(&p.id()))
-            .map(|p| {
-                let bullet = p.descendants().any(|n| is(&n, "buChar") || is(&n, "buAutoNum"));
-                (strip(&ptext(p)).to_string(), p.parent().map(|b| b.id()), bullet)
-            })
-            .filter(|p| !p.0.is_empty())
-            .collect();
+        let mut slide = SlideText::default();
+        slide.read(root.root());
+        let SlideText { paras, rows } = slide;
         let mut body: Vec<String> = Vec::new();
         for group in paras.chunk_by(|a, b| a.1 == b.1) {
             let label = (2..=3).contains(&group.len())
@@ -937,24 +1043,12 @@ fn decode_html_entities(s: &str) -> String {
                 "lt" => Some('<'),
                 "gt" => Some('>'),
                 "quot" => Some('"'),
-                "apos" | "#39" => Some('\''),
-                "nbsp" => Some(' '),
-                "zwnj" => Some('\u{200c}'),
-                "zwj" => Some('\u{200d}'),
-                "laquo" => Some('«'),
-                "raquo" => Some('»'),
-                "ndash" => Some('–'),
-                "mdash" => Some('—'),
-                "hellip" => Some('…'),
-                "lsquo" => Some('‘'),
-                "rsquo" => Some('’'),
-                "ldquo" => Some('“'),
-                "rdquo" => Some('”'),
+                "apos" => Some('\''),
                 _ if ent.starts_with("#x") || ent.starts_with("#X") => {
                     u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
                 }
                 _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
-                _ => None,
+                _ => named_sign(ent),
             };
             if let Some(ch) = rep {
                 out.push(ch);
@@ -969,41 +1063,34 @@ fn decode_html_entities(s: &str) -> String {
     out
 }
 
+/// Elements of a web page that end the paragraph before them and begin their own
+const HTML_BLOCKS: &[&str] = &[
+    "p", "div", "li", "tr", "blockquote", "pre", "section", "article", "h1", "h2", "h3", "h4", "h5", "h6", "table", "caption", "ul", "ol", "dl", "dt", "dd", "body", "main", "header",
+    "footer", "nav", "aside", "figure", "figcaption", "address", "center", "form", "fieldset", "legend", "details", "summary", "option", "br", "hr",
+];
+/// Elements of a web page whose text is not shown on it
+const HTML_SILENT: &[&str] = &["script", "style", "title", "noscript", "svg", "rt", "rp", "template"];
+
 /// Pure-Rust offline HTML text extractor: never invokes WebKit, textutil, or any network/file loader.
 pub fn html_paragraphs(data: &[u8]) -> Result<Vec<String>, String> {
     if data.len() > MAX_TEXT_BYTES {
         return Err("این فایل HTML خیلی بزرگ است (بیشتر از ۶۴ مگابایت).".into());
     }
     let raw = decode_text(data);
+    if !looks_like_text(&raw) {
+        return Err("این فایل HTML معتبر نیست.".into());
+    }
     let mut out = String::with_capacity(raw.len().min(4 * 1024 * 1024));
     let bytes = raw.as_bytes();
     let mut i = 0;
-    let mut skip_end: Option<&[u8]> = None;
+    let (mut as_set, mut cells) = (0usize, 0usize);
+    // (where an element that is not shown ends; one that never ends is looked for only once)
+    let mut endless: HashSet<String> = HashSet::new();
     while i < bytes.len() {
-        if let Some(end_tag) = skip_end {
-            if bytes[i] == b'<' && i + end_tag.len() <= bytes.len()
-                && bytes[i..i + end_tag.len()].eq_ignore_ascii_case(end_tag)
-            {
-                i += end_tag.len();
-                while i < bytes.len() && bytes[i] != b'>' {
-                    i += 1;
-                }
-                if i < bytes.len() {
-                    i += 1;
-                }
-                skip_end = None;
-                continue;
-            }
-            i += 1;
-            continue;
-        }
-        if bytes[i] == b'<' {
+        // (a «<» before a space or a number is the sign itself)
+        if bytes[i] == b'<' && bytes.get(i + 1).is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, b'/' | b'!' | b'?')) {
             if bytes[i..].starts_with(b"<!--") {
-                i += 4;
-                while i + 2 < bytes.len() && &bytes[i..i + 3] != b"-->" {
-                    i += 1;
-                }
-                i = (i + 3).min(bytes.len());
+                i = raw[i + 4..].find("-->").map_or(bytes.len(), |n| i + 4 + n + 3);
                 continue;
             }
             let start = i + 1;
@@ -1029,28 +1116,43 @@ pub fn html_paragraphs(data: &[u8]) -> Result<Vec<String>, String> {
                 .find(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>')
                 .unwrap_or(name_part.len());
             let tag = name_part[..name_end].to_ascii_lowercase();
-            if !closing {
-                match tag.as_str() {
-                    "script" => skip_end = Some(b"</script"),
-                    "style" => skip_end = Some(b"</style"),
-                    "head" => skip_end = Some(b"</head"),
-                    "noscript" => skip_end = Some(b"</noscript"),
-                    "svg" => skip_end = Some(b"</svg"),
-                    "br" | "hr" => out.push_str("\n\n"),
-                    _ => {}
+            i = if j < bytes.len() { j + 1 } else { bytes.len() };
+            match tag.as_str() {
+                "pre" if closing => as_set = as_set.saturating_sub(1),
+                "pre" => as_set += 1,
+                "table" | "tr" => cells = 0,
+                "td" | "th" if !closing => {
+                    if cells > 0 {
+                        out.push_str(" | ");
+                    }
+                    cells += 1;
                 }
+                _ => {}
             }
-            if matches!(
-                tag.as_str(),
-                "p" | "div" | "li" | "tr" | "blockquote" | "pre" | "section" | "article" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
-            ) {
+            if HTML_BLOCKS.contains(&tag.as_str()) {
                 out.push_str("\n\n");
             }
-            i = if j < bytes.len() { j + 1 } else { bytes.len() };
+            if !closing && !tag_raw.ends_with('/') && HTML_SILENT.contains(&tag.as_str()) && !endless.contains(&tag) {
+                let end = format!("</{tag}");
+                let found = (i..bytes.len().saturating_sub(end.len() - 1)).find(|&k| bytes[k] == b'<' && bytes[k..k + end.len()].eq_ignore_ascii_case(end.as_bytes()));
+                match found {
+                    Some(k) => i = k,
+                    // (as a browser does: a script without an end takes the rest of the page)
+                    None if tag == "script" || tag == "style" => i = bytes.len(),
+                    None => {
+                        endless.insert(tag);
+                    }
+                }
+            }
             continue;
         }
-        let next_lt = bytes[i..].iter().position(|&c| c == b'<').map_or(bytes.len(), |off| i + off);
-        out.push_str(&raw[i..next_lt]);
+        let next_lt = bytes[i + 1..].iter().position(|&c| c == b'<').map_or(bytes.len(), |off| i + 1 + off);
+        // (a line of the file is not a line of the page, but where the page says «as set here»)
+        if as_set > 0 {
+            out.push_str(&raw[i..next_lt]);
+        } else {
+            out.extend(raw[i..next_lt].chars().map(|c| if is_space(c) { ' ' } else { c }));
+        }
         i = next_lt;
     }
     let decoded = decode_html_entities(&out);
@@ -1061,29 +1163,38 @@ pub fn html_paragraphs(data: &[u8]) -> Result<Vec<String>, String> {
     Ok(paras)
 }
 
-fn odt_text(
-    node: roxmltree::Node<'_, '_>,
-    text: &mut String,
-    remaining: &mut usize,
-) -> Result<(), String> {
-    // The XML depth check bounds recursion. Nested blocks are extracted in their own pass.
+/// The text of a paragraph; paragraphs that stand inside it (a frame's caption, a footnote) come after it
+fn odt_text(node: roxmltree::Node, text: &mut String, after: &mut Vec<String>, remaining: &mut usize) -> Result<(), String> {
+    // (the check of the depth bounds this going down)
     for child in node.children() {
         let fragment = match child.tag_name().name() {
-            "p" | "h" => continue,
-            "s" | "tab" | "line-break" => " ",
             _ if child.is_text() => child.text().unwrap_or(""),
-            _ => {
-                odt_text(child, text, remaining)?;
+            "p" | "h" => {
+                odt_paragraph(child, after, remaining)?;
+                continue;
+            }
+            "s" | "tab" | "line-break" => " ",
+            name => {
+                if child.is_element() && !NOT_TEXT.contains(&name) {
+                    odt_text(child, text, after, remaining)?;
+                }
                 continue;
             }
         };
-        *remaining = remaining.checked_sub(fragment.len())
-            .ok_or_else(|| "این فایل ODT خیلی بزرگ است.".to_string())?;
+        *remaining = remaining.checked_sub(fragment.len()).ok_or_else(|| "این فایل ODT خیلی بزرگ است.".to_string())?;
         text.push_str(fragment);
-        if child.is_element() {
-            odt_text(child, text, remaining)?;
-        }
     }
+    Ok(())
+}
+
+fn odt_paragraph(node: roxmltree::Node, out: &mut Vec<String>, remaining: &mut usize) -> Result<(), String> {
+    let (mut text, mut after) = (String::new(), Vec::new());
+    odt_text(node, &mut text, &mut after, remaining)?;
+    let line = split_ws(&text).join(" ");
+    if !line.is_empty() && out.len() < crate::ebook::MAX_PARAGRAPHS {
+        out.push(line);
+    }
+    out.append(&mut after);
     Ok(())
 }
 
@@ -1101,23 +1212,8 @@ pub fn odt_paragraphs(data: &[u8]) -> Result<Vec<String>, String> {
     }
     let mut out = Vec::new();
     let mut remaining = MAX_TEXT_BYTES;
-    for node in x.descendants().filter(|n| n.is_element() && matches!(n.tag_name().name(), "p" | "h")) {
-        let mut t = String::new();
-        odt_text(node, &mut t, &mut remaining)?;
-        let mut normalized = String::new();
-        for word in t.split(is_space).filter(|word| !word.is_empty()) {
-            if !normalized.is_empty() {
-                normalized.push(' ');
-            }
-            normalized.push_str(word);
-        }
-        if !normalized.is_empty() {
-            out.push(normalized);
-            if out.len() >= crate::ebook::MAX_PARAGRAPHS {
-                break;
-            }
-        }
-    }
+    // (blank space between the paragraphs is no text)
+    odt_text(x.root(), &mut String::new(), &mut out, &mut remaining)?;
     if out.is_empty() {
         return Err("در این فایل ODT متنی پیدا نشد.".into());
     }
@@ -1166,7 +1262,7 @@ mod odt_tests {
         let xml = roxmltree::Document::parse("<p>hello</p>").unwrap();
         let mut text = String::new();
         let mut remaining = 4;
-        assert!(odt_text(xml.root_element(), &mut text, &mut remaining).is_err());
+        assert!(odt_text(xml.root_element(), &mut text, &mut Vec::new(), &mut remaining).is_err());
         assert!(text.is_empty());
         assert_eq!(remaining, 4);
     }
@@ -1198,13 +1294,28 @@ pub fn textutil_paragraphs(data: &[u8], ext: &str) -> Result<Vec<String>, String
     
     (|| {
         std::fs::write(&src, data).map_err(|e| e.to_string())?;
-        let st = std::process::Command::new("/usr/bin/textutil")
+        let mut tool = std::process::Command::new("/usr/bin/textutil")
             .args(["-format", fmt, "-convert", "txt", "-encoding", "UTF-8", "-output"])
             .arg(&dst)
             .arg(&src)
-            .output()
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
             .map_err(|_| "برای خواندن این نوع فایل، ابزار textutil مک لازم است.".to_string())?;
-        if !st.status.success() {
+        let since = std::time::Instant::now();
+        let done = loop {
+            match tool.try_wait() {
+                Ok(Some(status)) => break status.success(),
+                Ok(None) if since.elapsed() < TEXTUTIL_TIME => std::thread::sleep(std::time::Duration::from_millis(5)),
+                _ => {
+                    let _ = tool.kill();
+                    let _ = tool.wait();
+                    break false;
+                }
+            }
+        };
+        if !done {
             return Err("این فایل Word باز نشد. شاید خراب باشد.".to_string());
         }
         let b = std::fs::read(&dst).map_err(|e| e.to_string())?;
@@ -1339,34 +1450,31 @@ pub fn open_document(name: &str, data: &[u8], engines: Arc<Engines>) -> Result<A
     if ext == ".pdf" {
         return Err("PDF در پنجره با pdf.js باز می\u{200c}شود.".into());
     }
-    if ext == ".epub" {
-        return Ok(Document::new(name, chunk_text_pages(crate::ebook::epub_paragraphs(data)?), Vec::new(), Vec::new(), engines, None));
-    }
-    if ext == ".fb2" {
-        return Ok(Document::new(name, chunk_text_pages(crate::ebook::fb2_paragraphs(data)?), Vec::new(), Vec::new(), engines, None));
-    }
-    if ext == ".pptx" {
-        return Ok(Document::new(name, pptx_pages(data)?, Vec::new(), Vec::new(), engines, None));
-    }
-    if ext == ".docx" {
-        return Ok(Document::new(name, chunk_text_pages(docx_paragraphs(data)?), Vec::new(), Vec::new(), engines, None));
-    }
-    if ext == ".odt" {
-        return Ok(Document::new(name, chunk_text_pages(odt_paragraphs(data)?), Vec::new(), Vec::new(), engines, None));
-    }
-    if ext == ".html" || ext == ".htm" {
-        return Ok(Document::new(name, chunk_text_pages(html_paragraphs(data)?), Vec::new(), Vec::new(), engines, None));
-    }
-    if TEXTUTIL_TYPES.contains(&ext.as_str()) {
-        return Ok(Document::new(name, chunk_text_pages(textutil_paragraphs(data, &ext)?), Vec::new(), Vec::new(), engines, None));
-    }
-    if [".txt", ".md", ".text", ""].contains(&ext.as_str()) {
-        if data.len() > MAX_TEXT_BYTES {
-            return Err("این فایل متنی خیلی بزرگ است (بیشتر از ۶۴ مگابایت).".into());
+    let pages = match ext.as_str() {
+        ".epub" => chunk_text_pages(crate::ebook::epub_paragraphs(data)?),
+        ".fb2" => chunk_text_pages(crate::ebook::fb2_paragraphs(data)?),
+        ".pptx" => pptx_pages(data)?,
+        ".docx" => chunk_text_pages(docx_paragraphs(data)?),
+        ".odt" => chunk_text_pages(odt_paragraphs(data)?),
+        ".html" | ".htm" => chunk_text_pages(html_paragraphs(data)?),
+        ".txt" | ".md" | ".text" | "" => {
+            if data.len() > MAX_TEXT_BYTES {
+                return Err("این فایل متنی خیلی بزرگ است (بیشتر از ۶۴ مگابایت).".into());
+            }
+            let text = decode_text(data);
+            if !looks_like_text(&text) {
+                return Err("این فایل متن ساده نیست. شاید پسوند نام آن اشتباه باشد.".into());
+            }
+            chunk_text_pages(split_paragraphs(&text))
         }
-        return Ok(Document::new(name, chunk_text_pages(split_paragraphs(&decode_text(data))), Vec::new(), Vec::new(), engines, None));
+        e if TEXTUTIL_TYPES.contains(&e) => chunk_text_pages(textutil_paragraphs(data, e)?),
+        _ => return Err("این نوع فایل پشتیبانی نمی\u{200c}شود. PDF، Word (doc/docx)، PowerPoint (pptx)، EPUB، FB2، RTF، ODT یا TXT باز کنید.".into()),
+    };
+    // (there are no pages to show in place of the text, as a PDF has)
+    if !pages.iter().flatten().any(|p| p.chars().any(char::is_alphanumeric)) {
+        return Err("در این فایل متنی پیدا نشد.".into());
     }
-    Err("این نوع فایل پشتیبانی نمی\u{200c}شود. PDF، Word (doc/docx)، PowerPoint (pptx)، EPUB، FB2، RTF، ODT یا TXT باز کنید.".into())
+    Ok(Document::new(name, pages, Vec::new(), Vec::new(), engines, None))
 }
 
 /// Opens user-typed text from "نوشتن متن" verbatim (preserving every line and Finglish text
