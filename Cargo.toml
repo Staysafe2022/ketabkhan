@@ -4,8 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [lib]
-# (staticlib: the iPhone app links the core as libkhana.a; the Mac and Android builds use the rlib / their own ways)
-crate-type = ["rlib", "staticlib"]
+# (the Mac and Windows apps use the rlib; android/build.sh asks for a cdylib itself)
+crate-type = ["rlib"]
 
 # Release builds (every download): no debug information, symbol names stripped (the JNI and C entry points the shells call stay
 # exported). Panics still unwind: the FFI layer catches them (src/ffi). Debug assertions are off, so the web inspector is off too.

@@ -1683,7 +1683,7 @@ impl App {
             }
             return Reply { status: 200, ctype, body, headers };
         }
-        if method == "GET" && (path == "/app.js" || path == "/lock.js" || path == "/app.css" || (cfg!(target_os = "android") && path == "/android.js") || (cfg!(target_os = "ios") && path == "/ios.js")) {
+        if method == "GET" && (path == "/app.js" || path == "/lock.js" || path == "/app.css" || (cfg!(target_os = "android") && path == "/android.js")) {
             let ctype = if path.ends_with(".js") { "text/javascript; charset=utf-8" } else { "text/css; charset=utf-8" };
             return Reply { status: 200, ctype, body: std::fs::read(web.join(&path[1..])).unwrap_or_default(), headers: Vec::new() };
         }

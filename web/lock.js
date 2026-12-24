@@ -3,7 +3,7 @@
    the touches that tell the app the reader is there.
 
    The page only shows. The app itself refuses every request while it is locked (423), so hiding this screen, or never loading this file,
-   gives nothing. The password is sent to the app and not kept here. Loaded after app.js (and the phone's android.js / ios.js). */
+   gives nothing. The password is sent to the app and not kept here. Loaded after app.js (and the phone's android.js). */
 (function () {
   const $ = id => document.getElementById(id);
   let st = { enabled: false, locked: false, wait: 0, timeout: -1 };
