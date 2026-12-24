@@ -80,8 +80,8 @@ Each file was compared with its publisher's own copy (November 2026):
 - **Voice and pronunciation models:** these are our own conversions to ONNX, so no published checksum exists for them. Their
   weights were compared number by number with the published originals (`mehdi-hf/pocket-tts-farsi-v2`,
   `mehdi-hf/Homo-GE2PE-Persian-HF`) and are equal; the files contain only standard ONNX operations, no custom code.
-- **The voice model on Android and Windows** is an 8-bit copy of the same file (its weight matrices stored as 8-bit numbers,
-  made with ONNX Runtime's own quantization tool): a quarter of the size and faster on a phone. The Mac keeps the 32-bit file.
+- **The voice model in the apps** is an 8-bit copy of the same file (its weight matrices stored as 8-bit numbers, made with
+  ONNX Runtime's own quantization tool): a quarter of the size and faster.
 - **ONNX Runtime and Vosk libraries (Mac):** the program body is identical to the publisher's download (only the code signature differs).
   ONNX Runtime is 1.23.2 on the Mac (the last that runs on macOS 13) and 1.28.0 on Android and Windows (the last checked Android
   build without usage reporting to Microsoft), each from Microsoft's own release and checked against its published checksum.

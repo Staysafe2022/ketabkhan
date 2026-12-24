@@ -40,6 +40,13 @@ done
 mkdir -p models/ocr/parisaocr-fa
 cp ocr-models/parisaocr-fa/* models/ocr/parisaocr-fa/
 cp -cRL models "$APP/Contents/Resources/models"
+# The voice model's 8-bit copy, as on phones and Windows (android/build.sh says how it is made): on an M2 Pro sound was made
+# about 1.8 times faster with about 0.6 GB less memory, and a listener heard no difference. KHANA_LM32=1 keeps the 32-bit model.
+LM8=android/prebuilt/voice8/flow_lm_step.onnx
+if [ -z "${KHANA_LM32:-}" ] && [ -f "$LM8" ]; then
+  cp "$LM8" "$APP/Contents/Resources/models/parsigo/model/onnx/flow_lm_step.onnx"
+  rm -f "$APP/Contents/Resources/models/parsigo/model/onnx/flow_lm_step.onnx.data"
+fi
 rm -f "$APP/Contents/Resources/models/parsigo/model/normalize_fa.py"
 rm -rf "$APP/Contents/Resources/models/translate"/nllb-200-*  # (the translator is Hy-MT3; the older ones are kept here to compare with)
 rm -rf "$APP/Contents/Resources/models/asr/vosk-model-small-fa-0.5/test"  # (the model's own Python example)
