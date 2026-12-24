@@ -1223,6 +1223,9 @@ if ($("batteryOptBtn")) $("batteryOptBtn").onclick = () => {
 };
 function openPanel(id) {
   if (document.body.classList.contains("locked")) return;
+  // a message from before this window must not lie over its buttons (one said with the opening stays, and one to be touched)
+  const old = $("toast");
+  if ($(id).hidden && !old.classList.contains("clickable") && performance.now() - old.dataset.at > 300) old.hidden = true;
   if ($(id).hidden) panelOpener.set(id, document.activeElement?.closest?.(".more-tools,.top-book-tools")?.querySelector("summary") || document.activeElement);
   $(id).hidden = false;
   const at = panelStack.indexOf($(id));
@@ -5632,6 +5635,7 @@ function toast(msg, onTap = null) {
   sayUi(String(msg), { after: true });
   const t = $("toast");
   t.textContent = msg;
+  t.dataset.at = performance.now();
   t.classList.toggle("clickable", typeof onTap === "function");
   t.hidden = false;
   clearTimeout(toastT);
