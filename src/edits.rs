@@ -61,7 +61,19 @@ pub fn key_of(name: &str, n_pages: usize, fingerprint: &str) -> String {
 }
 
 pub fn file_for(name: &str, n_pages: usize, fingerprint: &str) -> PathBuf {
-    crate::app::data_dir().join("edits").join(format!("{}.json", key_of(name, n_pages, fingerprint)))
+    file_in(&crate::app::data_dir().join("edits"), name, n_pages, fingerprint)
+}
+
+/// The book's own file; or, if there is none, the one of an earlier version of the app that divided the same book into a few pages
+/// more or fewer (a correction is only used where the paragraph is still the same)
+fn file_in(dir: &Path, name: &str, n_pages: usize, fingerprint: &str) -> PathBuf {
+    let at = |n: usize| dir.join(format!("{}.json", key_of(name, n, fingerprint)));
+    let own = at(n_pages);
+    if own.exists() {
+        return own;
+    }
+    let near = (1..=(n_pages / 20).max(3)).flat_map(|d| [n_pages + d, n_pages.saturating_sub(d)]);
+    near.map(at).find(|p| p.exists()).unwrap_or(own)
 }
 
 pub const MAX_PARAGRAPH_CHARS: usize = 100_000;
@@ -198,3 +210,24 @@ impl Edits {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corrections_are_found_when_the_book_has_a_few_pages_more() {
+        let dir = std::env::temp_dir().join(format!("khana-edits-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let kept = file_in(&dir, "کتاب.docx", 100, "آغاز کتاب");
+        std::fs::write(&kept, "{}").unwrap();
+        for (n, found) in [(100, true), (102, true), (96, true), (105, true), (106, false), (90, false)] {
+            assert_eq!(file_in(&dir, "کتاب.docx", n, "آغاز کتاب") == kept, found, "{n} pages");
+        }
+        assert_ne!(file_in(&dir, "کتاب.docx", 100, "آغاز دیگری"), kept);
+        assert_ne!(file_in(&dir, "دیگر.docx", 100, "آغاز کتاب"), kept);
+        // once the book has a file of its own, that one is used
+        std::fs::write(dir.join(format!("{}.json", key_of("کتاب.docx", 102, "آغاز کتاب"))), "{}").unwrap();
+        assert_ne!(file_in(&dir, "کتاب.docx", 102, "آغاز کتاب"), kept);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
