@@ -2068,7 +2068,7 @@ impl LexiconG2P {
         }
         if found.is_empty() {
             let ph = self.phonemise_marked(&text, keep_ezafe)?;
-            return Ok(if keep_ezafe && mode_is_farsi() { crate::readings::dates(crate::readings::ezafe::settle(&text, ph)) } else { ph });
+            return Ok(if keep_ezafe && mode_is_farsi() { crate::readings::dates(crate::readings::ezafe::settle(&text, crate::readings::once(&text, ph))) } else { ph });
         }
         found.sort();
         let mut parts: Vec<String> = Vec::new();
@@ -2136,7 +2136,7 @@ impl LexiconG2P {
         }
         let ph = parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
         // each piece was read without its neighbours: «مثل» is listed, and «مشک» after it saw no hair
-        let ph = if mode_is_farsi() { crate::readings::dates(crate::readings::ezafe::settle(&text, crate::readings::whole(&text, ph, &|w| self.taught(w)))) } else { ph };
+        let ph = if mode_is_farsi() { crate::readings::dates(crate::readings::ezafe::settle(&text, crate::readings::whole(&text, crate::readings::once(&text, ph), &|w| self.taught(w)))) } else { ph };
         Ok(if keep_ezafe { ph } else { ph.replace('1', "") })
     }
 

@@ -468,7 +468,7 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
     }
     // «نعل اسب»: two nouns that the model leaves apart
     if PAIRS.contains(&(key.as_str(), n1)) && !cur.ends_with(['1', 'A', 'e', 'i', 'o', 'u']) {
-        return Some(format!("{cur}e1"));
+        return Some(format!("{}e1", listed(&key, cur).unwrap_or_else(|| cur.to_string())));
     }
     match key.as_str() {
         "شدید" if bare == "Sodid" => (severe(b1) && !n1.is_empty() && !earlier.iter().any(|w| w == "شما")).then(|| "Sadid".into()),
@@ -571,7 +571,8 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
         "دور" if bare == "dure" && !n1.starts_with("دست") && (is(n1, &["من", "او", "خم", "گل", "سر", "خود", "آن‌ها", "آنها"])
             || starts(n1, &["کمر", "برکه", "زمین", "گردن", "میز", "گاری", "استخر", "قاب", "کلمه", "دنیا", "اتاق", "اطاق", "کوچه", "خاتون", "سفید", "خانه", "حیاط", "درخت", "آتش", "حوض"])) => Some("dore1".into()),
         "دور" if bare == "dur" && n1 == "و" && is(n2, &["بر", "برش", "برم", "برت", "برشان", "برمان"]) => Some("dor".into()),
-        "دورش" if bare == "duraS" && !is(b1, &["راه", "سفر"]) => Some("doraS".into()),
+        // «دورش را گرفتند», «دورش جمع شدند»: round him («از دورش»: from his far off)
+        "دورش" if (bare == "duraS" || bare == "dureS" && (n1 == "را" || starts(n1, &["جمع", "حلقه", "گشت", "گرد", "چرخ"]))) && !is(b1, &["راه", "سفر", "از"]) => Some("doraS".into()),
         "دورت" if bare == "durat" && !is(b1, &["راه", "سفر"]) => Some("dorat".into()),
         "دوری" if bare.starts_with("duri") && (starts(n1, &["پلو"]) || n1 == "طلا" || n1 == "پر" && n2 == "از") => Some(cur.replacen("duri", "dori", 1)),
         "برو" if bare == "berav" || (bare == "bero" && n1 != "یئریش") => Some("boro".into()),
@@ -698,7 +699,9 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
         // of a story; «پایایی و روایی آزمون»: that it measures what it should
         "روایی" => if is(b2, &["پایایی"]) || is(n2, &["پایایی"]) || is(n1, &["آزمون", "پرسشنامه", "پرسش\u{200c}نامه"]) { set(&keep_ezafe(cur, "ravAyi")) } else { keep("revAyi") },
         // the quince
-        "به" if b1 == "مربای" && n1.is_empty() || b1 == "و" && is(b2, &["سیب", "انار", "گلابی"]) && n1.is_empty() => set("beh"),
+        // the quince («مربای به», «به را پوست کند»), not the preposition
+        "به" if is(b1, &["مربای", "دانه\u{200c}ی", "دانهٔ", "لعاب"]) && !is(n1, &["درد", "دردنخور", "نظر", "دست", "راه", "جا", "دردبخور"]) || n1 == "را"
+            || b1 == "و" && is(b2, &["سیب", "انار", "گلابی"]) && n1.is_empty() => set("beh"),
         // the thirtieth
         "ام" if b1 == "سی" => set("?om"),
         // «مشتی حسن»: he has been to Mashhad; «مشتی سنگ» is a fistful
@@ -753,7 +756,7 @@ fn object(earlier: &[String]) -> Option<Vec<&str>> {
         return None;
     }
     // («شمشیر می‌کشد که او را بکشد»: him, not the sword)
-    let mut o: Vec<&str> = w.take(4).take_while(|w| !matches!(*w, "که" | "تا" | "اگر" | "چون" | "وقتی" | "را")).collect();
+    let mut o: Vec<&str> = w.take(4).take_while(|w| !matches!(*w, "که" | "تا" | "اگر" | "چون" | "وقتی" | "را" | "داد" | "دادند" | "دادم" | "داده" | "گفت" | "گفتند" | "خواست" | "خواستند")).collect();
     // «با این خنجر همه‌تان را»: all of you, not the dagger
     if let Some(k) = o.iter().position(|w| matches!(*w, "با" | "از" | "به" | "در" | "بر")) {
         let pointed = k > 0 && matches!(o[k - 1], "این" | "آن" | "یک" | "همین" | "همان" | "هر");
@@ -945,6 +948,29 @@ pub fn mend(words: &[String], ph: String) -> String {
         return ph;
     }
     ["melke1 mohammad", "melke mohammad", "maleke1 mohammad", "maleke mohammad", "melk mohammad", "melkmohammad"].iter().fold(ph, |p, x| p.replace(x, "malek mohammad"))
+}
+
+/// The end of a word said a second time: «درباره‌ی» "darbAreye ye", «اذان‌گو» "?azAngu gu". (Only at the very end of the
+/// reading: what a piece of a sentence is read as also counts its sounds)
+pub(crate) fn once(text: &str, ph: String) -> String {
+    let words: Vec<String> = text.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).map(str::to_string).collect();
+    let mut pw: Vec<String> = ph.split_whitespace().map(str::to_string).collect();
+    if pw.len() <= words.len() || words.iter().any(|w| core(w) == "یه") {
+        return ph;
+    }
+    let aligned = align_words(&words, &pw);
+    let before = pw.len();
+    for j in (1..pw.len()).rev() {
+        if aligned.iter().any(|x| x.1 == j) {
+            continue;
+        }
+        let (a, b) = (pw[j - 1].trim_end_matches('1'), pw[j].trim_end_matches('1'));
+        let half = aligned.iter().any(|x| x.1 == j - 1 && words[x.0].contains('\u{200c}'));
+        if a.len() > b.len() && a.ends_with(b) && (b == "ye" || b == "yeye" || half && b.len() >= 2) {
+            pw.remove(j);
+        }
+    }
+    if pw.len() < before { pw.join(" ") } else { ph }
 }
 
 /// A sentence that was read in pieces, now with all its words in sight: the look-alikes and the words their neighbours decide
