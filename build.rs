@@ -1,57 +1,18 @@
 // Builds the small native layers (CoreText, Apple Vision, CTranslate2, LAME) and links the libraries
 // copied from the Python app (vendor/lib: the same Vosk and CTranslate2 builds it uses).
-// For Android (android/build.sh) only CTranslate2's layer and LAME are built here, with the NDK;
-// CTranslate2 itself is android/build/ct2 (android/build_ct2.sh), Vosk and ONNX Runtime the
-// libraries in android/build/jniLibs.
+// CTranslate2 is for the Mac only (dictation, and an older translator a reader may add). For Android (android/build.sh)
+// only LAME is built here, with the NDK; Vosk and ONNX Runtime are the libraries in android/build/jniLibs.
 fn main() {
     let root = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let android = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android");
-    let ios = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios");
-    // Windows: no native layer (no translator, no MP3 maker yet): ONNX Runtime's onnxruntime.dll is loaded at run time
-    println!("cargo:rustc-check-cfg=cfg(ct2_native)");
-    println!("cargo:rerun-if-env-changed=KHANA_CT2_DIR");
+    // Windows: no native layer (no MP3 maker yet; the translator's engine and onnxruntime.dll are loaded at run time)
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        // the full Windows app: CTranslate2 (built as ctranslate2.dll by the GitHub build) and its small C layer; without KHANA_CT2_DIR the
-        // light app, which has no translator
-        if let Ok(dir) = std::env::var("KHANA_CT2_DIR") {
-            cc::Build::new()
-                .cpp(true)
-                .std("c++17")
-                .file("native/ct2_shim.cpp")
-                .include(root.join("vendor/ct2include"))
-                .define("_CRT_SECURE_NO_WARNINGS", None)
-                .warnings(false)
-                .compile("ct2_shim");
-            println!("cargo:rustc-link-search=native={dir}");
-            println!("cargo:rustc-link-lib=ctranslate2");
-            println!("cargo:rustc-cfg=ct2_native");
-        }
         return;
     }
     // `shell`: a phone, whose Java or Swift shell gives the folders, the models and the ONNX Runtime library at start
     println!("cargo:rustc-check-cfg=cfg(shell)");
-    if android || ios {
+    if android {
         println!("cargo:rustc-cfg=shell");
-    }
-    if ios {
-        // The iPhone: the small native layers are built here; CTranslate2 and ONNX Runtime are linked by the shell's build
-        // (ios/build.sh), so nothing is asked for here that does not exist yet.
-        cc::Build::new().file("native/typeset.c").opt_level(2).compile("typeset");
-        cc::Build::new().file("native/vision.m").flag("-fobjc-arc").warnings(false).opt_level(2).compile("vision_shim");
-        cc::Build::new()
-            .cpp(true)
-            .std("c++17")
-            .file("native/ct2_shim.cpp")
-            .include(root.join("vendor/ct2include"))
-            .warnings(false)
-            .opt_level(2)
-            .compile("ct2_shim");
-        lame(&root, false);
-        for f in ["CoreText", "Vision", "Foundation", "CoreGraphics"] {
-            println!("cargo:rustc-link-lib=framework={f}");
-        }
-        println!("cargo:rerun-if-changed=native");
-        return;
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         // The per-WebView proxy API is available only on macOS 14+. Apply a WebKit
@@ -71,30 +32,11 @@ fn main() {
         println!("cargo:rerun-if-changed=native/nowplaying.m");
     }
     if android {
-        let ct2 = root.join("android/build/ct2");
-        let mut shim = cc::Build::new();
-        shim.cpp(true)
-            .std("c++17")
-            .file("native/ct2_shim.cpp")
-            .include(root.join("android/toolchain/ct2-src/include"))
-            .cpp_link_stdlib(None)
-            .warnings(false)
-            .opt_level(2);
-        harden_android_cc(&mut shim, &root);
-        shim.compile("ct2_shim");
-        println!("cargo:rustc-link-search=native={}", ct2.display());
-        println!("cargo:rustc-link-lib=static=ctranslate2");
-        println!("cargo:rustc-link-lib=static=omp");
-        // (the NDK's C++ library inside libkhana.so: Vosk and ONNX Runtime carry their own)
-        println!("cargo:rustc-link-lib=static=c++_static");
-        println!("cargo:rustc-link-lib=static=c++abi");
         println!("cargo:rustc-link-lib=dylib=log");
         println!("cargo:rustc-link-search=native={}", root.join("android/build/jniLibs/arm64-v8a").display());
         // (16 KB pages: phones with Android 15 and newer may use them, and then load only libraries
         // aligned for them, as Vosk's and ONNX Runtime's are)
         println!("cargo:rustc-link-arg=-Wl,-z,max-page-size=16384");
-        println!("cargo:rerun-if-changed=native/ct2_shim.cpp");
-        println!("cargo:rerun-if-changed=android/build/ct2/libctranslate2.a");
         lame(&root, true);
         return;
     }

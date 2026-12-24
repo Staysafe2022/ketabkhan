@@ -119,7 +119,7 @@ mod imp {
     }
 }
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(target_os = "android")]
 mod imp {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};

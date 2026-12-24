@@ -222,7 +222,7 @@
 <div id="caption" aria-hidden="true" hidden></div>
 
 <nav class="dock" id="docTools" aria-label="خواندن، صفحه و سرعت" hidden>
-  <div class="reading-context"><span id="readingState" role="status" aria-live="polite">آماده‌ی خواندن</span><span id="readingTip">برای شروع از هر جا، روی یک جمله بزنید.</span><span id="bookTime" class="book-time" hidden></span><div class="quick-voice"><select id="dockVoice" aria-label="صدای خواندن" hidden></select><button type="button" id="dockVoiceBtn" aria-haspopup="dialog" aria-expanded="false" aria-label="انتخاب مدل صدا"><svg class="qv-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="dockVoiceName">مدل صدا</span><span id="dockVoiceTag" class="qv-tag"></span><svg class="qv-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" id="sleepBtn" class="sleep-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="sleepMenu" title="خواندن پس از مدتی که انتخاب می‌کنید، آرام قطع می‌شود"><svg class="qv-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span id="sleepLabel">تایمر خواب</span></button></div></div>
+  <div class="reading-context"><span id="readingState" role="status" aria-live="polite">آماده‌ی خواندن</span><span id="readingTip">برای شروع از هر جا، روی یک جمله بزنید.</span><span id="bookTime" class="book-time" hidden></span><div class="quick-voice"><button type="button" id="dockVoiceBtn" aria-haspopup="dialog" aria-expanded="false" aria-label="انتخاب مدل صدا"><svg class="qv-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="dockVoiceName">مدل صدا</span><span id="dockVoiceTag" class="qv-tag"></span><svg class="qv-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" id="sleepBtn" class="sleep-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="sleepMenu" title="خواندن پس از مدتی که انتخاب می‌کنید، آرام قطع می‌شود"><svg class="qv-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span id="sleepLabel">تایمر خواب</span></button></div></div>
   <div id="pageControls" class="pager" role="group" aria-label="انتخاب صفحه">
     <div class="pg-position">
       <input id="pageInput" type="text" inputmode="numeric" enterkeyhint="go" dir="ltr" value="۱" aria-label="شماره‌ی صفحه">
@@ -953,20 +953,6 @@
     <div class="field"><input type="password" id="pwInput" aria-label="رمز PDF" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" dir="ltr"></div>
     <div class="inline">
       <button type="button" class="primary" id="pwOk">باز کردن</button>
-      <button type="button" data-close>انصراف</button>
-    </div>
-  </div>
-</div>
-
-<!-- editing a paragraph: a window of its own, with a large box (the keyboard does not hide it) -->
-<div class="panel" id="paraPanel" hidden>
-  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="paraTitle">
-    <div class="panel-head"><h2 id="paraTitle">ویرایش این بند</h2><button type="button" data-close>بستن</button></div>
-    <textarea id="paraText" dir="auto" aria-label="متن این بند" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
-    <span class="hint">برای بند جدید، متن را با کلید Enter به چند خط تقسیم کنید.</span>
-    <div class="inline">
-      <button type="button" class="primary" id="paraSave">ذخیره</button>
-      <button type="button" id="paraDel">حذف این بند</button>
       <button type="button" data-close>انصراف</button>
     </div>
   </div>

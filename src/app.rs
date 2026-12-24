@@ -356,10 +356,6 @@ impl Speech {
         self.busy.1.notify_all();
     }
 
-    pub fn synthesize_in_order(&self, text: &str, voice_id: &str, speed: f64, quick: bool, order: Option<u64>, cancel: &(dyn Fn() -> bool + Sync)) -> Result<(Vec<f32>, usize), String> {
-        self.synthesize_with_lexicon(text, voice_id, speed, quick, order, None, ("", ""), cancel)
-    }
-
     pub fn synthesize_with_lexicon(&self, text: &str, voice_id: &str, speed: f64, quick: bool, order: Option<u64>, extra_lex: Option<(String, String)>, (before, after): (&str, &str), cancel: &(dyn Fn() -> bool + Sync)) -> Result<(Vec<f32>, usize), String> {
         if cancel() {
             return Err("cancelled".to_string());
@@ -1655,8 +1651,6 @@ impl App {
             let html = std::fs::read_to_string(web.join("index.html")).unwrap_or_default().replace("__KHANA_TOKEN__", &self.token);
             #[cfg(target_os = "android")]
             let html = html.replace("<script src=\"app.js\"></script>", "<script src=\"app.js\"></script>\n<script src=\"android.js\"></script>");
-            #[cfg(target_os = "ios")]
-            let html = html.replace("<script src=\"app.js\"></script>", "<script src=\"app.js\"></script>\n<script src=\"ios.js\"></script>");
             return Reply {
                 status: 200,
                 ctype: "text/html; charset=utf-8",
@@ -2275,15 +2269,6 @@ impl App {
                 let ed = d.edits.lock().unwrap();
                 Ok(reply_json(&json!({"edits": ed.paras.len() + ed.words.len(), "canUndo": d.edit_undo.lock().unwrap().is_some(), "words": ed.words.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>()})))
             }
-            "title_get" => {
-                let d = self.doc(q)?;
-                Ok(reply_json(&json!({"title": d.spoken_title(self.opts(q))})))
-            }
-            "profile_get" | "profile_post" => {
-                let p: Vec<f64> = tts::PROFILE.iter().map(|x| if route == "profile_post" { x.swap(0, Ordering::Relaxed) } else { x.load(Ordering::Relaxed) } as f64 / 1e9).collect();
-                Ok(reply_json(&json!({"voice_model": p[0], "sound_decoder": p[1], "checks": p[2], "listening": p[3], "pieces": p[4] * 1e9, "takes": p[5] * 1e9, "listen_now": tts::LISTEN.load(Ordering::Relaxed),
-                                     "speed_seen": *READ_SPEED.lock().unwrap()})))
-            }
             "power_post" => {
                 let pct = q.get("percent").and_then(|v| v.parse::<u8>().ok()).unwrap_or(100);
                 tts::set_power(pct, q.get("charging").is_some_and(|v| v == "1"));
@@ -2656,15 +2641,6 @@ impl App {
                 let saved = saved.ok_or_else(|| ApiError::NotFound("فایل پیدا نشد.".into()))?;
                 crate::platform::reveal(&saved);
                 Ok(reply_json(&json!({"ok": true})))
-            }
-            "download_get" => {
-                let j = self.jobs.lock().unwrap().get(q.get("id").map(|s| s.as_str()).unwrap_or("")).cloned();
-                let j = j.filter(|j| *j.status.lock().unwrap() == "done").ok_or_else(|| ApiError::NotFound("فایل MP3 آماده نیست.".into()))?;
-                let p = j.path.lock().unwrap().clone().ok_or_else(|| ApiError::NotFound("فایل MP3 آماده نیست.".into()))?;
-                let data = std::fs::read(p).map_err(|e| ApiError::Internal(e.to_string()))?;
-                let ascii: String = j.filename.chars().map(|c| if c.is_ascii_alphanumeric() || " ._-".contains(c) { c } else { '_' }).collect();
-                Ok(Reply { status: 200, ctype: "audio/mpeg", body: data,
-                    headers: vec![("Content-Disposition".into(), format!("attachment; filename=\"{ascii}\""))] })
             }
             _ => Err(ApiError::NotFound("not found".into())),
         }

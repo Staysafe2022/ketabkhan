@@ -18,7 +18,7 @@ pub struct Line {
     pub bot: f64,
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(target_os = "macos")]
 pub fn vision_lines(gray: &[u8], w: usize, h: usize) -> Vec<Line> {
     let Some(s) = crate::ffi::vision::recognize(gray, w, h) else { return Vec::new() };
     let mut out = Vec::new();
@@ -945,7 +945,7 @@ pub struct Trace {
     pub whole_positions: Vec<Line>,
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+#[cfg(not(target_os = "macos"))]
 pub fn ocr_gray_traced(gray: &[u8], w: usize, h: usize, tr: &mut Trace) -> Vec<String> {
     ocr_found_lines(gray, w, h, tr)
 }
@@ -1116,7 +1116,7 @@ fn read_box_with_margin(gray: &[u8], w: usize, h: usize, l: &Line, include_neigh
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(target_os = "macos")]
 pub fn ocr_gray_traced(gray: &[u8], w: usize, h: usize, tr: &mut Trace) -> Vec<String> {
     let mut lines = vision_lines(gray, w, h);
     for l in lines.iter_mut() {

@@ -1,5 +1,5 @@
-//! The Windows app has no translator yet: the same names as ffi/ct2.rs, and a model that never loads (the page then offers no
-//! translation, as in the light Android version).
+//! Where CTranslate2 is not built (Android, Windows): the same names as ffi/ct2.rs, and models that never load. Those apps
+//! translate with llama.cpp (ffi/llm.rs) and have no dictation.
 
 use std::path::Path;
 
@@ -14,7 +14,7 @@ pub struct Translator(());
 
 impl Translator {
     pub fn load(_dir: &Path, _threads: usize) -> Result<Translator, String> {
-        Err("translation is not in the Windows app yet".into())
+        Err("this kind of translator is for the Mac app".into())
     }
 
     pub fn translate(&mut self, _lines: &str, _target_prefix: &str, _o: &Options) -> Option<String> {

@@ -5,13 +5,13 @@ use crate::phon::pronounce_word;
 use crate::pyre::*;
 use crate::vocab::{asr_dir, english_ph};
 use std::collections::HashMap;
-#[cfg(not(any(target_os = "ios", windows)))]
+#[cfg(not(windows))]
 use crate::ffi::vosk::SharedModel;
 use std::sync::OnceLock;
 
 pub const HEARD_MIN: f64 = 0.75;
 
-#[cfg(not(any(target_os = "ios", windows)))]
+#[cfg(not(windows))]
 fn model() -> Option<&'static vosk::Model> {
     static M: OnceLock<Option<SharedModel>> = OnceLock::new();
     M.get_or_init(|| {
@@ -26,7 +26,7 @@ fn model() -> Option<&'static vosk::Model> {
     .map(|m| &m.0)
 }
 
-#[cfg(any(target_os = "ios", windows))]
+#[cfg(windows)]
 fn model() -> Option<&'static ()> {
     None
 }
@@ -39,12 +39,12 @@ fn skeleton_fa(text: &str) -> String {
     split_ws(text).iter().map(|w| sub(r"[aeoiuAy?\-]", "", &pronounce_word(w))).collect()
 }
 
-#[cfg(any(target_os = "ios", windows))]
+#[cfg(windows)]
 pub fn transcribe16(_pcm: &[i16], _grammar: Option<&[String]>) -> String {
     String::new()
 }
 
-#[cfg(not(any(target_os = "ios", windows)))]
+#[cfg(not(windows))]
 pub fn transcribe16(pcm: &[i16], grammar: Option<&[String]>) -> String {
     let Some(m) = model() else { return String::new() };
     // A plain recognizer is borrowed from a small pool and reset after use: building a new one costs more than
@@ -76,7 +76,7 @@ pub fn transcribe16(pcm: &[i16], grammar: Option<&[String]>) -> String {
 }
 
 /// Ready plain recognizers (at most one per worker that listened at the same time; see transcribe16).
-#[cfg(not(any(target_os = "ios", windows)))]
+#[cfg(not(windows))]
 static RECOGNIZERS: std::sync::Mutex<Vec<vosk::Recognizer>> = std::sync::Mutex::new(Vec::new());
 
 pub fn heard_score(phonemes: &str, speech: &[f32], rate: usize) -> (Option<f64>, Vec<String>) {

@@ -17,7 +17,7 @@ args = argparse.ArgumentParser()
 args.add_argument("serial"); args.add_argument("--apk"); args.add_argument("--only", default=""); args.add_argument("--shots"); args.add_argument("--update-from")
 A = args.parse_args()
 ADB = os.environ.get("ADB") or os.path.expanduser("~/Library/Android/sdk/platform-tools/adb")
-TMP = pathlib.Path(tempfile.mkdtemp(prefix="khana-android-"))
+TMP = pathlib.Path(tempfile.mkdtemp(prefix="ketab-android-"))  # (not «khana-»: the app clears such temporary files when it starts)
 PORT = 9477
 LONGEST = 240  # seconds for one answer of the page: a page behind another window stands still, and would be waited for without end
 

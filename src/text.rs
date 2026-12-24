@@ -1189,7 +1189,8 @@ fn caption_block(page: &[String], foot: bool) -> Option<usize> {
     None
 }
 
-pub fn join_across_pages_with_boxes(
+#[cfg(test)]
+fn join_across_pages_with_boxes(
     pages: Vec<Vec<String>>,
     boxes: Vec<Vec<Vec<[f64; 5]>>>,
 ) -> (Vec<Vec<String>>, Vec<Vec<Vec<[f64; 5]>>>) {
@@ -2145,7 +2146,8 @@ pub fn mend_reversed_numbers(pages: &mut [Vec<LayoutItem>]) -> usize {
     turned
 }
 
-pub fn paragraphs_from_layout(items: &[LayoutItem], page_h: f64) -> Vec<String> {
+#[cfg(test)]
+fn paragraphs_from_layout(items: &[LayoutItem], page_h: f64) -> Vec<String> {
     paragraphs_from_lines(&layout_lines(items, page_h))
 }
 

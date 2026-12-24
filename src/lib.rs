@@ -38,7 +38,7 @@ pub mod mac;
 pub mod platform;
 pub mod private_fs;
 pub mod vault;
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(target_os = "android")]
 pub mod android;
 pub mod engines;
 #[allow(unsafe_code)]

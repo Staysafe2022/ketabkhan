@@ -6,7 +6,8 @@
 # Needs target/release/khana-cli (cargo build --release), the models and the libraries. Uses empty folders of its own, no real data.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-W=$(mktemp -d "${TMPDIR:-/tmp}/khana-screens.XXXXXX"); pids=()
+# (not a name beginning «khana-»: the app clears such temporary files when it starts, and another test's folder with them)
+W=$(mktemp -d "${TMPDIR:-/tmp}/ketab-screens.XXXXXX"); pids=()
 trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null; wait 2>/dev/null; rm -rf "$W"' EXIT
 [ -z "${KHANA_TEST_SHOTS:-}" ] || mkdir -p "$KHANA_TEST_SHOTS" || exit 2
 swiftc -O tests/screens/run.swift -o "$W/run" || exit 2

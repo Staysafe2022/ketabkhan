@@ -85,8 +85,8 @@ Each file was compared with its publisher's own copy (November 2026):
 - **ONNX Runtime and Vosk libraries (Mac):** the program body is identical to the publisher's download (only the code signature differs).
   ONNX Runtime is 1.23.2 on the Mac (the last that runs on macOS 13) and 1.28.0 on Android and Windows (the last checked Android
   build without usage reporting to Microsoft), each from Microsoft's own release and checked against its published checksum.
-- **CTranslate2 4.9.4:** on the Mac the library of the publisher's PyPI package (only its own name and the signature are changed); on
-  Android built from the publisher's source, tag v4.9.4. Windows has had none since it translates with llama.cpp.
+- **CTranslate2 4.9.4** (Mac only): the library of the publisher's PyPI package (only its own name and the signature are changed).
+  The Android and Windows apps carry none: they translate with llama.cpp.
 
 [`MODELS.sha256`](MODELS.sha256) lists the SHA-256 of every model file and ready-made library in the apps, so anyone can check that a
 download carries exactly these files. Model files are data (numbers and tables); the app does not run code from them.

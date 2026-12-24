@@ -315,7 +315,6 @@ async function restartNow(gen, reason = "") {
 function syncVoiceUI() {
   const cur = S.settings.voice;
   $("voice").value = cur;
-  $("dockVoice").value = cur;
   const v = (S.voices || []).find(x => x.id === cur);
   if ($("dockVoiceName")) $("dockVoiceName").textContent = v ? v.name : "مدل صدا";
   if ($("dockVoiceTag")) $("dockVoiceTag").textContent = "";
@@ -348,7 +347,6 @@ function selectVoice(id, restart = true) {
   }
 }
 $("voice").onchange = e => selectVoice(e.target.value);
-$("dockVoice").onchange = e => selectVoice(e.target.value);
 if ($("dockVoiceBtn")) {
   $("dockVoiceBtn").onclick = () => {
     syncVoiceUI();
@@ -618,8 +616,6 @@ function fillVoices(voices) {
     return opts ? `<optgroup label="${label}">${opts}</optgroup>` : "";
   }).join("");
   if (!voices.some(v => v.id === S.settings.voice) && voices[0]) S.settings.voice = voices[0].id;
-  // the same list on the reading bar, so the voice can be changed without opening Settings
-  $("dockVoice").innerHTML = $("voice").innerHTML;
   renderVoiceCards($("voiceCards"), false);
   renderVoiceCards($("voicePanelCards"), true);
   if (typeof renderMultiVoiceExport === "function") renderMultiVoiceExport();
@@ -5728,8 +5724,6 @@ async function leaveParagraph() {
   try { await lastSave; } catch (e) { /* (sendEdit has said so) */ }
 }
 
-// editing a paragraph: a window with a large box, over the page
-let editing = { shown: null };
 // editing in the page itself: in edit mode every paragraph is a box to type in (select, type, Delete, paste work as in any editor);
 // leaving a paragraph saves it (all text removed: the paragraph is taken out)
 function armParagraphs() {
@@ -5767,14 +5761,6 @@ $("textView").addEventListener("keydown", e => {
   const p = e.target.closest && e.target.closest("p[data-i]");
   if (S.editing && p && e.key === "Escape") { p.textContent = p.dataset.shown; p.blur(); }
 });
-$("paraSave").onclick = async () => {
-  if (editing.shown == null) return;
-  if (await sendEdit({ kind: "paragraph", shown: editing.shown, text: $("paraText").value })) $("paraPanel").hidden = true;
-};
-$("paraDel").onclick = async () => {
-  if (editing.shown == null || !await askConfirm("این بند حذف شود؟")) return;
-  if (await sendEdit({ kind: "paragraph", shown: editing.shown, text: "" })) $("paraPanel").hidden = true;
-};
 function openWordEditor(from) {
   const position = currentPiece();
   pronunciation.resume = reader.active && position && position.page === S.page

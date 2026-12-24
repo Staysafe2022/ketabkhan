@@ -2,7 +2,7 @@
 # Builds the new Android app (arm64 phones, Android 8 or newer).
 # No Gradle: the Rust core (libkhana.so) with cargo and the NDK, the Kotlin shell with kotlinc and R8,
 # the APK with aapt2, zipalign and apksigner. Everything it uses is in android/toolchain (JDK 17, Kotlin 2.4.0,
-# Android SDK platform 37 and build-tools 35, NDK r27c, CTranslate2 4.9.4's source); nothing is fetched while building.
+# Android SDK platform 37 and build-tools 35, NDK r27c); nothing is fetched while building.
 # Reproducible, as GrapheneOS builds its apps: the same sources and toolchain give the same APK, byte
 # for byte (fixed times, a sorted order of the added files, no build paths in the Rust code; R8,
 # aapt2 and the v2/v3 signature are deterministic). The signing key stays outside the APK.
@@ -43,9 +43,7 @@ if [ -n "${KHANA_PUBLIC:-}" ]; then
   fi
 fi
 
-# 1. CTranslate2 (once)
-[ -f "$OUT/ct2/libctranslate2.a" ] || "$HERE/build_ct2.sh"
-# and the engine of the Hy-MT3 translator (compiled again only where its source changed); the Lite app has no translator
+# 1. the engine of the Hy-MT3 translator (compiled again only where its source changed); the Lite app has no translator
 rm -f "$OUT/jniLibs/arm64-v8a/"libkhana_llm_*.so
 if [ -z "${KHANA_LITE:-}" ]; then
   bash "$ROOT/tools/build_llm.sh" android

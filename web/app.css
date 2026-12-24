@@ -3133,7 +3133,7 @@
     width: min(calc(100% - 16px), clamp(440px, 72vw, 1140px));
   }
   #typePanel .field { display: flex; flex-direction: column; }
-  #typeText, #paraText {
+  #typeText {
     width: 100%;
     font-family: var(--font);
     font-weight: var(--book-weight, 400);
@@ -3144,7 +3144,6 @@
     resize: vertical;
   }
   #typeText { min-height: clamp(220px, 46vh, 720px); }
-  #paraText { min-height: 38vh; max-height: 55vh; }
   .edit-context {
     margin: 0;
     padding: 10px 12px;
@@ -3220,7 +3219,7 @@
     font-size: calc(15px * var(--ui-scale));
     line-height: 1.95;
   }
-  .guide-card ul, .verify-steps, .verify-list, .shortcut-list {
+  .guide-card ul, .shortcut-list {
     margin: 4px 0;
     padding-inline-start: 22px;
     display: grid;

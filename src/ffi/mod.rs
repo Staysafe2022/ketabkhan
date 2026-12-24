@@ -4,7 +4,7 @@
 //!
 //! What is still native, and why (none of it can reach the network):
 //! - LAME, the MP3 encoder (vendor/lame);
-//! - CTranslate2 (translation, dictation) through native/ct2_shim.cpp, llama.cpp's core (the Hy-MT3 translator) through
+//! - CTranslate2 (on the Mac: dictation, and an older translator a reader may add) through native/ct2_shim.cpp, llama.cpp's core (the Hy-MT3 translator) through
 //!   native/llm_shim.cpp, and ONNX Runtime (the voice, OCR);
 //! - Apple Vision (OCR) through native/vision.m, IOKit (keeping the Mac awake) and CoreText (the
 //!   translated PDF, native/typeset.c): Apple's own system frameworks, with no Rust versions.
@@ -17,15 +17,13 @@
 //! handle is owned by one Rust value that frees it exactly once (Drop). `wipe` overwrites a book's text and pictures before their
 //! memory is given back.
 
-#[cfg(any(not(windows), ct2_native))]
+#[cfg(target_os = "macos")]
 pub mod ct2;
-#[cfg(all(windows, not(ct2_native)))]
+#[cfg(not(target_os = "macos"))]
 #[path = "ct2_stub.rs"]
 pub mod ct2;
 #[cfg(target_os = "android")]
 pub mod jni;
-#[cfg(target_os = "ios")]
-pub mod cabi;
 #[cfg(not(windows))]
 pub mod lame;
 #[cfg(windows)]
@@ -43,9 +41,9 @@ pub mod power;
 #[path = "power_win.rs"]
 pub mod power;
 pub mod typeset;
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(target_os = "macos")]
 pub mod vision;
-#[cfg(not(any(target_os = "ios", windows)))]
+#[cfg(not(windows))]
 pub mod vosk;
 #[cfg(windows)]
 pub mod winmenu;
