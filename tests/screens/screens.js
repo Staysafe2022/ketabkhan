@@ -409,6 +409,14 @@ window.runScreenTests = async function (options = {}) {
   });
 
   /* ---------------- a PDF ---------------- */
+  test("a voice's sample stopped just as it begins: nothing is said of it", async () => {
+    await home();
+    const a = el("audio"), whole = HTMLMediaElement.prototype.play;
+    el("toast").hidden = true;
+    a.play = function () { const p = whole.call(this); this.pause(); return p; }; // (as when another button is pressed at that moment)
+    try { await previewVoice(S.settings.voice); } finally { delete a.play; }
+    check(el("toast").hidden, "it says: " + el("toast").textContent);
+  });
   test("a PDF: its text, its picture, zoom and turning", async () => {
     await home(); await setSetting("autoPlay", false);
     const file = await (await api("/books/samad-05.pdf")).blob();

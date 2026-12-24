@@ -34,6 +34,8 @@ async function api(path, opts = {}) {
 }
 const jget = async p => (await api(p)).json();
 const jpost = async (p, body) => (await api(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+// A sound stopped just as it begins is no fault, though the browser then refuses play(), in its own English words.
+const playSound = a => a.play().catch(e => { if (e.name !== "AbortError") throw new Error("پخش صدا انجام نشد."); });
 
 const S = { settings: {}, voices: [], doc: null, page: 1, view: "text", paras: [], loadSeq: 0 };
 // The last «close» sent to the app. The next book waits until it is answered: coming late, it shut the book opened after it (an empty page).
@@ -558,7 +560,7 @@ async function previewVoice(voiceId, btn) {
   if (btn) { btn.disabled = true; btn.textContent = "…"; }
   try {
     const url = await ttsUrl("سلام. من کتاب‌خوان هستم و متن فارسی را برای شما می‌خوانم.", voiceId);
-    stopReading(); const a = $("audio"); a.src = url; await a.play();
+    stopReading(); const a = $("audio"); a.src = url; await playSound(a);
   } catch (e) { toast(e.message); } finally { if (btn) { btn.disabled = false; btn.textContent = prev; } }
 }
 $("preview").onclick = () => previewVoice(S.settings.voice, $("preview"));
@@ -811,7 +813,7 @@ async function sayWord(text, spelling = "", btn = null) {
     } catch (_) {
       const u = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
       audio.src = u;
-      await audio.play();
+      await playSound(audio);
     }
   } catch (e) { toast(e.message || "پخش صدا انجام نشد."); }
   finally { if (btn) { btn.disabled = false; btn.textContent = prevLabel; } }
@@ -1821,7 +1823,7 @@ const SHELF = [
   ["۱۳۴۵", [["سخنی درباره‌ی درس تاریخ", "samad-29.pdf", 17, "اردیبهشت ۱۳۴۵"], ["کچل کفترباز", "samad-04.pdf", 22, "۱۳۴۵"]]],
   ["۱۳۴۶", [["اولدوز و عروسک سخنگو", "samad-03.pdf", 53, "پاییز ۱۳۴۶"], ["پسرک لبوفروش", "samad-05.pdf", 9, "آذر ۱۳۴۶"], ["افسانه‌ی محبت", "samad-24.pdf", 16, "زمستان ۱۳۴۶"], ["ماهی سیاه کوچولو", "samad-01.pdf", 24, "زمستان ۱۳۴۶"]]],
   ["۱۳۴۷", [["نامه به ایرج افشار", "samad-40.pdf", 2, "احتمالاً فروردین ۱۳۴۷"], ["افسانه‌های آذربایجان، جلد دوم", "samad-36.pdf", 217, "اردیبهشت ۱۳۴۷"], ["به‌دنبال فلک", "samad-18.pdf", 5, "۱۳۴۷"], ["بز ریش‌سفید", "samad-19.pdf", 6, "۱۳۴۷"], ["ادبیات کودکان", "samad-11.pdf", 5, "اردیبهشت ۱۳۴۷"], ["پوست نارنج", "samad-15.pdf", 10, "مرداد ۱۳۴۷"], ["یک هلو و هزار هلو", "samad-22.pdf", 25, "تابستان ۱۳۴۷"], ["۲۴ ساعت در خواب و بیداری", "samad-23.pdf", 48, "تابستان ۱۳۴۷"], ["کوراوغلو و کچل‌حمزه", "samad-06.pdf", 57, "تابستان ۱۳۴۷"], ["نیشخندها و ریشخندها", "samad-27.pdf", 35, "۱۳۴۳ تا ۱۳۴۷"], ["چند حرف درباره‌ی شناخت", "samad-25.pdf", 39, "۱۳۴۴ تا ۱۳۴۷"], ["هنر و ادبیات", "samad-26.pdf", 85, "۱۳۴۴ تا ۱۳۴۷"], ["نامه‌های صمد بهرنگی", "samad-37.pdf", 144, "نامه‌ها تا ۱۳۴۷"], ["آذربایجان در جنبش مشروطه", "samad-32.pdf", 28, "چاپ آذر ۱۳۴۷"]]],
-  ["تاریخ نوشتن معلوم نیست", [["سرگذشت دومرول دیوانه‌سر", "samad-07.pdf", 18, "چاپ ۱۳۴۸"], ["پیرزن و جوجه طلایی‌اش", "samad-08.pdf", 6, "چاپ ۱۳۴۸"], ["دو گربه روی دیوار", "samad-09.pdf", 5, "چاپ ۱۳۴۸"], ["سرگذشت دانه‌ی برف", "samad-10.pdf", 4, "چاپ ۱۳۴۸"], ["مجموعه مقاله‌ها (اسکن)", "samad-34.pdf", 306, "چاپ تیر ۱۳۴۸"], ["شش مقاله درباره‌ی شناخت و تاریخ", "samad-30.pdf", 110, "گزیده، بی‌تاریخ"], ["مزارات متبرکه‌ی تبریز", "samad-38.pdf", 11, "با بهروز دهقانی"]]],
+  ["تاریخ نوشتن معلوم نیست", [["سرگذشت دومرول دیوانه‌سر", "samad-07.pdf", 18, "چاپ ۱۳۴۸"], ["پیرزن و جوجه طلایی‌اش", "samad-08.pdf", 6, "چاپ ۱۳۴۸"], ["دو گربه روی دیوار", "samad-09.pdf", 5, "چاپ ۱۳۴۸"], ["سرگذشت دانه‌ی برف", "samad-10.pdf", 4, "چاپ ۱۳۴۸"], ["مجموعه مقاله‌ها (اسکن)", "samad-34.pdf", 306, "چاپ تیر ۱۳۴۸"], ["شش مقاله درباره‌ی شناخت و تاریخ", "samad-30.pdf", 110, "گزیده، بی‌تاریخ"], ["مزارات متبرکه‌ی تبریز", "samad-38.pdf", 12, "با بهروز دهقانی"]]],
 ];
 // His friends' books, on a row of their own, grouped by writer (their dates of writing are not known)
 const FRIENDS = [
@@ -5434,7 +5436,7 @@ async function libTogglePlayPause() {
     libPoll();
   } else {
     const au = $("libAudio");
-    if (au.paused) await au.play();
+    if (au.paused) await playSound(au);
     else au.pause();
   }
 }
@@ -5572,7 +5574,7 @@ async function libShow() {
           au.defaultPlaybackRate = libSpeed;
           au.playbackRate = libSpeed;
           renderLibNowPlaying(f.name, 0, Math.round((f.seconds || 0) * 1000), false);
-          await au.play();
+          await playSound(au);
         }
       } catch (e) { libPendingUntil = 0; renderLibNowPlaying("", 0, 0, true); toast(e.message); } finally { play.disabled = false; }
     };

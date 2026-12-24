@@ -2670,6 +2670,22 @@ mod tests {
         assert!(android.contains(&format!("android:versionName=\"{APP_VERSION}\"")), "android/AndroidManifest.xml");
     }
 
+    /// The shelf says of each book how many pages it has: as many as its file holds.
+    #[test]
+    fn the_shelf_counts_its_books_pages() {
+        let (page, books) = (include_str!("../web/app.js"), std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/books"));
+        let number = |s: &str| s.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse::<usize>().ok());
+        let mut seen = 0;
+        for f in std::fs::read_dir(&books).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|f| f.ends_with(".pdf")) {
+            let said = page.split(&format!("\"{f}\", ")).nth(1).and_then(number).unwrap_or_else(|| panic!("{f} is not on the shelf"));
+            // (the page tree of the whole document has the largest count)
+            let holds = String::from_utf8_lossy(&std::fs::read(books.join(&f)).unwrap()).split("/Count").skip(1).filter_map(|s| number(s.trim_start())).max().unwrap();
+            assert_eq!(said, holds, "{f}");
+            seen += 1;
+        }
+        assert!(seen >= 40, "only {seen} books");
+    }
+
     #[test]
     fn a_job_that_crashes_ends_as_failed() {
         let job = std::sync::Arc::new(super::Job::new("a.mp3".into(), "d".into(), 1, 1));
