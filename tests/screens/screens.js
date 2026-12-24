@@ -539,6 +539,34 @@ window.runScreenTests = async function (options = {}) {
     try { document.dispatchEvent(new Event("visibilitychange")); await until(() => !mic.on() && !rec, "the microphone stays on", 2500); } finally { delete document.hidden; document.dispatchEvent(new Event("visibilitychange")); }
     check(/متوقف شد/.test(el("myStatus").textContent), "nothing is said of it: " + el("myStatus").textContent); await shut("settings");
   }));
+  if (options.reading !== false) test("editing by voice: its microphone goes off when its button is pressed again, the book is shut or a window is opened", async () => withMicrophone(async mic => {
+    const ends = { "its button": () => el("voiceBtn").onclick(), "the book shut": () => closeCurrentDoc(false, ""), "a window opened": () => openPanel("settings") };
+    for (const [what, end] of Object.entries(ends)) {
+      await book(3); el("voiceBtn").onclick(); await until(() => mic.on(), "it listens", 20000); await wait(150); end();
+      await until(() => !mic.on() && !voiceBusy, what + ": the microphone stays on", 2500); check(el("voiceStatus").hidden, what + ": the bubble stays");
+      await wait(600); check(!mic.on(), what + ": the microphone goes on again");
+      if (!el("settings").hidden) await shut("settings");
+    }
+    // ended while it is still speaking: it does not begin to listen
+    await book(3); el("voiceBtn").onclick(); await wait(30); el("voiceBtn").onclick(); await until(() => !voiceBusy, "it ends", 20000); check(!mic.on(), "it listens all the same");
+  }));
+  // (the whole talk, with the answers given here instead of by a microphone: nothing is spoken and nothing is heard)
+  test("editing by voice: «yes» changes the book, «no» changes nothing, and a talk that ends early leaves all as it was", async () => {
+    const spoken = speakWait, heard = listenOnce, read = readFrom, said = []; let answers = [];
+    speakWait = async m => { said.push(m); }; readFrom = () => {};
+    listenOnce = async (ms, mode, quiet, opts) => { const a = answers.shift(); if (a === undefined) throw new Error("asked once too often: " + said.join(" | ")); if (a === "end") { el("voiceBtn").onclick(); check(opts.over(), "its button does not end it"); throw new Error("ended"); } return { text: "", cmd: null, yes: false, ...a }; };
+    const talk = async (...a) => { answers = a; said.length = 0; await voiceEdit(); check(!voiceBusy && !answers.length, "it is not over: " + said.join(" | ")); };
+    try {
+      await book(3); const page = () => S.paras.join("\n"), was = page(), words = () => JSON.stringify(S.settings.lexicon || {}), lex = words(); check(was.includes("پیرمرد"), "the book's words: " + was);
+      await talk({ cmd: "replace" }, { text: "پیرمرد" }, { text: "پیرزن" }, { text: "نه" }); same(page(), was, "after «no»");
+      await talk({ cmd: "replace" }, { text: "پیرمرد" }, { text: "پیرزن" }, { yes: true }); same(page(), was.replaceAll("پیرمرد", "پیرزن"), "after «yes»");
+      await el("edUndo").onclick(); await until(() => page() === was, "the old text");
+      await talk({ text: "؟" }, { text: "؟" }); check(said.at(-1) === "متوجه نشدم.", "not understood: " + said.join(" | "));
+      await talk({ cmd: "say" }, { text: "پیرمرد" }, { text: "پیرِمرد" }, { text: "نه" }); same(words(), lex, "the pronunciations after «no»");
+      await talk({ cmd: "say" }, { text: "پیرمرد" }, { text: "پیرِمرد" }, "end"); same(words(), lex, "the pronunciations after a talk that ended early"); check(el("voiceStatus").hidden, "the bubble stays");
+      await talk({ cmd: "say" }, { text: "پیرمرد" }, { text: "پیرِمرد" }, { yes: true }); check(words() !== lex, "the pronunciation is not kept"); await saveLexicon(JSON.parse(lex));
+    } finally { speakWait = spoken; listenOnce = heard; readFrom = read; }
+  });
   test("Back: «no» to a question, then the windows one by one, then nothing", async () => {
     await home(); openPanel("settings"); openPanel("helpPanel"); await wait(30);
     let said = "nothing"; askConfirm("آزمایش").then(v => { said = v; }); await wait(30);

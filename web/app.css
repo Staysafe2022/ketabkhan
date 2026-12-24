@@ -2041,6 +2041,7 @@
     text-align: center;
     box-shadow: var(--elev);
     white-space: pre-line;
+    pointer-events: none;   /* (it only says something: what lies under it can still be pressed) */
   }
 
   .fixbtn {

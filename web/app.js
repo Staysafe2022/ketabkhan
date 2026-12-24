@@ -1038,7 +1038,7 @@ if ($("pronMic")) $("pronMic").onclick = async () => {
   try {
     if ($("pronMicUse")) $("pronMicUse").hidden = true;
     const result = await listenOnce(12000, "free", 1.35, {
-      quiet: true, window: "pronPanel",
+      quiet: true, over: () => $("pronPanel").hidden,
       query: "&word=" + encodeURIComponent(pronunciation.word),
       sending: () => { status.textContent = "می‌سنجم چه گفتید…"; },
     });
@@ -1577,7 +1577,7 @@ $("pairsGo").onclick = () => pairGuard(async () => {
   $("pairsResult").textContent = "گوش می‌دهم…";
   try {
     const r = await listenOnce(6000, "pair", 0.9, {
-      quiet: true, window: "pairsPanel",
+      quiet: true, over: () => $("pairsPanel").hidden,
       query: "&words=" + encodeURIComponent(pairBare(want.show) + "|" + pairBare(other.show)),
       sending: () => { $("pairsResult").textContent = "می‌سنجم کدام را گفتید…"; },
     });
@@ -6098,8 +6098,8 @@ async function speakWait(text) {
 }
 // one recording from the microphone, until the user stops speaking (or the time is up); the recognizer's answer: {text, cmd, yes}
 async function listenOnce(maxMs, mode, endQuiet = 1.35, opts = {}) {
-  // (`window`: the one that listens; shut, its microphone goes off with it)
-  const shut = () => !!opts.window && $(opts.window).hidden;
+  // (`over`: whether the reader has ended it meanwhile, as by shutting the window that listens: the microphone goes off at once)
+  const over = opts.over || (() => false);
   // (a panel with its own status line asks for quiet: the voice-editing bubble stays shut)
   const show = opts.quiet ? () => {} : vstatus;
   // echoCancellation: false avoids Android WebView / Bluetooth AEC muting the user right after prompt speech!
@@ -6135,10 +6135,10 @@ async function listenOnce(maxMs, mode, endQuiet = 1.35, opts = {}) {
       }
     };
     src.connect(node); node.connect(sink); sink.connect(ctx.destination);
-    while (!hidden && !shut() && !document.body.classList.contains("locked") && Date.now() - t0 < maxMs && !(heard && quiet > endQuiet) && !(!heard && Date.now() - t0 > 7500)) await sleep(100);
+    while (!hidden && !over() && !document.body.classList.contains("locked") && Date.now() - t0 < maxMs && !(heard && quiet > endQuiet) && !(!heard && Date.now() - t0 > 7500)) await sleep(100);
     if (document.body.classList.contains("locked")) hidden = true;
     if (hidden) throw new Error("ضبط با خروج از برنامه متوقف شد. دوباره تلاش کنید.");
-    if (shut()) { hidden = true; throw new Error("ضبط با بستن پنجره متوقف شد."); }
+    if (over()) { hidden = true; throw new Error("ضبط متوقف شد."); }
   } finally {
     document.removeEventListener('visibilitychange', left);
     stream.getTracks().forEach(track => track.stop());
@@ -6186,15 +6186,24 @@ function currentPiece() {
   return p && p.p >= 0 ? { page: p.page, p: p.p } : null;
 }
 const clean = t => (t || "").replace(/\[unk\]/g, " ").replace(/\s+/g, " ").trim();
+let voiceTalk = null;
 async function voiceEdit() {
+  if (voiceTalk) { voiceTalk.ended = true; return; }
   if (voiceBusy || !S.doc) return;
   voiceBusy = true;
+  // (it ends at once, and its microphone goes off, when its button is pressed again, the book is shut or a window is opened)
+  const doc = S.doc.id, talk = voiceTalk = { ended: false };
+  const over = () => talk.ended || !S.doc || S.doc.id !== doc || !!document.querySelector(".panel:not([hidden])");
   // «این کلمه» is the word being read now (marked on the page)
   const curEl = document.querySelector(".w.now");
   const curWord = curEl ? clean(curEl.textContent.replace(/[^\p{L}\u200c]/gu, "")) : "";
   const cur = currentPiece();
   stopReading();
-  const ask = async (say, show, mode, ms, endQuiet) => { vstatus(show); if (say) await speakWait(say); vstatus("گوش می‌دهم…\n" + show); return await listenOnce(ms, mode, endQuiet); };
+  const ask = async (say, show, mode, ms, endQuiet) => {
+    vstatus(show); if (say && !over()) await speakWait(say);
+    if (over()) throw new Error("");
+    vstatus("گوش می‌دهم…\n" + show); return await listenOnce(ms, mode, endQuiet, { over });
+  };
   const stop = async m => { vstatus(m); await speakWait(m); };
   // (a yes or no: if it was neither heard as a «no» nor as a «yes» — noise, a word run together — it is asked once more)
   const askYes = async (say, show, ms) => {
@@ -6254,7 +6263,8 @@ async function voiceEdit() {
         await saveLexicon({ ...before, [w]: p });
         vstatus(`«${w}» ← «${p}»`);
         await speakWait(w);
-        const r3 = await askYes("درست شد؟", "درست شد؟ بله یا خیر", 7000);
+        // (ended before an answer: as before)
+        const r3 = await askYes("درست شد؟", "درست شد؟ بله یا خیر", 7000).catch(async e => { await saveLexicon(before); throw e; });
         if (r3.yes) { buzz(80); await stop("ذخیره شد."); } else { await saveLexicon(before); await stop("برگردانده شد."); }
         return;
       }
@@ -6282,9 +6292,9 @@ async function voiceEdit() {
     }
   } catch (e) {
     const denied = e && (e.name === "NotAllowedError" || e.name === "SecurityError");
-    vstatus(denied ? "برنامه به میکروفون دسترسی ندارد. در تنظیمات دستگاه اجازه‌ی میکروفون را بدهید." : "خطا: " + (e && e.message || e));
+    vstatus(over() ? "" : denied ? "برنامه به میکروفون دسترسی ندارد. در تنظیمات دستگاه اجازه‌ی میکروفون را بدهید." : "خطا: " + (e && e.message || e));
   } finally {
-    voiceBusy = false;
+    voiceBusy = false; voiceTalk = null;
     setTimeout(() => { if (!voiceBusy) vstatus(""); }, 5000);
   }
 }
