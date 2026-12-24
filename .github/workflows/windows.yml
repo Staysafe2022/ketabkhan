@@ -1,8 +1,8 @@
 # The Windows app (experimental, not tried on a real PC). Built on GitHub's own Windows computers, in two editions:
 #   lite: no translator (about 0.2 GB); full: with the translator (llama.cpp, built here, and the model Hy-MT3; about 1.5 GB).
-# Both hold the program, ONNX Runtime 1.19.2 (Microsoft's published build) beside it, the page (web/) and the models (taken from the Android
+# Both hold the program, ONNX Runtime (Microsoft's published build, the version below) beside it, the page (web/) and the models (taken from the Android
 # downloads of the release, which hold the same files). A check of the core and of the window runs before a package is made.
-# Run by hand (Actions -> Windows -> Run workflow) or on a push to the branch windows-full.
+# Run by hand (Actions -> Windows -> Run workflow).
 name: Windows
 
 on:
@@ -17,8 +17,6 @@ on:
         type: string
         required: false
         default: ""
-  push:
-    branches: [windows-full, release-review-1.21, release-review-1.22]
 
 # (the build may only read the repository; only the publishing job below may write to the release page)
 permissions:
