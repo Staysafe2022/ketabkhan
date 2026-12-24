@@ -471,17 +471,15 @@ function bookSwipeDelta(dx, dy, elapsed, width, rtl) {
     if (!e.target.closest('#quickPage,#quickSpeed,#pageControls,#speedControls')) close();
   });
   document.addEventListener('focusin', e => { if (!e.target.closest('#docTools')) close(); });
+  // an open strip is shut, by Escape or the phone's Back, without submitting an unfinished page number; false: none is open
+  window.khanaCloseStrip = () => {
+    const button = document.body.classList.contains('quick-page-open') ? page : document.body.classList.contains('quick-speed-open') ? speed : null;
+    if (!button) return false;
+    if (button === page && document.activeElement === $('pageInput')) $('pageInput').value = fa(S.page);
+    close(); button.focus({ preventScroll: true }); return true;
+  };
   document.addEventListener('keydown', e => {
-    if (e.key !== 'Escape') return;
-    const back = document.body.classList.contains('quick-page-open') ? page : document.body.classList.contains('quick-speed-open') ? speed : null;
-    if (back) {
-      // Escape dismisses the picker without submitting an unfinished page number.
-      if (back === page && document.activeElement === $('pageInput')) $('pageInput').value = fa(S.page);
-      close();
-      back.focus({ preventScroll: true });
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    }
+    if (e.key === 'Escape' && window.khanaCloseStrip()) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
   let gesture = null, suppressClickUntil = 0;
   const selectable = () => !getSelection() || getSelection().isCollapsed;

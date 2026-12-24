@@ -734,6 +734,8 @@ $("recBtn").onclick = async () => {
   recAsking = false;
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
   try { await ctx.resume(); } catch (_) {}
+  // (the window was shut while the microphone was being asked for)
+  if ($("settings").hidden) { stream.getTracks().forEach(t => t.stop()); ctx.close().catch(() => {}); return; }
   const src = ctx.createMediaStreamSource(stream), node = ctx.createScriptProcessor(4096, 1, 1);
   const sink = ctx.createGain(); sink.gain.value = 0;
   const chunks = [];
@@ -745,6 +747,10 @@ $("recBtn").onclick = async () => {
   const show = () => { const t = Math.floor((Date.now() - rec.t0) / 1000); $("recTime").textContent = "● " + fa(t) + " از " + fa(MAX_MY_VOICE_SECS) + " ثانیه"; if (t >= MAX_MY_VOICE_SECS) stopRecording(true); };
   show(); rec.timer = setInterval(() => rec && show(), 250);
 };
+// (the window shut, by ×, a touch beside it, Back or Escape: the microphone goes off with it, and nothing is kept)
+new MutationObserver(() => { if ($("settings").hidden) stopRecording(false); }).observe($("settings"), { attributes: true, attributeFilter: ["hidden"] });
+// (the app left, or its window covered: the same, as with everything else that listens for a moment)
+document.addEventListener("visibilitychange", () => { if (document.hidden && rec) { stopRecording(false); $("myStatus").textContent = "ضبط با خروج از برنامه متوقف شد. دوباره تلاش کنید."; } });
 $("voiceFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) useMyVoice(f, f.name); };
 $("forgetAll").onclick = async () => {
   if (!await askConfirm("همه‌ی ویرایش‌ها، صدای شما، تنظیمات، اصلاح‌های تلفظ و کتاب‌های اخیر از این دستگاه پاک شود؟ اگر قفل برنامه روشن باشد، خاموش هم می‌شود. این کار برگشت ندارد.")) return;
@@ -1008,29 +1014,22 @@ function openPronunciation(word) {
   const first = $("pronLetters").querySelector('button[aria-pressed="true"]');
   if (first) first.focus({ preventScroll: true });
 }
-async function resumeAfterPronunciation() {
+async function resumeAfterPronunciation(reason = "ادامه‌ی خواندن…") {
   const resume = pronunciation.resume;
   pronunciation.resume = null;
   pronunciation.resumeOnCancel = false;
   if (!resume || !S.doc || S.doc.id !== resume.doc || !Number.isInteger(resume.para)) return;
   if (resume.page !== S.page) await loadPage(resume.page);
   if (S.paras.length) await readFrom(Math.min(resume.para, S.paras.length - 1), resume.start, {
-    reason: "تلفظ ذخیره شد؛ ادامه‌ی خواندن…", readAhead: "now"
+    reason, readAhead: "now"
   });
 }
-$("pronPanel").addEventListener("click", e => {
-  const closing = e.target === $("pronPanel") || !!e.target.closest("[data-close]");
-  if (!closing || !pronunciation.resumeOnCancel) return;
-  // Let the dialog's normal close handler run first, then return to the captured sentence.
-  setTimeout(() => resumeAfterPronunciation(), 0);
-});
-// (closing the panel, however it closes, stops making the word's vowel versions)
+// (however the window is shut: the word's vowel versions are no longer made, and a reading that waited for it goes on where it was)
 new MutationObserver(() => {
-  if ($("pronPanel").hidden && $("pronMic") && !$("pronMic").hidden) api("/api/vowel_prep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ word: "" }) }).catch(() => {});
+  if (!$("pronPanel").hidden) return;
+  if (pronunciation.resumeOnCancel && !document.body.classList.contains("locked")) resumeAfterPronunciation();
+  if ($("pronMic") && !$("pronMic").hidden) api("/api/vowel_prep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ word: "" }) }).catch(() => {});
 }).observe($("pronPanel"), { attributes: true, attributeFilter: ["hidden"] });
-$("pronPanel").addEventListener("keydown", e => {
-  if (e.key === "Escape" && pronunciation.resumeOnCancel) setTimeout(() => resumeAfterPronunciation(), 0);
-});
 if ($("pronMic")) $("pronMic").onclick = async () => {
   const button = $("pronMic"), status = $("pronMicStatus");
   // The dictionary can open this panel without an active book.
@@ -1039,7 +1038,7 @@ if ($("pronMic")) $("pronMic").onclick = async () => {
   try {
     if ($("pronMicUse")) $("pronMicUse").hidden = true;
     const result = await listenOnce(12000, "free", 1.35, {
-      quiet: true,
+      quiet: true, window: "pronPanel",
       query: "&word=" + encodeURIComponent(pronunciation.word),
       sending: () => { status.textContent = "می‌سنجم چه گفتید…"; },
     });
@@ -1128,6 +1127,7 @@ if ($("pronReset")) $("pronReset").onclick = async () => {
   const lex = { ...(S.settings.lexicon || {}) };
   delete lex[word];
   await saveLexicon(lex);
+  pronunciation.resumeOnCancel = false;
   $("pronPanel").hidden = true;
   toast("اصلاح تلفظ «" + word + "» حذف شد.");
   await resumeAfterPronunciation();
@@ -1156,9 +1156,9 @@ $("pronSave").onclick = async () => {
   try {
     await saveLexicon({ ...(S.settings.lexicon || {}), [word]: spelling });
     if ($("lexWord") && stripWordPunct($("lexWord").value) === word) { $("lexWord").value = ""; $("lexSay").value = ""; }
-    if (generation === pronunciation.generation) $("pronPanel").hidden = true;
+    if (generation === pronunciation.generation) { pronunciation.resumeOnCancel = false; $("pronPanel").hidden = true; }
     toast("تلفظ «" + word + "» ذخیره شد.");
-    if (generation === pronunciation.generation) await resumeAfterPronunciation();
+    if (generation === pronunciation.generation) await resumeAfterPronunciation("تلفظ ذخیره شد؛ ادامه‌ی خواندن…");
   } catch (e) { toast(e.message); }
   finally { if (generation === pronunciation.generation) $("pronSave").disabled = !currentPronSpelling(); }
 };
@@ -1260,7 +1260,6 @@ document.querySelectorAll(".panel").forEach(p => {
 });
 addEventListener("keydown", e => {
   if (e.key === "Escape" && !e.defaultPrevented) {
-    stopRecording(false);
     const top = panelStack[panelStack.length - 1];
     if (top) { e.preventDefault(); top.hidden = true; }
   }
@@ -1578,7 +1577,7 @@ $("pairsGo").onclick = () => pairGuard(async () => {
   $("pairsResult").textContent = "گوش می‌دهم…";
   try {
     const r = await listenOnce(6000, "pair", 0.9, {
-      quiet: true,
+      quiet: true, window: "pairsPanel",
       query: "&words=" + encodeURIComponent(pairBare(want.show) + "|" + pairBare(other.show)),
       sending: () => { $("pairsResult").textContent = "می‌سنجم کدام را گفتید…"; },
     });
@@ -5982,6 +5981,7 @@ $("sttLive").onclick = async () => {
   catch (e) { sttSay("به میکروفون دسترسی نیست."); return; }
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
   try { await ctx.resume(); } catch (e) {}
+  if ($("typePanel").hidden) { stream.getTracks().forEach(t => t.stop()); ctx.close().catch(() => {}); return; }  // (shut meanwhile)
   const src = ctx.createMediaStreamSource(stream), node = ctx.createScriptProcessor(4096, 1, 1);
   const ratio = ctx.sampleRate / 16000, chunks = [];
   let idx = 0, acc = 0, cnt = 0, outN = 0, cur = [];
@@ -6056,9 +6056,9 @@ if ($("typeClear")) $("typeClear").onclick = () => {
 };
 if ($("typePanel")) {
   new MutationObserver(() => {
-    if ($("typePanel").hidden && !$("typeText").value.trim() && S.doc && S.doc.isTyped) {
-      closeCurrentDoc(true);
-    }
+    if (!$("typePanel").hidden) return;
+    if (sttRec) sttRec.stop = true;  // (the microphone goes off with its window; what was said until then is still written down)
+    if (!$("typeText").value.trim() && S.doc && S.doc.isTyped) closeCurrentDoc(true);
   }).observe($("typePanel"), { attributes: true, attributeFilter: ["hidden"] });
 }
 $("typeSave").onclick = async () => { if (await openTyped(false)) openSave("mp3"); };
@@ -6098,6 +6098,8 @@ async function speakWait(text) {
 }
 // one recording from the microphone, until the user stops speaking (or the time is up); the recognizer's answer: {text, cmd, yes}
 async function listenOnce(maxMs, mode, endQuiet = 1.35, opts = {}) {
+  // (`window`: the one that listens; shut, its microphone goes off with it)
+  const shut = () => !!opts.window && $(opts.window).hidden;
   // (a panel with its own status line asks for quiet: the voice-editing bubble stays shut)
   const show = opts.quiet ? () => {} : vstatus;
   // echoCancellation: false avoids Android WebView / Bluetooth AEC muting the user right after prompt speech!
@@ -6133,9 +6135,10 @@ async function listenOnce(maxMs, mode, endQuiet = 1.35, opts = {}) {
       }
     };
     src.connect(node); node.connect(sink); sink.connect(ctx.destination);
-    while (!hidden && !document.body.classList.contains("locked") && Date.now() - t0 < maxMs && !(heard && quiet > endQuiet) && !(!heard && Date.now() - t0 > 7500)) await sleep(100);
+    while (!hidden && !shut() && !document.body.classList.contains("locked") && Date.now() - t0 < maxMs && !(heard && quiet > endQuiet) && !(!heard && Date.now() - t0 > 7500)) await sleep(100);
     if (document.body.classList.contains("locked")) hidden = true;
     if (hidden) throw new Error("ضبط با خروج از برنامه متوقف شد. دوباره تلاش کنید.");
+    if (shut()) { hidden = true; throw new Error("ضبط با بستن پنجره متوقف شد."); }
   } finally {
     document.removeEventListener('visibilitychange', left);
     stream.getTracks().forEach(track => track.stop());
@@ -6325,22 +6328,23 @@ async function figures() {
   });
 })();
 
-// Back (the Android back gesture or button): close the window that is open, or go to the page before; false: nothing to go back to
-// Android's Back: an open menu closes first (as Escape does), then an open window; with nothing open the app goes
-// down and a book being read reads on. (It used to turn back a page, which also stopped the voice.)
+// Android's Back, as Escape on a computer: what lies uppermost is shut, one thing at a time (a question is answered «no»). False:
+// nothing is open, and the app goes down; a book being read reads on.
 window.khanaBack = function () {
   if (document.body.classList.contains("locked")) return false;
+  const no = [...document.querySelectorAll(".confirm-back .confirm-no")].pop();
+  if (no) { no.click(); return true; }
+  // (the windows by the order they were opened in; one shut a moment ago may still be in the list)
+  const top = panelStack.filter(p => !p.hidden).pop() || [...document.querySelectorAll(".panel:not([hidden])")].pop();
+  if (top) { top.hidden = true; return true; }
   if (window.khanaCloseShelf && window.khanaCloseShelf()) return true;
+  if (window.khanaCloseStrip && window.khanaCloseStrip()) return true;  // (android.js: the page's and the speed's, over the reading bar)
   const menus = [$("bookTools"), $("moreTools")].filter(m => m && m.open), zoom = $("zoomMenu"), sleepM = $("sleepMenu");
-  if (menus.length || (zoom && !zoom.hidden) || !sleepM.hidden) {
-    menus.forEach(m => { m.open = false; });
-    if (zoom) zoom.hidden = true;
-    sleepM.hidden = true; $("sleepBtn").setAttribute("aria-expanded", "false");
-    return true;
-  }
-  const open = [...document.querySelectorAll(".panel")].filter(p => !p.hidden);
-  if (open.length) { open.forEach(p => { p.hidden = true; }); return true; }
-  return false;
+  if (!menus.length && !(zoom && !zoom.hidden) && sleepM.hidden) return false;
+  menus.forEach(m => { m.open = false; });
+  if (zoom) zoom.hidden = true;
+  sleepM.hidden = true; $("sleepBtn").setAttribute("aria-expanded", "false");
+  return true;
 };
 
 // Track the visual viewport rather than hiding editing controls behind the soft keyboard.

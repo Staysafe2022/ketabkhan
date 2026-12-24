@@ -498,6 +498,68 @@ window.runScreenTests = async function (options = {}) {
     await shut("helpPanel");
   });
 
+  /* ---------------- windows shut, however they are shut ---------------- */
+  const WAYS = { "×": id => shut(id), "a touch beside the window": id => el(id).click(), "Back": () => khanaBack(), "Escape": () => key("Escape") };
+  // (a microphone made here, of a quiet tone: the real one is never asked for, and it can be seen whether it is still on; `slow`: the ms until
+  // it is given. The Mac's test window has none at all, so the page is lent one)
+  async function withMicrophone(run) {
+    const lent = !navigator.mediaDevices, tracks = [], mic = { slow: 0, on: () => tracks.some(t => t.readyState === "live") };
+    if (lent) Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {} });
+    const devices = navigator.mediaDevices;
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    devices.getUserMedia = async () => {
+      await wait(mic.slow);
+      const out = ctx.createMediaStreamDestination(), tone = ctx.createOscillator(); tone.connect(out); tone.start(); tracks.push(...out.stream.getTracks()); mic.given = true; return out.stream;
+    };
+    try { return await run(mic); } finally { delete devices.getUserMedia; if (lent) delete navigator.mediaDevices; tracks.forEach(t => t.stop()); ctx.close(); }
+  }
+  async function voiceSettings() { await menu("moreTools"); await tap("settingsBtn"); await tap([...el("setTabs").querySelectorAll("button")].find(b => b.dataset.tab === "voice")); el("recBtn").closest("details").open = true; await until(() => shown(el("recBtn")), "the recording's button"); }
+  // (some buttons are shown only where the app can write down speech: pressed here in any case)
+  const EARS = {
+    "the reader's own voice": ["settings", async () => { await voiceSettings(); await tap("recBtn"); }, () => rec || !el("recTime").hidden],
+    "a dictation": ["typePanel", () => { openPanel("typePanel"); el("sttLive").click(); }, () => sttRec],
+    "one word": ["pronPanel", () => { openPronunciation("باران"); el("pronMic").click(); }, () => voiceBusy],
+    "the word pairs": ["pairsPanel", () => { el("pairsBtn").onclick(); pairMode("say"); el("pairsGo").click(); }, () => pr.busy],
+    "the voice meter": ["voiceMeterPanel", () => { openPanel("voiceMeterPanel"); el("vmStart").click(); }, () => false],
+  };
+  for (const [what, [id, listen, busy]] of Object.entries(EARS)) test("a window that is shut shuts its microphone: " + what, async () => withMicrophone(async mic => {
+    await home();
+    for (const [way, close] of Object.entries(WAYS)) {
+      await listen(); await until(() => mic.on(), "it listens"); await wait(150);
+      await close(id); await until(() => el(id).hidden, way + " shuts the window");
+      await until(() => !mic.on() && !busy(), way + " leaves the microphone on", 2500);
+    }
+    // shut while the microphone is still being asked for
+    mic.slow = 400; mic.given = false; await listen(); await shut(id);
+    await until(() => mic.given, "it is given"); await wait(300); check(!mic.on() && !busy(), "a microphone given after the window was shut stays on");
+  }));
+  test("the app left while the reader's own voice is recorded: the microphone goes off, and it says so", async () => withMicrophone(async mic => {
+    await home(); await voiceSettings(); await tap("recBtn"); await until(() => rec && mic.on(), "it records");
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    try { document.dispatchEvent(new Event("visibilitychange")); await until(() => !mic.on() && !rec, "the microphone stays on", 2500); } finally { delete document.hidden; document.dispatchEvent(new Event("visibilitychange")); }
+    check(/متوقف شد/.test(el("myStatus").textContent), "nothing is said of it: " + el("myStatus").textContent); await shut("settings");
+  }));
+  test("Back: «no» to a question, then the windows one by one, then nothing", async () => {
+    await home(); openPanel("settings"); openPanel("helpPanel"); await wait(30);
+    let said = "nothing"; askConfirm("آزمایش").then(v => { said = v; }); await wait(30);
+    check(khanaBack(), "Back"); await until(() => said === false && !document.querySelector(".confirm-back"), "the question is answered «no»", 2500);
+    check(!el("helpPanel").hidden && !el("settings").hidden, "the windows under the question were shut with it");
+    check(khanaBack() && el("helpPanel").hidden && !el("settings").hidden, "the upper window alone"); await wait(30);
+    check(khanaBack() && el("settings").hidden, "then the lower one"); check(!khanaBack(), "something is still open");
+    // (at once, one after the other: as the app does before a file from another app opens)
+    openPanel("settings"); openPanel("helpPanel"); let n = 0; while (khanaBack() && n < 9) n++; same(n, 2, "times Back shuts something");
+  });
+  if (options.reading !== false) test("a word's pronunciation shut without saving: the reading goes on, however it is shut", async () => {
+    await book(3);
+    for (const [way, close] of Object.entries(WAYS)) {
+      await tap("play"); await until(() => reader.active && !reader.paused && currentPiece(), "it reads", 60000);
+      openPronunciation("باران"); check(!reader.active && !el("pronPanel").hidden, "the window opens and the reading waits");
+      await wait(50); await (way === "Escape" ? el("pronPanel").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })) : close("pronPanel"));
+      await until(() => el("pronPanel").hidden, way + " shuts it"); await until(() => reader.active, way + ": the reading does not go on", 8000);
+      await tap("stop"); await until(() => !reader.active, "stopped");
+    }
+  });
+
   /* ---------------- the lock ---------------- */
   test("the lock: on, shut, a wrong word, the right one, off", async () => {
     await home(); await menu("moreTools"); await tap("settingsBtn");
