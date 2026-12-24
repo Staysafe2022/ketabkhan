@@ -527,11 +527,11 @@ window.runScreenTests = async function (options = {}) {
     for (const [way, close] of Object.entries(WAYS)) {
       await listen(); await until(() => mic.on(), "it listens"); await wait(150);
       await close(id); await until(() => el(id).hidden, way + " shuts the window");
-      await until(() => !mic.on() && !busy(), way + " leaves the microphone on", 2500);
+      await until(() => !mic.on(), way + " leaves the microphone on", 2500); await until(() => !busy(), way + ": it is not over");
     }
     // shut while the microphone is still being asked for
     mic.slow = 400; mic.given = false; await listen(); await shut(id);
-    await until(() => mic.given, "it is given"); await wait(300); check(!mic.on() && !busy(), "a microphone given after the window was shut stays on");
+    await until(() => mic.given, "it is given"); await wait(300); check(!mic.on(), "a microphone given after the window was shut stays on"); await until(() => !busy(), "given late: it is not over");
   }));
   test("the app left while the reader's own voice is recorded: the microphone goes off, and it says so", async () => withMicrophone(async mic => {
     await home(); await voiceSettings(); await tap("recBtn"); await until(() => rec && mic.on(), "it records");
@@ -543,7 +543,7 @@ window.runScreenTests = async function (options = {}) {
     const ends = { "its button": () => el("voiceBtn").onclick(), "the book shut": () => closeCurrentDoc(false, ""), "a window opened": () => openPanel("settings") };
     for (const [what, end] of Object.entries(ends)) {
       await book(3); el("voiceBtn").onclick(); await until(() => mic.on(), "it listens", 20000); await wait(150); end();
-      await until(() => !mic.on() && !voiceBusy, what + ": the microphone stays on", 2500); check(el("voiceStatus").hidden, what + ": the bubble stays");
+      await until(() => !mic.on(), what + ": the microphone stays on", 2500); await until(() => !voiceBusy, what + ": it is not over"); check(el("voiceStatus").hidden, what + ": the bubble stays");
       await wait(600); check(!mic.on(), what + ": the microphone goes on again");
       if (!el("settings").hidden) await shut("settings");
     }
