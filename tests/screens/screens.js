@@ -140,7 +140,8 @@ window.runScreenTests = async function (options = {}) {
       if (px < 13 - .01) bad.push(`${nameOf(e)} is ${px}px`);
       if (/[آ-ی]{3}/.test(words) && s.direction !== "rtl") bad.push(nameOf(e) + " is not written from the right");
       const line = parseFloat(s.lineHeight);
-      if (words.length > 60 && e.getBoundingClientRect().height > line * 1.5 && line / px < 1.6) bad.push(`${nameOf(e)} has lines ${(line / px).toFixed(2)} apart`);
+      // (under 1.59: a line of 1.6 times 13.33px is rounded to a hair under 1.6, as on GitHub's Mac)
+      if (words.length > 60 && e.getBoundingClientRect().height > line * 1.5 && line / px < 1.59) bad.push(`${nameOf(e)} has lines ${(line / px).toFixed(2)} apart`);
       if (!g) continue;
       let seen = 1; for (let n = e; n; n = n.parentElement) seen *= +getComputedStyle(n).opacity;
       if (seen < .05) continue;
@@ -431,7 +432,7 @@ window.runScreenTests = async function (options = {}) {
   if (options.reading !== false) test("reading starts, pauses, goes on, moves a sentence and stops", async () => {
     await book(3); setSetting("readAhead", "now"); setSetting("eachPage", false);
     await tap("play"); await until(() => reader.active, "reading");
-    await until(() => document.querySelector("#textView .now, #textView .w.now, #textView .reading"), "the word being said is marked", 90000);
+    await until(() => document.querySelector("#textView .now, #textView .w.now, #textView .reading"), "the word being said is marked", 180000); // (GitHub's small Mac loads three voices at once)
     check(el("play").getAttribute("aria-label").includes("مکث"), "the button does not say «pause»");
     whole(el("docTools")); fits(el("docTools"), "the player");
     const at = () => { const c = currentPiece(); return c ? c.p * 10000 + (c.start || 0) : -1; }, a = at();
