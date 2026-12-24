@@ -1,7 +1,7 @@
 # Ketab Khan (کتاب‌خوان)
 
 Reads books aloud in Farsi and translates foreign books into Farsi, entirely on your own device. Free: no account, no ads, no
-tracking and no internet connection. For **Mac, Android and Windows** (Windows is experimental). Current version: **2.02**
+tracking and no internet connection. For **Mac, Android and Windows** (Windows is experimental). Current version: **2.03**
 (December 2026).
 
 <div dir="rtl">
