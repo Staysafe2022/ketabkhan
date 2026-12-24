@@ -131,16 +131,16 @@ html.android-reader:root .bar { position: sticky; top: 0; z-index: 50; }
 }
 
 /* A phone held sideways (MainActivity hides the system bars and lets the page run under the camera's corner, --cut-l/--cut-r):
-   the screen is wide and low, so the text uses the whole width, the top bar is smaller and the reading controls are one slim row. */
+   the screen is wide and low, so the text uses the whole width and the reading controls are two slim rows. Nothing is scaled down:
+   whatever is pressed keeps a fingertip's size (44). */
 @media (orientation: landscape) and (max-height: 520px) {
-  html.android-reader:root .bar { zoom: .74; padding-left: max(28px, var(--cut-l, 0px)); padding-right: max(28px, var(--cut-r, 0px)); }
-  html.android-reader:root[data-icons="ios"] body.has-doc .bar { zoom: 1; }
+  html.android-reader:root .bar { padding-left: max(28px, var(--cut-l, 0px)); padding-right: max(28px, var(--cut-r, 0px)); }
   html.android-reader:root main { padding-left: 0; padding-right: 0; padding-top: 0; }
   html.android-reader:root .sheet { max-width: none; margin: 0; }
   html.android-reader:root #textView.text { max-width: none !important; width: 100% !important; margin: 0 !important; border-radius: 0; border-inline: 0; box-shadow: none;
     padding-left: max(28px, var(--cut-l, 0px)); padding-right: max(28px, var(--cut-r, 0px)); padding-top: 14px; }
   html.android-reader:root #welcome, html.android-reader:root .welcome { margin-left: 10px; margin-right: 10px; }
-  html.android-reader:root body.has-doc .dock { zoom: .8; display: flex !important; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 8px;
+  html.android-reader:root body.has-doc .dock { display: flex !important; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 8px;
     width: auto; max-width: min(760px, 92vw); padding: 6px 10px; bottom: 6px; border-radius: 22px; grid-template-columns: none; }
   html.android-reader:root body.has-doc .dock .reading-context { display: flex; align-items: center; margin: 0; padding: 0; flex: 1 1 260px; min-width: 0; }
   html.android-reader:root body.has-doc .dock #readingState, html.android-reader:root body.has-doc .dock #readingTip { display: none; }
@@ -176,9 +176,19 @@ html.android-reader:root .bar { position: sticky; top: 0; z-index: 50; }
     left: max(12px, var(--cut-l, 0px));
     right: max(12px, var(--cut-r, 0px));
     width: auto;
-    max-width: 860px;
-    zoom: .78;
+    max-width: none;
+    padding: 4px 8px;
+    gap: 4px 8px;
+    bottom: 4px;
   }
+  /* (two rows: play, stop, voice and sleep timer; then the page and the speed) */
+  html.android-reader:root body.has-doc .dock .transport button { height: 46px; min-height: 46px; padding-inline: 14px; }
+  html.android-reader:root body.has-doc .dock :is(button, select, input) { min-height: 44px; }
+  html.android-reader:root body.has-doc .dock .pager .pg-arrows button { min-height: 44px; height: 44px; }
+  html.android-reader:root body.has-doc .dock .pager .pg-arrows :is(#prev, #next) { min-width: 52px; min-height: 44px; height: 44px; }
+  html.android-reader:root body.has-doc .dock .reading-context { flex: 0 0 auto; min-width: 0; }
+  html.android-reader:root body.has-doc .dock .quick-voice { display: flex; flex-wrap: nowrap; width: auto; gap: 8px; }
+  html.android-reader:root body.has-doc .dock .quick-voice #dockVoiceBtn { flex: 0 0 auto; width: 170px; }
 }
 
 /* (a phone has no keyboard shortcuts: their card in the guide is for the Mac and Windows versions) */
@@ -193,7 +203,6 @@ html.android-reader .more-menu .search input { width: 100%; }
   html.android-reader:root .bar #openFileBtn { flex: 0 0 auto; width: auto; max-width: 320px; }
 }
 @media (orientation: landscape) and (max-height: 520px) and (max-width: 799px) {
-  html.android-reader:root body.has-doc .dock { zoom: 1 !important; }
   html.android-reader:root body.has-doc .dock .reading-context { flex-basis: 100%; }
 }
 @media (orientation: landscape) and (max-height: 520px) and (max-width: 680px) {

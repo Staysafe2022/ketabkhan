@@ -2507,7 +2507,7 @@
     color: var(--ink);
     font-size: calc(14.5px * var(--ui-scale));
     font-weight: 600;
-    line-height: 1.6;
+    line-height: 1.75;
   }
   #mp3 .inline {
     display: flex;
@@ -2768,7 +2768,7 @@
     flex: none;
   }
   #libPanel .lib-save-btn {
-    color: #007AFF;
+    color: #0A58BD;
     background: rgba(0, 122, 255, .09);
     border-color: rgba(0, 122, 255, .22);
   }
@@ -3928,7 +3928,7 @@
   border-color: transparent;
 }
 :root:is([data-theme="modern"], [data-theme="moderndark"], [data-theme="modernblack"]) #libPanel .lib-save-btn {
-  color: #007AFF;
+  color: #0A58BD;
   background: rgba(0, 122, 255, .10);
   border-color: rgba(0, 122, 255, .24);
 }
