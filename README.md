@@ -18,7 +18,7 @@ tracking and no internet connection. For **Mac, Android and Windows** (Windows i
 - **You can correct it:** edit the text on the page, fix how a word is said, write your own text, or read with your own voice.
 - **Speech practice:** read together with a quiet guiding voice, hear yourself with a short delay, practise sound pairs, watch loudness and pitch.
 - **Easy to see and use:** large buttons and text (up to 72), fourteen looks, keyboard, screen readers (VoiceOver, TalkBack).
-- **A bookshelf comes with it:** 40 stories and writings of Samad Behrangi, and two books by his friend Behruz Dehqani.
+- **A bookshelf comes with it:** 42 Persian stories and writings.
 
 ## Download
 
@@ -114,7 +114,7 @@ to give, give to [GrapheneOS](https://grapheneos.org/donate).
 - **می‌شود درستش کرد:** متن را در همان صفحه ویرایش کنید، تلفظ واژه را اصلاح کنید، متن خودتان را بنویسید، یا با صدای خودتان بخوانید.
 - **تمرین گفتار:** همخوانی با صدای آرام راهنما، شنیدن صدای خودتان با کمی تأخیر، جفت‌واژه‌ها، و دیدن بلندی و زیر و بمی صدا.
 - **برای کسانی که خوب نمی‌بینند:** دکمه و نوشته‌ی بزرگ (تا ۷۲)، چهارده پوسته، صفحه‌کلید و صفحه‌خوان.
-- **طاقچه‌ی کتاب:** ۴۰ قصه و نوشته‌ی صمد بهرنگی و دو کتاب از دوستش بهروز دهقانی.
+- **طاقچه‌ی کتاب:** ۴۲ قصه و نوشته‌ی فارسی.
 
 ### چه چیزی را دانلود کنم؟
 
