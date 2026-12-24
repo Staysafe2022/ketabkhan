@@ -47,11 +47,13 @@
         <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
 
         <!-- (persistNever: the phone keeps the intent that opened a window for its list of recent apps; with OpenWith below that holds a
-             file's address, so it is not written to the phone's storage) -->
+             file's address, so it is not written to the phone's storage. taskAffinity="": no other app can put its own screen into this
+             one's task, to pose as it and ask for the password; Android 8 to 10 allow that otherwise) -->
         <activity
             android:name="org.khana.reader.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:taskAffinity=""
             android:persistableMode="persistNever"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection|fontWeightAdjustment|mcc|mnc|colorMode|touchscreen|grammaticalGender">
             <intent-filter>

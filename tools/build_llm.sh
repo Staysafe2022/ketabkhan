@@ -106,14 +106,14 @@ windows)
       local f="$1" std=c++17 cc=clang++ src
       case "$f" in *.c) std=c11 cc=clang ;; esac
       src="$W/$f"; [ "$f" = shim ] && src="$P/native/llm_shim.cpp"
-      "$cc" --target=x86_64-pc-windows-msvc -fms-runtime-lib=dll -std=$std "-march=$MARCH" -O3 -w -ferror-limit=3 -DNDEBUG -DGGML_USE_CPU -DGGML_USE_CPU_REPACK -DGGML_SCHED_MAX_COPIES=1 -DGGML_USE_LLAMAFILE \
+      "$cc" --target=x86_64-pc-windows-msvc -fms-runtime-lib=dll -std=$std "-march=$MARCH" -O3 -w -ferror-limit=3 -Xclang -cfguard -DNDEBUG -DGGML_USE_CPU -DGGML_USE_CPU_REPACK -DGGML_SCHED_MAX_COPIES=1 -DGGML_USE_LLAMAFILE \
         -D_CRT_SECURE_NO_WARNINGS -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_USE_MATH_DEFINES -D_WIN32_WINNT=0x0A00 "-ffile-prefix-map=$W=/llama.cpp" "-ffile-prefix-map=$P=/khana" \
         "-I$G" "-I$W/include" "-I$W/src" "-I$W/ggml/include" "-I$W/ggml/src" "-I$W/ggml/src/ggml-cpu" -c "$src" -o "$(cygpath -m "$O")/${f//\//_}.o"
     }
     export -f one
     printf '%s\n' $FILES shim | xargs -P "$(nproc)" -I{} bash -c 'one "{}"'
     dll="$BUILD/windows/khana_llm_$n.dll"
-    clang++ --target=x86_64-pc-windows-msvc -fms-runtime-lib=dll -fuse-ld=lld -shared -Wl,/OPT:REF,/OPT:ICF,/DYNAMICBASE,/HIGHENTROPYVA "$(cygpath -m "$O")"/*.o -ladvapi32 -o "$(cygpath -m "$dll")"
+    clang++ --target=x86_64-pc-windows-msvc -fms-runtime-lib=dll -fuse-ld=lld -shared -Wl,/OPT:REF,/OPT:ICF,/DYNAMICBASE,/HIGHENTROPYVA,/guard:cf,/CETCOMPAT "$(cygpath -m "$O")"/*.o -ladvapi32 -o "$(cygpath -m "$dll")"
     OUT+=("$dll")
   done
   ;;

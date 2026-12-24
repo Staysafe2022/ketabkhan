@@ -1,3 +1,8 @@
 [env]
 # runs on macOS 13 (Ventura) and later, Apple Silicon
 MACOSX_DEPLOYMENT_TARGET = "13.0"
+
+# Windows: Control Flow Guard (indirect calls go only where the compiler meant them to) and the processor's shadow stack
+# (a return address that was overwritten is not followed). The Windows build on GitHub checks that both are there.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "control-flow-guard", "-C", "link-arg=/CETCOMPAT"]

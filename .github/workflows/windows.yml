@@ -124,6 +124,22 @@ jobs:
           Get-Item $zip | Select-Object Name, Length
           Get-FileHash $zip -Algorithm SHA256
 
+      # (the protections the programs are compiled with: .cargo/config.toml and tools/build_llm.sh)
+      - name: Protections in the programs
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $db = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1).FullName
+          $files = @("target/release/khana.exe", "target/release/khana-cli.exe")
+          if ("${{ matrix.edition }}" -eq "full") { $files += (Get-ChildItem target/llm/windows/khana_llm_*.dll).FullName }
+          foreach ($f in $files) {
+            $h = (& $db /nologo /headers $f) -join "`n"
+            foreach ($need in "Dynamic base", "NX compatible", "Control Flow Guard", "CET compatible") {
+              if ($h -notmatch $need) { throw "$f lacks: $need" }
+            }
+            Write-Host "${f}: Dynamic base, NX, Control Flow Guard, CET"
+          }
+
       - name: Window smoke test (does the window open and load the page?)
         shell: pwsh
         run: |
