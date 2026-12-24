@@ -407,6 +407,7 @@
     --lapis: #1E54B7;
     --lapis-ink: #FFFFFF;
     --lapis-deep: #153E8C;
+    --danger: #B3261E;
     --logo-color: #1A489E;
     --reading: rgba(30, 84, 183, 0.14);
     --blur: blur(22px) saturate(165%);
@@ -440,6 +441,7 @@
     --lapis: #8FB8FF;
     --lapis-ink: #0A152B;
     --lapis-deep: #6D9EF8;
+    --danger: #F88C84;
     --logo-color: #B4CEFF;
     --reading: rgba(143, 184, 255, 0.18);
     --blur: blur(22px) saturate(165%);
@@ -469,6 +471,7 @@
     --lapis: #2155B5;
     --lapis-ink: #FFFFFF;
     --lapis-deep: #153D8A;
+    --danger: #B3261E;
     --logo-color: #1B4696;
     --reading: #DFE9FC;
     --btn-bg: linear-gradient(180deg, #FFFFFF 0%, #E4E8F1 100%);
@@ -497,6 +500,7 @@
     --lapis: #86AEFA;
     --lapis-ink: #0B152B;
     --lapis-deep: #6290EC;
+    --danger: #F88C84;
     --logo-color: #A8C6FF;
     --reading: rgba(134, 174, 250, 0.18);
     --btn-bg: linear-gradient(180deg, #2E3646 0%, #1E2430 100%);

@@ -151,6 +151,12 @@ window.runScreenTests = async function (options = {}) {
     }
     return bad;
   }
+  // (a message is empty until there is something to say: each gets a word for the moment, or nobody would see that it is too faint)
+  function hardToReadWithMessages(root) {
+    const empty = [...root.querySelectorAll("[role=alert], [role=status], [aria-live], .rec")].filter(e => !e.textContent.trim() && !e.children.length), were = empty.map(e => e.hidden);
+    empty.forEach(e => { e.textContent = "پیام آزمایشی"; e.hidden = false; });
+    try { return hardToRead(root); } finally { empty.forEach((e, i) => { e.textContent = ""; e.hidden = were[i]; }); }
+  }
   function hardToPress(root) {
     const bad = [];
     for (const e of root.querySelectorAll("button, a[href], input:not([type=hidden], [type=file]), select, textarea, summary, [role=button], [role=radio], [role=tab], [role=slider]")) {
@@ -467,10 +473,17 @@ window.runScreenTests = async function (options = {}) {
     try {
       for (const r of document.querySelectorAll("input[name=theme]")) {
         r.checked = true; r.onchange(); await wait(30);
-        (await everyScreen(hardToRead)).forEach(x => bad.add(r.value + ", " + x));
+        (await everyScreen(hardToReadWithMessages)).forEach(x => bad.add(r.value + ", " + x));
       }
       await book(3);
-      for (const r of document.querySelectorAll("input[name=theme]")) { r.checked = true; r.onchange(); await wait(60); hardToRead(document.body).forEach(x => bad.add(r.value + ", open book: " + x)); }
+      // (with its menus open, and a warning said)
+      const menus = [el("moreTools"), el("bookTools")], sleep = el("sleepMenu"); menus.forEach(m => { m.open = true; }); sleep.hidden = false;
+      try {
+        for (const r of document.querySelectorAll("input[name=theme]")) {
+          r.checked = true; r.onchange(); await wait(60);
+          for (const warn of [false, true]) { el("note").classList.toggle("warn", warn); hardToReadWithMessages(document.body).forEach(x => bad.add(r.value + ", open book: " + x)); }
+        }
+      } finally { menus.forEach(m => { m.open = false; }); sleep.hidden = true; el("note").classList.remove("warn"); }
     } finally { document.adoptedStyleSheets = []; await setSetting("theme", old); }
     check(!bad.size, bad.size + ": " + [...bad].slice(0, 12).join("; "));
   });
