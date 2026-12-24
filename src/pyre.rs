@@ -537,7 +537,7 @@ mod tests {
             (seed >> 33) as usize % n
         };
         let (mut found, mut spared) = (vec![0; patterns.len()], vec![0; patterns.len()]);
-        for _ in 0..4000 {
+        for _ in 0..30_000 {
             let s: String = (0..next(9)).map(|_| pieces[next(pieces.len())]).collect();
             for (i, p) in patterns.iter().enumerate() {
                 let p = pattern(p);
