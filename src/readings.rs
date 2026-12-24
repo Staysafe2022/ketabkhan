@@ -490,14 +490,8 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
             else if is(b1, &["کوره", "اهل", "اهالی", "مدرسه\u{200c}ی", "خود"]) { keep("deh") }
             else if number { keep("dah") } else if village { keep("deh") } else { None }
         }
-        // «در دهی معلم بودم»: a village; «سازمان دهیِ کارگران»: the giving; «باید انجام دهی»: you give
-        "دهی" if bare.starts_with("dahi") || bare.starts_with("dehi") => {
-            let village = b1.is_empty() || is(b1, &["در", "به", "از", "هر", "این", "آن", "چنین", "کدام", "مردم", "اهل", "توی", "همان", "یک", "نزدیک", "برای"]);
-            let wish = earlier.iter().any(|w| is(w, &["باید", "نباید", "اگر", "اگه", "تا", "که", "کاش", "شاید", "مبادا", "بهتر", "چه", "وقتی"])
-                || w.ends_with('ی') && starts(w, &["می\u{200c}خواه", "نمی\u{200c}خواه", "می\u{200c}توان", "نمی\u{200c}توان", "بخواه", "بتوان", "نتوان", "خواهی"]));
-            let giving = is(b1, &["سازمان", "شکل", "جهت", "سود", "پاسخ", "وام", "رای", "رأی", "آگاهی", "گزارش", "فرمان", "خدمات", "نوبت", "نظم", "سامان", "امتیاز", "نمره", "آموزش", "بار", "سرویس", "پوشش"]);
-            if village || !wish && (giving || cur.ends_with('1')) { Some(cur.replacen("dahi", "dehi", 1)) } else { set("dahi") }
-        }
+        // «در دهی» (a village), «سازمان دهی» (the giving), «انجام دهی» (you give): all «dehi», as the owner says it
+        "دهی" if bare.starts_with("dahi") => Some(cur.replacen("dahi", "dehi", 1)),
         // «ده سالم را تمام کردم», «وقتی هفت سالم شد»: my years, not «healthy» («دو سالم و سه بیمار», «کدام یک سالم برمی‌گردد»)
         "سالم" if bare == "sAlem" && (is(b1, NUMBERS) && (b1 != "یک" || b2 == "و") || crate::consts::NF_TEENS.contains(&b1)) && !(n1 == "و" && is(n2, NUMBERS)) => Some("sAlam".into()),
         "تو" => {
@@ -1115,9 +1109,7 @@ mod tests {
         to("در دهی معلم بودم", "dar dahi mo?allem budam", "dar dehi mo?allem budam");
         to("پاسخ دهی آسان", "pAsox dahi ?AsAn", "pAsox dehi ?AsAn");
         to("سازمان\u{200c}دهی کارگران", "sAzmAndahiye1 kArgarAn", "sAzmAndehiye1 kArgarAn");
-        for (text, ph) in [("باید این کار را انجام دهی", "bAyad ?in kAr rA ?anjAm dahi"), ("اگر نشانم دهی", "?agar neSAnam dahi"), ("تا به او پاسخ دهی", "tA be ?u pAsox dahi")] {
-            same(text, ph);
-        }
+        to("باید این کار را انجام دهی", "bAyad ?in kAr rA ?anjAm dahi", "bAyad ?in kAr rA ?anjAm dehi");
         // the man
         to("گفت: باشد، مرد. ناهار", "goft bASad mord nAhAr", "goft bASad mard nAhAr");
         to("به پدر گفت: مرد، دیگر", "be pedar goft mord digar", "be pedar goft mard digar");
