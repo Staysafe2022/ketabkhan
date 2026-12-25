@@ -5882,6 +5882,7 @@ class OperatorList {
     this.fnArray = [];
     this.argsArray = [];
     this.optimizer = streamSink && !(intent & RenderingIntentFlag.OPLIST) ? new QueueOptimizer(this) : new NullOptimizer(this);
+    this.onlyLookedAt = !!streamSink && !!(intent & RenderingIntentFlag.OPLIST);
     this.dependencies = new Set();
     this.weight = 0;
     this._resolved = streamSink ? null : Promise.resolve();
@@ -34611,6 +34612,12 @@ class PartialEvaluator {
       optionalContent = await this.parseMarkedContentProps(dict.get("OC"), resources);
     }
     const imageMask = dict.get("IM", "ImageMask") || false;
+    // (Ketab Khan: a list that is only looked at, page.getOperatorList(), tells where the pictures are; they are not decoded for it.
+    // An archive's scan took a second a page to open: seven minutes for a book, far more on a phone)
+    if (operatorList.onlyLookedAt && !this.parsingType3Font && w * h > 1) {
+      operatorList.addImageOps(OPS.paintImageXObject, [null, w, h], optionalContent, dict.has("SMask") || dict.has("Mask"));
+      return;
+    }
     let imgData, fn, args;
     if (imageMask) {
       imgData = await PDFImage.createMask({

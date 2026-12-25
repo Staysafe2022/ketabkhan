@@ -95,7 +95,7 @@ download carries exactly these files. Model files are data (numbers and tables);
 
 | Component | Used for | By | Licence |
 |---|---|---|---|
-| [pdf.js](https://github.com/mozilla/pdf.js) 6.5.438 | Opening PDFs. One function in `pdf.worker.mjs` (`runBidiTransform`) was changed to keep right-to-left letters in order | Mozilla | Apache 2.0, see `web/pdfjs/PDFJS_LICENSE` |
+| [pdf.js](https://github.com/mozilla/pdf.js) 6.5.438 | Opening PDFs. Two functions in `pdf.worker.mjs` were changed: `runBidiTransform`, to keep right-to-left letters in order, and `buildPaintImageXObject`, so that a page's pictures are not decoded only to learn that it has some | Mozilla | Apache 2.0, see `web/pdfjs/PDFJS_LICENSE` |
 | [CTranslate2](https://github.com/OpenNMT/CTranslate2) | Runs the dictation model (Mac), and an older translation model a reader has added | OpenNMT | MIT, see `vendor/ct2include/LICENSE.ctranslate2` |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) v1.2.0, its core and processor code only (no server, no network code; `tools/build_llm.sh`) | Runs the Hy-MT3 translation model | The ggml authors | MIT, see `native/LICENSE.llama.cpp` |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Runs the speech and OCR models | Microsoft | MIT |

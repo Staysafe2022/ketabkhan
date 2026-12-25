@@ -38,6 +38,14 @@ const MAX_OPS_FOR_RULES = 200000;
 // (a phone has less memory)
 const MAX_IMAGE_PIXELS = (/Android|iPhone|iPad/.test(navigator.userAgent) ? 64 : 160) * 1024 * 1024;
 
+// A page is drawn no larger than this many pixels (GrapheneOS PDF Viewer's MAX_RENDER_PIXELS: 8,388,608): a page that claims
+// to be metres wide would otherwise ask for a canvas of billions of pixels.
+const MAX_RENDER_PIXELS = 8_388_608;
+const MAX_VIEW_PIXELS = 4_000_000;
+// A JPEG 2000 scan above this is read at a half or a quarter of its size, still more than a page is drawn with: a newspaper page of
+// 158 million pixels took 21 seconds each time it was drawn.
+const MAX_DECODED_PIXELS = 4 * MAX_RENDER_PIXELS;
+
 async function open(bytes, requestId, pdf, keep) {
   for (const k of [...docs.keys()]) if (k !== keep) await letGo(k);
   const task = pdfjsLib.getDocument({
@@ -46,7 +54,7 @@ async function open(bytes, requestId, pdf, keep) {
     useWasm: false, useSystemFonts: false, disableFontFace: true,
     disableRange: true, disableStream: true, disableAutoFetch: true, isOffscreenCanvasSupported: false,
     wasmUrl: BASE + "wasm/", standardFontDataUrl: BASE + "standard_fonts/", cMapUrl: BASE + "cmaps/", cMapPacked: true,
-    maxImageSize: MAX_IMAGE_PIXELS, stopAtErrors: false,
+    maxImageSize: MAX_IMAGE_PIXELS, canvasMaxAreaInBytes: 4 * MAX_DECODED_PIXELS, stopAtErrors: false,
     verbosity: 0, // (errors only: pdf.js's warnings, which can name a PDF's fonts or contents, are not written to the console)
   });
   let cancelled = false;
@@ -195,11 +203,6 @@ async function textOf(page) {
   } catch {}
   return { w: vp.width, h: vp.height, items, images };
 }
-
-// A page is drawn no larger than this many pixels (GrapheneOS PDF Viewer's MAX_RENDER_PIXELS: 8,388,608): a page that claims
-// to be metres wide would otherwise ask for a canvas of billions of pixels.
-const MAX_RENDER_PIXELS = 8_388_608;
-const MAX_VIEW_PIXELS = 4_000_000;
 
 async function draw(n, scale, maxPixels = MAX_RENDER_PIXELS) {
   const page = await doc.getPage(n);

@@ -562,6 +562,24 @@ window.runScreenTests = async function (options = {}) {
     pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + at.map(k => String(k).padStart(10, "0") + " 00000 n \n").join("") + `trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${end}\n%%EOF`;
     return new File([pdf], name, { type: "application/pdf" });
   }
+  // (a scan from an archive was decoded once a page only to learn that it is a picture: minutes before the book opened)
+  test("a scanned page tells that it is a picture without the picture being decoded", async () => {
+    await home(); const side = 6000, zip = new Response(new Blob([new Uint8Array(side * side).fill(200)]).stream().pipeThrough(new CompressionStream("deflate")));
+    const hex = Array.from(new Uint8Array(await zip.arrayBuffer()), b => b.toString(16).padStart(2, "0")).join("") + ">", ink = "q 595 0 0 842 0 0 cm /P Do Q";
+    const objs = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</P 5 0 R>>>>/Contents 4 0 R>>", `<</Length ${ink.length}>>stream\n${ink}\nendstream`,
+      `<</Type/XObject/Subtype/Image/Width ${side}/Height ${side}/ColorSpace/DeviceGray/BitsPerComponent 8/Filter[/ASCIIHexDecode/FlateDecode]/Length ${hex.length}>>stream\n${hex}\nendstream`];
+    let file = "%PDF-1.4\n"; const at = objs.map((x, i) => { const k = file.length; file += `${i + 1} 0 obj${x}endobj\n`; return k; }), end = file.length;
+    file += `xref\n0 6\n0000000000 65535 f \n` + at.map(k => String(k).padStart(10, "0") + " 00000 n \n").join("") + `trailer<</Size 6/Root 1 0 R>>\nstartxref\n${end}\n%%EOF`;
+    const pdf = 900001, data = new TextEncoder().encode(file).buffer; await pdfCall({ op: "open", pdf, keep: S.doc && S.doc.pdf, data }, [data]);
+    try {
+      const took = async work => { const t = performance.now(); await work(); return performance.now() - t; };
+      // (the first answer may come while the picture is still being decoded: the next ones then wait for it)
+      let page; const times = []; for (let i = 0; i < 3; i++) times.push(await took(async () => { page = await pdfCall({ op: "text", pdf, n: 1 }); }));
+      const asked = Math.min(times[1], times[2]), drawn = await took(() => pdfCall({ op: "render", pdf, n: 1, width: 500 }));
+      check(page.images && !page.items.length, "it is not told as a picture"); check(asked < drawn / 8, `asking takes ${Math.round(asked)} ms, drawing ${Math.round(drawn)} ms: the picture is decoded for both`);
+    } finally { await pdfCall({ op: "close", pdf }); }
+  });
+
   test("a PDF that does not open leaves the open one as it was, and a damaged page does not shut the others out", async () => {
     await home(); await setSetting("autoPlay", false); await setSetting("translate", false);
     const picture = async pdf => new Uint8Array(await (await pdfCall({ op: "render", pdf, n: 1, width: 500 })).arrayBuffer()).join();
