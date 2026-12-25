@@ -42,11 +42,25 @@ pub fn number_to_words(mut n: u64) -> String {
     parts.join(" و ")
 }
 
+/// A longer row of digits is said three or four at a time with a short rest between, as people read a card number. With no
+/// rest in it the voice left out part of the row and was tried again and again (24 digits took 12 s to make, now 2 s).
+const DIGITS_IN_ONE_BREATH: usize = 12;
+
 fn digits_one_by_one(d: &str) -> String {
-    d.chars()
-        .map(|c| if c == '0' { "صفر".to_string() } else { NF_ONES[c.to_digit(10).unwrap_or(0) as usize].to_string() })
-        .collect::<Vec<_>>()
-        .join(" ")
+    let said: Vec<&str> = d.chars().map(|c| if c == '0' { "صفر" } else { NF_ONES[c.to_digit(10).unwrap_or(0) as usize] }).collect();
+    if said.len() <= DIGITS_IN_ONE_BREATH {
+        return said.join(" ");
+    }
+    let groups = said.len().div_ceil(4);
+    let (short, longer) = (said.len() / groups, said.len() % groups);
+    let mut rest = said.as_slice();
+    let mut out = Vec::new();
+    for k in 0..groups {
+        let (now, later) = rest.split_at(short + usize::from(k < longer));
+        out.push(now.join(" "));
+        rest = later;
+    }
+    out.join("، ")
 }
 
 fn digit_value(s: &str) -> String {
@@ -183,5 +197,18 @@ mod thousands_tests {
         assert!(n("حدود ۷۵۰،۰۰۰ فرد").contains("هزار"));
         assert!(!n("سال‌های ۱۳۵۷، ۱۳۵۸").contains("میلیون"));
         assert!(!n("صفحه‌های ۱۲،۱۳").contains("هزار"));
+    }
+
+    #[test]
+    fn a_long_row_of_digits_is_said_in_groups() {
+        let said = |d: &str| super::digits_one_by_one(d).split("، ").map(|g| g.split(' ').count()).collect::<Vec<_>>();
+        assert_eq!(said("09123456789"), [11]);
+        assert_eq!(said("9789643113445"), [4, 3, 3, 3]);
+        assert_eq!(said("6037991234567890"), [4, 4, 4, 4]);
+        assert_eq!(super::digits_one_by_one("6037991234567890"), "شش صفر سه هفت، نه نه یک دو، سه چهار پنج شش، هفت هشت نه صفر");
+        for n in 13..300 {
+            let g = said(&"7".repeat(n));
+            assert!(g.iter().sum::<usize>() == n && g.iter().all(|k| (3..=4).contains(k)), "{n}: {g:?}");
+        }
     }
 }

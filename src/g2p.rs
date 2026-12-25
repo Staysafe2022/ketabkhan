@@ -13,6 +13,8 @@ pub struct OnnxG2P {
     dec: Session,
     max_len: usize,
     memo: Mutex<HashMap<String, String>>,
+    /// The pieces a text was read in, and whether the model lost its way in them
+    pieces: Mutex<HashMap<String, (String, bool)>>,
 }
 
 fn lookup<'a>(m: &'a [(&str, &str)], k: &str) -> Option<&'a str> {
@@ -136,6 +138,17 @@ fn skeleton_misses(text: &str, ph: &str) -> usize {
     a.len().max(b.len()) - same
 }
 
+/// As many consonants as may be said of a text: hardly more than it has. A reading with more of them is wrong, whatever comes after.
+/// (The tanvin of «کاملاً» is said with an «n»; one word alone goes on for a few rounds, which are then folded into one; a figure or a
+/// Latin letter is said with sounds of its own, so nothing can be told.)
+fn most_consonants(text: &str) -> Option<usize> {
+    if text.chars().any(|c| c.is_ascii_alphabetic() || c.is_numeric()) {
+        return None;
+    }
+    let own = text_skeleton(text).len() + text.chars().filter(|c| matches!(c, '\u{64b}'..='\u{64d}')).count();
+    Some(if split_ws(text).len() > 1 { own + own / 4 + 8 } else { 4 * own + 12 })
+}
+
 /// The model often reads «هفده» (17) as "haftad" (70): one consonant off, but a different
 /// number. When the text has هفده and no هفتاد, every "haftad" in the output is hefdah.
 fn fix_seventeen(text: &str, raw: &str) -> String {
@@ -214,18 +227,37 @@ impl OnnxG2P {
             dec: onnx::session(&dir.join("g2p_decoder.onnx"), threads)?,
             max_len: 512,
             memo: Mutex::new(HashMap::new()),
+            pieces: Mutex::new(HashMap::new()),
         })
     }
 
     pub fn clear_memo(&self) {
         self.memo.lock().unwrap().clear();
+        self.pieces.lock().unwrap().clear();
     }
 
-    fn decode_greedy(&self, text: &str) -> String {
+    /// The sounds of a piece of text, and whether the model lost its way: now and then it says the same words over and over, up to
+    /// its last step (five seconds on a Mac, and far longer on a phone).
+    fn decode_greedy(&self, text: &str) -> (String, bool) {
+        if let Some(known) = self.pieces.lock().unwrap().get(text) {
+            return known.clone();
+        }
+        let said = self.decode_steps(text);
+        let mut m = self.pieces.lock().unwrap();
+        if m.len() > 4000 {
+            m.clear();
+        }
+        m.insert(text.to_string(), said.clone());
+        said
+    }
+
+    fn decode_steps(&self, text: &str) -> (String, bool) {
         let ids: Vec<i64> = text.bytes().map(|b| b as i64 + 3).collect();
         if ids.is_empty() {
-            return String::new();
+            return (String::new(), false);
         }
+        let spelled = |ids: &[i64]| String::from_utf8_lossy(&ids.iter().filter(|i| (3..=258).contains(*i)).map(|&i| (i - 3) as u8).collect::<Vec<u8>>()).into_owned();
+        let most = most_consonants(text);
         let n = ids.len();
         let enc_out = self.enc.run(ort::inputs!["input_ids" => ort::Tensor::from_array(([1usize, n], ids)).unwrap()].unwrap()).unwrap();
         let (eshape, edata) = enc_out[0].try_extract_raw_tensor::<f32>().unwrap();
@@ -233,7 +265,13 @@ impl OnnxG2P {
         let enc_hidden: ort::DynValue = ort::Tensor::from_array((eshape, edata.to_vec())).unwrap().into_dyn();
         drop(enc_out);
         let mut dec: Vec<i64> = vec![0];
+        let mut lost = false;
         for _ in 0..self.max_len {
+            // (a true reading takes at most three steps for a letter, which is two bytes)
+            if dec.len().is_multiple_of(16) && most.is_some_and(|most| dec.len() > 3 * n + 40 || phoneme_skeleton(&spelled(&dec)).len() > most) {
+                lost = true;
+                break;
+            }
             let dec_in: ort::DynValue = ort::Tensor::from_array(([1usize, dec.len()], dec.clone())).unwrap().into_dyn();
             let out = self
                 .dec
@@ -258,19 +296,18 @@ impl OnnxG2P {
             }
             dec.push(best as i64);
         }
-        let bytes: Vec<u8> = dec[1..].iter().filter(|&&i| (3..=258).contains(&i)).map(|&i| (i - 3) as u8).collect();
-        String::from_utf8_lossy(&bytes).into_owned()
+        (spelled(&dec), lost)
     }
 
     /// Decode a window; when its phonemes miss or add a word, decode its halves apart (and a
     /// lone word in other spellings) and keep whichever reading follows the text closest.
     fn decode_checked(&self, w: &str) -> (String, usize) {
-        let out = self.decode_window(w);
+        let (out, lost) = self.decode_window(w);
         let misses = skeleton_misses(w, &out);
         if std::env::var_os("KHANA_G2P_TRACE").is_some() {
             eprintln!("G2PWIN {misses} | {w} | {out} | {:?} {:?}", text_skeleton(w).iter().collect::<String>(), phoneme_skeleton(&out).iter().collect::<String>());
         }
-        if misses < BAD_MISSES {
+        if misses < BAD_MISSES && !lost {
             return (out, misses);
         }
         let words = split_ws(w);
@@ -281,7 +318,7 @@ impl OnnxG2P {
             let cut = (1..words.len()).filter(|&i| G2P_G2P_CUT_WORDS.contains(&words[i])).min_by_key(|&i| i.abs_diff(mid)).filter(|&i| i.abs_diff(mid) <= mid / 2 + 1).unwrap_or(mid);
             let (l, lm) = self.decode_checked(&words[..cut].join(" "));
             let (r, rm) = self.decode_checked(&words[cut..].join(" "));
-            if lm + rm < best.1 {
+            if lost || lm + rm < best.1 {
                 best = (format!("{l} {r}"), lm + rm);
             }
         } else {
@@ -289,7 +326,7 @@ impl OnnxG2P {
                 if alt == w {
                     continue;
                 }
-                let o = self.decode_window(&alt);
+                let o = self.decode_window(&alt).0;
                 let m = skeleton_misses(w, &o);
                 if m < best.1 && split_ws(&o).len() <= input_pieces(w).max(1) {
                     best = (o, m);
@@ -302,12 +339,12 @@ impl OnnxG2P {
         best
     }
 
-    fn decode_window(&self, w: &str) -> String {
+    fn decode_window(&self, w: &str) -> (String, bool) {
         let out = self.decode_greedy(w);
-        if repeated_short(w, &out)
+        if repeated_short(w, &out.0)
             && let Some(bare) = without_final_marks(w) {
             let again = self.decode_greedy(bare);
-            if split_ws(&again).len() < split_ws(&out).len() {
+            if split_ws(&again.0).len() < split_ws(&out.0).len() {
                 return again;
             }
         }
@@ -337,3 +374,22 @@ impl OnnxG2P {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reading_that_goes_round_and_round_is_told_from_a_true_one() {
+        for (text, said) in [
+            ("تجربه‌ی زیسته‌ی طبقه‌ی کارگر", "tajrobeye1 zisteye1 tabaqeye1 kArgar"),
+            ("کاملاً حتماً", "kAmelan hatman"),
+            ("سلام", "salAm"),
+        ] {
+            let most = most_consonants(text).unwrap();
+            assert!(phoneme_skeleton(said).len() <= most, "{text} is taken for a round");
+            assert!(phoneme_skeleton(&[said; 12].join(" ")).len() > most, "{text} may go on for ever");
+        }
+        // (how a figure or a Latin letter is said cannot be told from its letters)
+        assert_eq!((most_consonants("سال ۱۳۵۷"), most_consonants("کتاب PDF")), (None, None));
+    }
+}

@@ -186,7 +186,7 @@ pub(crate) fn settle(text: &str, ph: String) -> String {
         let new = std::mem::take(&mut pw[i]);
         if two[i] {
             let first = said[j].len();
-            said[j + 1] = new[first..].to_string();
+            said[j + 1] = new.get(first..).unwrap_or_default().to_string();
         } else {
             said[j] = new;
         }
