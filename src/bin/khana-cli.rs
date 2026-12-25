@@ -429,7 +429,7 @@ fn export_test(path: &str, first: &str, last: &str, out: &str) {
     if jid.is_empty() { std::process::exit(1); }
     let t0 = std::time::Instant::now();
     loop {
-        std::thread::sleep(std::time::Duration::from_secs(5));
+        std::thread::sleep(std::time::Duration::from_millis(500));
         let r = app.handle("GET", "/api/job", &format!("id={jid}"), Some(&tok), &[], &web);
         let i: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
         let st = i["status"].as_str().unwrap_or("").to_string();
@@ -439,7 +439,7 @@ fn export_test(path: &str, first: &str, last: &str, out: &str) {
             // The app moves the finished file into its save folder
             let saved = khana::app::save_dir().join(i["saved"].as_str().unwrap_or(""));
             std::fs::rename(&saved, out).or_else(|_| std::fs::copy(&saved, out).map(|_| ())).unwrap();
-            println!("wrote {out} ({}s of audio) in {:.0}s", i["seconds"], t0.elapsed().as_secs_f64());
+            println!("wrote {out} ({}s of audio) in {:.1}s", i["seconds"], t0.elapsed().as_secs_f64());
             return;
         }
         if st == "error" || st == "cancelled" { eprintln!("{i}"); std::process::exit(1); }

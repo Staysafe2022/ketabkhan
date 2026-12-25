@@ -1744,6 +1744,12 @@ fn builtin_lexicon_entries() -> &'static Vec<(String, String)> {
 const CRIES: &[(&str, &str, &str)] = &[("آخ", "?Ax", "ای"), ("بهبه", "bahbah", "ای"), ("نچ", "noC", "ای"), ("نچنچ", "noCnoC", "ای"),
     ("چخه", "Cexe", "ای"), ("اه", "?ah", "ای"), ("آهای", "?AhAy", "ای"), ("اوهوی", "?ohoy", "ای"), ("ایوای", "?eyvAy", "ای"),
     ("وایوای", "vAyvAy", "ای"), ("ووی", "vuy", "ای"), ("ماشاءالله", "mASAllAh", "ای"), ("انشاءالله", "?enSAllAh", "ای"),
+    // (Arabic phrases, said as one word: `speech_clean` ties their words together)
+    ("انشاالله", "?enSAllAh", "ای"), ("بسمالله", "besmellAh", "ای"), ("بسماللهالرحمنالرحیم", "besmellAherrahmAnerrahim", "ای"),
+    ("الحمدلله", "?alhamdolellAh", "ای"), ("ربالعالمین", "rabbel?Alamin", "ای"), ("لاالهالاالله", "lA?elAha?ellallAh", "ای"),
+    ("اللهاکبر", "?allAho?akbar", "ای"), ("سبحانالله", "sobhAnallAh", "ای"), ("استغفرالله", "?astaqforellAh", "ای"),
+    ("علیهالسلام", "?aleyhessalAm", "ای"), ("علیهاالسلام", "?aleyhAssalAm", "ای"), ("علیهمالسلام", "?aleyhemossalAm", "ای"),
+    ("صلیاللهعلیه", "sallallAho?aleyh", "ای"), ("وآلهوسلم", "va?Alehivasallam", "ای"), ("رضیاللهعنه", "raziyallAho?anh", "ای"),
     ("بارکالله", "bArikallAh", "ای"), ("میو", "miyu", "آواز"), ("میومیو", "miyumiyu", "آواز"), ("خشخش", "xeSxeS", "آواز"),
     ("هوهو", "huhu", "آواز"), ("واقواق", "vAqvAq", "آواز")];
 
@@ -2384,11 +2390,39 @@ impl LexiconG2P {
         }) || words.windows(2).any(| pair | pair_fix(&word_key(&pair[0]), &word_key(&pair[1])).is_some()) {
             let aligned = align_words(&words, &phw);
             let has = |k: usize| aligned.iter().find(|x| x.0 == k).map(|x| x.1);
+            // a word of two halves read as two words («تُرک‌بودگی» tarak budegi): each half has its own marks
+            let mut in_halves = vec![false; words.len()];
+            for i in (0..words.len()).filter(|&i| has_harakat(&words[i])) {
+                let clean_w = words[i].trim_matches(|c: char| !('\u{0600}'..='\u{06ff}').contains(&c));
+                let from = if i == 0 { Some(0) } else { has(i - 1).map(|k| k + 1) };
+                let to = if i + 1 == words.len() { Some(phw.len()) } else { has(i + 1) };
+                let (Some((first, second)), Some(from), Some(to)) = (clean_w.split_once('\u{200c}'), from, to) else { continue };
+                if to != from + 2 || second.contains('\u{200c}') || !consonants_ok(first, &phw[from]) || !consonants_ok(second, &phw[from + 1]) {
+                    continue;
+                }
+                for (half, k) in [(first, from), (second, from + 1)] {
+                    if has_harakat(half) {
+                        let end = ["ye1", "e1", "1"].iter().find(|e| phw[k].ends_with(*e)).copied().unwrap_or("");
+                        phw[k] = format!("{}{end}", crate::phon::apply_user_marks(half.trim_end_matches('\u{0650}'), phw[k].strip_suffix(end).unwrap_or(&phw[k])));
+                    }
+                }
+                in_halves[i] = true;
+            }
             for &(i, j) in &aligned {
+                if in_halves[i] {
+                    continue;
+                }
                 if has_harakat(&words[i]) {
                     let clean_w = words[i].trim_matches(|c: char| "«»()[]{}،؛:.!?؟\"'-–—".contains(c));
                     let ez_kasra = search(KASRA_END, clean_w);
-                    let w_for_marks = if ez_kasra { clean_w.trim_end_matches('\u{0650}') } else { clean_w };
+                    // (the kasra of the ezafe may be written before the shadda or the sukun of its letter: «حقِّ» haqqe)
+                    let said = if ez_kasra {
+                        let end = clean_w.trim_end_matches(['\u{0650}', '\u{0651}', '\u{0652}']);
+                        format!("{end}{}", if clean_w[end.len()..].contains('\u{0651}') { "\u{0651}" } else { "" })
+                    } else {
+                        clean_w.to_string()
+                    };
+                    let w_for_marks = said.as_str();
                     let had_ez = phw[j].ends_with('1') || ez_kasra;
                     let base = if let Some(b) = phw[j].strip_suffix("ye1") {
                         if w_for_marks.ends_with(['ی', 'ي']) { &phw[j][..phw[j].len() - 2] } else { b }
@@ -2396,6 +2430,13 @@ impl LexiconG2P {
                         b
                     } else {
                         phw[j].trim_end_matches('1')
+                    };
+                    // (the marks change what the word list says, not what the model made of it: «حَتّی» hattA)
+                    let bare: String = word_key(&words[i]).chars().filter(|c| !('\u{064b}'..='\u{0655}').contains(c) && *c != '\u{0670}').collect();
+                    let base = match bare.as_str() {
+                        "حتی" => "hattA",
+                        "دول" => "doval",
+                        key => lookup(WORD_FIX, key).unwrap_or(base),
                     };
                     let marked = crate::phon::apply_user_marks(w_for_marks, base);
                     if !marked.is_empty() {

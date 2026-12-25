@@ -87,6 +87,8 @@ jobs:
           # (ParisaOCR, which reads scanned pages, comes from the repository too, so that an older models release has it)
           New-Item -ItemType Directory -Force pack/models/ocr/parisaocr-fa | Out-Null
           Copy-Item ocr-models/parisaocr-fa/* pack/models/ocr/parisaocr-fa/
+          # (and the pronunciation model's decoder with a memory, tools/build_g2p_memory.py)
+          Copy-Item g2p-model/g2p_decoder_memory.onnx pack/models/parsigo/model/onnx/
           Get-ChildItem pack/models | Select-Object Name
 
       - name: Translation engine (the parts of llama.cpp named in tools/build_llm.sh)

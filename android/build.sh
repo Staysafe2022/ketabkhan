@@ -107,6 +107,8 @@ done
 # (ParisaOCR, which reads scanned pages, is small and kept in ocr-models/)
 mkdir -p "$ROOT/models/ocr/parisaocr-fa"
 cp "$ROOT"/ocr-models/parisaocr-fa/* "$ROOT/models/ocr/parisaocr-fa/"
+# (the pronunciation model's decoder with a memory: only its wiring, the weights are g2p_decoder.onnx.data; tools/build_g2p_memory.py)
+cp "$ROOT/g2p-model/g2p_decoder_memory.onnx" "$ROOT/models/parsigo/model/onnx/"
 cp -RcL "$ROOT/models" "$A/app/models"
 find "$A" -name '.DS_Store' -delete
 # (as tools/make_app.sh: not the model's Python helper nor Vosk's own example)

@@ -11,6 +11,8 @@ use std::sync::Mutex;
 pub struct OnnxG2P {
     enc: Session,
     dec: Session,
+    /// the same decoder with a memory, which takes only the newest letter at each step
+    dec_memory: Option<Session>,
     max_len: usize,
     memo: Mutex<HashMap<String, String>>,
     /// The pieces a text was read in, and whether the model lost its way in them
@@ -217,6 +219,30 @@ pub fn phoneme_misses(text: &str, ph: &str) -> usize {
 /// A window whose phonemes drop, double or swallow a word (two or more consonants off).
 const BAD_MISSES: usize = 2;
 
+/// What the decoder with a memory (tools/build_g2p_memory.py) keeps from one step to the next: the input, and the output that fills it
+const MEMORY: [(&str, &str); 8] = [("past_k0", "transpose_1"), ("past_v0", "transpose_2"), ("past_k1", "transpose_9"), ("past_v1", "transpose_10"),
+    ("past_ck0", "transpose_5"), ("past_cv0", "transpose_6"), ("past_ck1", "transpose_13"), ("past_cv1", "transpose_14")];
+
+fn spelled(ids: &[i64]) -> String {
+    String::from_utf8_lossy(&ids.iter().filter(|i| (3..=258).contains(*i)).map(|&i| (i - 3) as u8).collect::<Vec<u8>>()).into_owned()
+}
+
+/// The place of the greatest number, the first of equals
+fn likeliest(scores: &[f32]) -> i64 {
+    let mut best = 0;
+    for (i, x) in scores.iter().enumerate() {
+        if *x > scores[best] {
+            best = i;
+        }
+    }
+    best as i64
+}
+
+/// Has the model lost its way? (a true reading takes at most three steps for a letter, which is two bytes)
+fn gone_round(dec: &[i64], letters: usize, most: Option<usize>) -> bool {
+    dec.len().is_multiple_of(16) && most.is_some_and(|most| dec.len() > 3 * letters + 40 || phoneme_skeleton(&spelled(dec)).len() > most)
+}
+
 impl OnnxG2P {
     pub fn new(dir: &Path) -> ort::Result<Self> {
         // Tiny ByT5 G2P runs ~100 autoregressive steps/sentence; 1 intra-op thread on mobile avoids
@@ -225,6 +251,7 @@ impl OnnxG2P {
         Ok(OnnxG2P {
             enc: onnx::session(&dir.join("g2p_encoder.onnx"), threads)?,
             dec: onnx::session(&dir.join("g2p_decoder.onnx"), threads)?,
+            dec_memory: Some(dir.join("g2p_decoder_memory.onnx")).filter(|f| f.is_file() && std::env::var_os("KHANA_G2P_NO_MEMORY").is_none()).map(|f| onnx::session(&f, Some(1))).transpose()?,
             max_len: 512,
             memo: Mutex::new(HashMap::new()),
             pieces: Mutex::new(HashMap::new()),
@@ -256,7 +283,6 @@ impl OnnxG2P {
         if ids.is_empty() {
             return (String::new(), false);
         }
-        let spelled = |ids: &[i64]| String::from_utf8_lossy(&ids.iter().filter(|i| (3..=258).contains(*i)).map(|&i| (i - 3) as u8).collect::<Vec<u8>>()).into_owned();
         let most = most_consonants(text);
         let n = ids.len();
         let enc_out = self.enc.run(ort::inputs!["input_ids" => ort::Tensor::from_array(([1usize, n], ids)).unwrap()].unwrap()).unwrap();
@@ -266,9 +292,30 @@ impl OnnxG2P {
         drop(enc_out);
         let mut dec: Vec<i64> = vec![0];
         let mut lost = false;
+        if let Some(session) = &self.dec_memory {
+            let mut hidden = enc_hidden;
+            let mut kept: Vec<ort::DynValue> = MEMORY.iter().map(|_| crate::tts::tensor_f32(vec![1, 6, 0, 64], Vec::new())).collect();
+            for _ in 0..self.max_len {
+                if gone_round(&dec, n, most) {
+                    lost = true;
+                    break;
+                }
+                let newest: ort::DynValue = ort::Tensor::from_array(([1usize, 1], vec![dec[dec.len() - 1]])).unwrap().into_dyn();
+                let mut feeds = vec![("decoder_input_ids", ort::SessionInputValue::from(newest)), ("encoder_hidden", ort::SessionInputValue::from(hidden))];
+                feeds.extend(MEMORY.iter().zip(kept.drain(..)).map(|(name, value)| (name.0, ort::SessionInputValue::from(value))));
+                let mut out = session.run(feeds).unwrap();
+                let best = likeliest(out["logits"].try_extract_raw_tensor::<f32>().unwrap().1);
+                kept.extend(MEMORY.iter().map(|name| out.remove(name.1).unwrap()));
+                if best == 1 {
+                    break;
+                }
+                dec.push(best);
+                hidden = crate::tts::tensor_f32(vec![1, 0, 512], Vec::new());
+            }
+            return (spelled(&dec), lost);
+        }
         for _ in 0..self.max_len {
-            // (a true reading takes at most three steps for a letter, which is two bytes)
-            if dec.len().is_multiple_of(16) && most.is_some_and(|most| dec.len() > 3 * n + 40 || phoneme_skeleton(&spelled(&dec)).len() > most) {
+            if gone_round(&dec, n, most) {
                 lost = true;
                 break;
             }
@@ -285,16 +332,11 @@ impl OnnxG2P {
             let (shape, logits) = out[0].try_extract_raw_tensor::<f32>().unwrap();
             let v = *shape.last().unwrap() as usize;
             let last = &logits[logits.len() - v..];
-            let mut best = 0usize;
-            for (i, x) in last.iter().enumerate() {
-                if *x > last[best] {
-                    best = i;
-                }
-            }
+            let best = likeliest(last);
             if best == 1 {
                 break;
             }
-            dec.push(best as i64);
+            dec.push(best);
         }
         (spelled(&dec), lost)
     }

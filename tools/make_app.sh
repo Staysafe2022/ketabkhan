@@ -39,6 +39,8 @@ done
 # (ParisaOCR, which reads scanned pages, is small and kept in ocr-models/)
 mkdir -p models/ocr/parisaocr-fa
 cp ocr-models/parisaocr-fa/* models/ocr/parisaocr-fa/
+# (the pronunciation model's decoder with a memory: only its wiring, the weights are g2p_decoder.onnx.data; tools/build_g2p_memory.py)
+cp g2p-model/g2p_decoder_memory.onnx models/parsigo/model/onnx/
 cp -cRL models "$APP/Contents/Resources/models"
 # The voice model's 8-bit copy, as on phones and Windows (android/build.sh says how it is made): on an M2 Pro sound was made
 # about 1.8 times faster with about 0.6 GB less memory, and a listener heard no difference. KHANA_LM32=1 keeps the 32-bit model.

@@ -56,6 +56,10 @@ jobs:
           hdiutil detach "$at" > /dev/null
           rm "$dmg"
 
+      # (its weights are the release's; kept in the repository, so that an older release's models have it too)
+      - name: The pronunciation model's decoder with a memory
+        run: cp g2p-model/g2p_decoder_memory.onnx models/parsigo/model/onnx/
+
       - name: No reporting code in the engines
         run: bash tools/check_engines.sh vendor/lib/*.dylib
 

@@ -410,7 +410,12 @@ pub fn finglish_to_phonemes(text: &str) -> String {
 pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
     let word = translate_map(&translate_map(&nfkc(marked_word), YEH_KAF), HEH);
     let mut letters: Vec<(char, String)> = Vec::new();
+    // the letters a half-space stands before
+    let mut halves: Vec<usize> = Vec::new();
     for ch in word.chars() {
+        if ch == '\u{200c}' {
+            halves.push(letters.len());
+        }
         if is_mark(ch) {
             if let Some(l) = letters.last_mut() {
                 l.1.push(ch);
@@ -425,7 +430,9 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
     // Count how many consonants carry explicit marks; if user marked almost every consonant, trust pronounce_word directly.
     let cons_count = letters.iter().filter(|(c, _)| consonant(*c).is_some() || *c == 'ا').count();
     let marked_count = letters.iter().filter(|(_, m)| !m.is_empty()).count();
-    if cons_count > 0 && marked_count * 4 >= cons_count * 3 && cons_count <= 4 {
+    // (but not «حَتّی»: that its yeh is said A is not written)
+    let yeh_said_a = letters.last().is_some_and(|(c, m)| *c == 'ی' && m.is_empty()) && base_ph.ends_with('A');
+    if cons_count > 0 && marked_count * 4 >= cons_count * 3 && cons_count <= 4 && !yeh_said_a && halves.is_empty() {
         return pronounce_word(marked_word);
     }
     if letters.len() == 3
@@ -499,6 +506,23 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
                 p += 1;
             }
             out.push_str(want_tanwin.unwrap());
+            continue;
+        }
+        // an alef with a short vowel after a half-space begins a syllable of its own («پی‌اِس‌اِل»): the vowel of the letter before it stays
+        if *ch == 'ا' && halves.contains(&idx) && let Some(v) = want_v {
+            let before = letters[idx - 1].0;
+            if p < ph_chars.len() && (before == 'ی' && ph_chars[p] == 'i' || before == 'و' && ph_chars[p] == 'u') {
+                out.push(ph_chars[p]);
+                p += 1;
+            }
+            if p < ph_chars.len() && ph_chars[p] == '?' {
+                p += 1;
+            }
+            if p < ph_chars.len() && matches!(ph_chars[p], 'a' | 'e' | 'o' | 'A') {
+                p += 1;
+            }
+            out.push('?');
+            out.push_str(v);
             continue;
         }
         if *ch == 'ی' && want_dagger && idx + 1 == total_letters {
@@ -600,6 +624,21 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
             }
             continue;
         }
+        // a vav or yeh with a vowel of its own is a consonant, also where the guess heard none («دَوَران» guessed dorAn)
+        if found.is_none() && matches!(*ch, 'و' | 'ی') && idx > 0 && letters[idx - 1].0 != 'خ' && let Some(v) = want_v {
+            if *ch == 'ی' && ph_chars.get(p) == Some(&'i') {
+                out.push('i');
+                p += 1;
+            } else if *ch == 'و' && ph_chars.get(p) == Some(&'u') {
+                p += 1;
+            }
+            out.push(tc);
+            out.push_str(v);
+            if p < ph_chars.len() && matches!(ph_chars[p], 'a' | 'e' | 'o') {
+                p += 1;
+            }
+            continue;
+        }
         if let Some(rel) = found
             && rel <= 3 {
             for &x in &ph_chars[p..p + rel] {
@@ -625,6 +664,11 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
                 if want_dagger && p < ph_chars.len() && ph_chars[p] == 'A' {
                     p += 1;
                 }
+                // the guess has a long A where a short vowel is written, and no letter for the A («عَلی» guessed ?Ali)
+                let long_guess = want_v.is_some() && p < ph_chars.len() && ph_chars[p] == 'A' && letters.get(idx + 1).is_some_and(|l| !matches!(l.0, 'ا' | 'آ' | 'ی' | 'و'));
+                if long_guess {
+                    p += 1;
+                }
                 if let Some(tw) = want_tanwin {
                     out.push_str(tw);
                     if idx + 2 == total_letters && letters[idx + 1].0 == 'ا' {
@@ -647,7 +691,12 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
                     let next_unvoweled_vav = letters.get(idx + 1).is_some_and(|(nc, nm)| {
                         *nc == 'و' && !nm.chars().any(|m| vowel_mark(m).is_some() || tanwin_sound(m).is_some() || matches!(m, SHADDA | HAMZA_ABOVE | DAGGER_ALEF))
                     }) && !letters.get(idx + 2).is_some_and(|(c, _)| "اآوی".contains(*c));
-                    if v == "e" && next_unvoweled_yeh {
+                    if v == "a" && next_unvoweled_yeh && idx + 2 == total_letters && ph_chars.get(p) == Some(&'A') {
+                        // («حَتَّی» hattA: the yeh is written, the A is said)
+                        skip_next = true;
+                    } else if v == "e" && ph_chars.get(p) == Some(&'i') && letters.get(idx + 1).is_some_and(|l| l.0 == 'ی') && !next_unvoweled_yeh {
+                        // («زِیاد» ziyAd: the kasra and the yeh are one sound)
+                    } else if v == "e" && next_unvoweled_yeh {
                         while p < ph_chars.len() && matches!(ph_chars[p], 'i' | 'y') {
                             p += 1;
                         }
@@ -659,6 +708,9 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
                         }
                         out.push_str("ey");
                         skip_next = true;
+                    } else if v == "o" && next_unvoweled_vav && orig_v == Some('o') && ph_chars.get(p) == Some(&'v') {
+                        // («دُول» doval, «مانُور» mAnovr: the vav is a consonant)
+                        out.push('o');
                     } else if v == "o" && next_unvoweled_vav {
                         if *ch == 'خ' && orig_v == Some('o') && letters.get(idx + 2).is_some_and(|(c, _)| matches!(c, 'د' | 'ر' | 'ش')) {
                             out.push('o');
@@ -760,6 +812,14 @@ mod tests {
 
         // Merged apply_user_marks on partial/single-letter user marks
         assert_eq!(apply_user_marks("مَرد", "mord"), "mard");
+        assert_eq!(apply_user_marks("عَلی", "?Ali"), "?ali");
+        assert_eq!(apply_user_marks("دَوَران", "dorAn"), "davarAn");
+        assert_eq!(apply_user_marks("دُول", "doval"), "doval");
+        assert_eq!(apply_user_marks("حَتّی", "hattA"), "hattA");
+        assert_eq!(apply_user_marks("حَتَّی", "hattA"), "hattA");
+        assert_eq!(apply_user_marks("زِیاد", "ziyAd"), "ziyAd");
+        assert_eq!(apply_user_marks("بَچِّه\u{200c}ی", "baCCe"), "baCCe");
+        assert_eq!(apply_user_marks("پی\u{200c}اِس\u{200c}اِل", "piasal"), "pi?es?el");
         assert_eq!(apply_user_marks("مُرد", "mard"), "mord");
         assert_eq!(apply_user_marks("بُرش", "boreS"), "boreS");
         assert_eq!(apply_user_marks("پِسر", "pesar"), "pesar");

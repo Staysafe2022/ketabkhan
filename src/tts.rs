@@ -272,7 +272,7 @@ fn input<'v>(v: &'v ort::DynValue) -> ort::SessionInputValue<'v> {
     v.view().try_upgrade().map(ort::SessionInputValue::from).unwrap_or_else(ort::SessionInputValue::from)
 }
 
-fn tensor_f32(shape: Vec<usize>, data: Vec<f32>) -> ort::DynValue {
+pub(crate) fn tensor_f32(shape: Vec<usize>, data: Vec<f32>) -> ort::DynValue {
     if shape.contains(&0) {
         return crate::ffi::onnx::empty_f32(&shape);
     }
@@ -2220,6 +2220,32 @@ fn digit_number(s: &str) -> u64 {
 /// Old print sets a small word fast to the one after it («بعلت», «بهر حال», «دراختیار», «وحتی»), and the model then reads one
 /// strange word (belate, bahre hAl). Only where the whole is no word of its own: «بدل», «درهم», «باثبات» and «بچه» are,
 /// and what the model reads well («بخاطر», «ازجمله») stays
+/// Arabic phrases that are said as one word («بسم الله الرحمن الرحیم»): their words tied together, for `lexicon::CRIES`
+fn arabic_phrases(text: &str) -> String {
+    let text = text.replace('ﷲ', "الله").replace('ﷺ', "صلی الله علیه و آله و سلم");
+    if !text.contains("لله") && !text.contains("السلام") && !text.contains("الرح") {
+        return text;
+    }
+    const MARKS: &str = r"[\x{064b}-\x{0652}\x{0670}]*";
+    const GAP: &str = r"[ \x{200c}]?";
+    const PHRASES: &[&str] = &["بسم الله الرحمن الرحیم", "بسم الله", "ان شاء الله", "ان شا الله", "ما شاء الله", "الحمد لله", "رب العالمین", "لا اله الا الله",
+        "الله اکبر", "سبحان الله", "استغفر الله", "علیه السلام", "علیها السلام", "علیهم السلام", "صلی الله علیه", "رضی الله عنه"];
+    static FORMS: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    let forms = FORMS.get_or_init(|| PHRASES.iter().map(|p| {
+        let letter = |c: char| match c {
+            ' ' => GAP.to_string(),
+            'ی' => format!("[یيى]{MARKS}"),
+            'ک' => format!("[کك]{MARKS}"),
+            'ا' => format!("[اإأٱ]{MARKS}"),
+            'ء' => "ء?".to_string(),
+            c => format!("{c}{MARKS}"),
+        };
+        (format!(r"(?<![\p{{L}}\x{{200c}}]){}(?![\p{{L}}\x{{200c}}])", p.chars().map(letter).collect::<String>()), p.replace(' ', "\u{200c}"))
+    }).collect());
+    let text = forms.iter().fold(text, |t, (form, tied)| sub(form, tied, &t));
+    sub("(?<=صلی\u{200c}الله\u{200c}علیه) و ?آله( و ?سلم)?", " و\u{200c}آله\u{200c}و\u{200c}سلم", &text)
+}
+
 fn speech_unglue(text: &str) -> String {
     const ALONE: &str = r"(?<![\p{L}\p{M}\x{200c}])";
     const END: &str = r"(?![\p{L}\p{M}\x{200c}])";
@@ -2360,6 +2386,7 @@ pub fn speech_clean(text: &str) -> String {
         let n: u64 = c[1].parse().unwrap_or(0);
         if n == 1 { "اول".into() } else { persian_ordinal(n) }
     });
+    let text = &arabic_phrases(text);
     let text = &speech_unglue(&speech_abbreviations(&speech_numbers(text)));
     // «مثلن», «واقعن»: some writers write the ‑an as it is heard; the voice knows «مثلاً». (A line of metre, «فعولن فعلن», stays)
     let text = &if search(r"(?:فعول|مفاعیل|فاعلات|مفتعل|مستفعل)ن", text) { text.to_string() } else {
