@@ -21,9 +21,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ENGINES: https://github.com/Staysafe2022/ketabkhan/releases/download/v2.01/KetabKhan-Mac-lite.dmg
+  ENGINES: https://github.com/Staysafe2022/ketabkhan/releases/download/v2.03/KetabKhan-Mac-lite.dmg
   # (change it together with the address)
-  ENGINES_SHA256: 8d9c5358994d4279a4ddc355198893a2bfbfa7a04226d89573e0bb45c0e52104
+  ENGINES_SHA256: a40e788a0d7b3f89ef29e55918061671e60c9135f8a33c966d33f8afb00bf36b
 
 jobs:
   mac:
