@@ -1051,8 +1051,9 @@ window.runScreenTests = async function (options = {}) {
   const out = [];
   for (const [name, run] of T) {
     if (options.only && !name.includes(options.only) || options.exact && name !== options.exact) continue;
-    const t = performance.now(), before = errors.length; let ok = true, detail = "";
+    const t = performance.now(), before = errors.length, late = window.__late; let ok = true, detail = "";
     try { detail = (await run()) || ""; } catch (e) { ok = false; detail = String(e && e.message || e); }
+    if (window.__late - late > 5) { ok = false; detail += ` sizes that never come to rest: ${window.__late - late} times`; }
     if (ok && errors.length > before) { ok = false; detail = "error in the page: " + errors.slice(before).join(" | ").slice(0, 400); }
     out.push({ name, ok, detail, ms: Math.round(performance.now() - t) });
     if (options.log) await options.log(out[out.length - 1]);

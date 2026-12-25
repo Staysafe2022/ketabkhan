@@ -59,8 +59,9 @@ final class Runner: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithRe
         c.preferences.inactiveSchedulingPolicy = .none // (as in the app: not put to sleep behind other windows)
         c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "told")
         c.userContentController.addUserScript(WKUserScript(source: """
-        window.__errors = [];
-        addEventListener("error", e => __errors.push(String(e.message) + " (" + String(e.filename).split("/").pop() + ":" + e.lineno + ")"));
+        window.__errors = []; window.__late = 0;
+        // (a size measured one frame later: the browser says so as an error, and it is none, unless it goes on and on: screens.js)
+        addEventListener("error", e => String(e.message).startsWith("ResizeObserver loop") ? __late++ : __errors.push(String(e.message) + " (" + String(e.filename).split("/").pop() + ":" + e.lineno + ")"));
         addEventListener("unhandledrejection", e => __errors.push("unhandled: " + String(e.reason && e.reason.message || e.reason)));
         console.error = (...a) => __errors.push("kept from the reader: " + a.map(x => String(x && x.message || x)).join(" "));
         """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
