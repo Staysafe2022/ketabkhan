@@ -16,13 +16,28 @@ struct Answer {
 
 #[derive(Default)]
 struct Inner {
-    jobs: VecDeque<String>,
+    /// The work no page has taken yet, each with the number of whoever waits for it
+    jobs: VecDeque<(u64, String)>,
     bytes: Option<Vec<u8>>,
     waiters: HashMap<u64, Sender<Answer>>,
     next_id: u64,
     session: String,
+    /// The page that asked for a password last: only it can use the answer
+    asked: String,
     /// The page from before the last `reset`, on its way out: it is given no more work.
     gone: String,
+}
+
+impl Inner {
+    /// A page has gone. What it had taken and not answered it never will: who waits for that is told to ask again. (Loaded
+    /// anew twice in a row, the page in between took the book just before it went, and the reader waited ten minutes.)
+    fn page_went(&mut self) {
+        self.gone = std::mem::take(&mut self.session);
+        let waiting = &self.jobs;
+        for (_, tx) in self.waiters.extract_if(|id, _| !waiting.iter().any(|j| j.0 == *id)) {
+            let _ = tx.send(Answer { kind: "again", again: false, body: Vec::new() });
+        }
+    }
 }
 
 #[derive(Default)]
@@ -89,14 +104,16 @@ impl Bridge {
                     if open_id > g.next_id {
                         return plain(400, "bad id");
                     }
+                    if g.asked != g.session {
+                        return (200, "text/plain; charset=utf-8", vec![("X-Khana-Pdf".to_string(), "again".to_string())], Vec::new());
+                    }
                     g.waiters.insert(open_id, tx.clone());
                     let job = if q.get("cancel").is_some_and(|v| v == "1") {
                         serde_json::json!({"op": "password", "cancel": true})
                     } else {
                         serde_json::json!({"op": "password", "value": String::from_utf8_lossy(body)})
                     };
-                    let mut serialized = job.to_string();
-                    g.jobs.push_back(std::mem::take(&mut serialized));
+                    g.jobs.push_back((open_id, job.to_string()));
                     self.wake.notify_all();
                     drop(g);
                     return self.wait(open_id, rx);
@@ -105,7 +122,7 @@ impl Bridge {
             };
             id = g.next_id;
             g.waiters.insert(id, tx);
-            g.jobs.push_back(job.to_string());
+            g.jobs.push_back((id, job.to_string()));
             self.wake.notify_all();
         }
         self.wait(id, rx)
@@ -144,6 +161,9 @@ impl Bridge {
                 let until = Instant::now() + POLL;
                 let mut g = self.lock();
                 if g.session != s && g.gone != s {
+                    if !g.session.is_empty() {
+                        g.page_went();
+                    }
                     g.session = s.clone();
                     self.wake.notify_all();
                 }
@@ -153,7 +173,7 @@ impl Bridge {
                         if g.gone != s || !g.session.is_empty() {
                             return (200, "application/json", Vec::new(), b"{}".to_vec());
                         }
-                    } else if let Some(job) = g.jobs.pop_front() {
+                    } else if let Some((_, job)) = g.jobs.pop_front() {
                         return (200, "application/json", Vec::new(), job.into_bytes());
                     }
                     let left = until.saturating_duration_since(Instant::now());
@@ -184,7 +204,11 @@ impl Bridge {
                 if body.len() > MAX_ANSWER {
                     return plain(413, "");
                 }
-                if let Some(tx) = self.lock().waiters.remove(&id) {
+                let mut g = self.lock();
+                if kind == "password" {
+                    g.asked = g.session.clone();
+                }
+                if let Some(tx) = g.waiters.remove(&id) {
                     let body = if kind == "error" { body[..body.len().min(400)].to_vec() } else { body.to_vec() };
                     let _ = tx.send(Answer { kind, again: q.get("again").is_some_and(|v| v == "1"), body });
                 }
@@ -204,7 +228,7 @@ impl Bridge {
         for (_, tx) in g.waiters.drain() {
             let _ = tx.send(Answer { kind: "error", again: false, body: b"pdf.js stopped".to_vec() });
         }
-        for mut j in g.jobs.drain(..) {
+        for (_, mut j) in g.jobs.drain(..) {
             crate::ffi::wipe::string(&mut j);
         }
         if let Some(mut b) = g.bytes.take() {
@@ -212,10 +236,11 @@ impl Bridge {
         }
     }
 
-    /// Just before the page is loaded anew. A page that has come since the `reset` goes too, with all it was given.
+    /// Just before the page is loaded anew. One that has come since the `reset` goes too.
     pub fn renew(&self) {
-        if !self.lock().session.is_empty() {
-            self.reset();
+        let mut g = self.lock();
+        if !g.session.is_empty() {
+            g.page_went();
         }
     }
 }
@@ -271,12 +296,45 @@ mod tests {
         let reader = opens(&b, b"%PDF-");
         assert!(!asks(&b, "one").join().unwrap().3.is_empty());
         b.renew(); // (loaded anew while it works)
-        let told = reader.join().unwrap();
-        assert_eq!((told.2[0].1.as_str(), told.3.as_slice()), ("error", &b"pdf.js stopped"[..]));
+        assert_eq!(reader.join().unwrap().2[0].1, "again");
         let outline = { let b = b.clone(); std::thread::spawn(move || b.call(&q("op=outline&pdf=7"), b"")) };
         assert_eq!(asks(&b, "two").join().unwrap().3, br#"{"id":2,"op":"outline","pdf":7}"#);
         b.reset();
-        assert_eq!(outline.join().unwrap().2[0].1, "error");
+        let told = outline.join().unwrap();
+        assert_eq!((told.2[0].1.as_str(), told.3.as_slice()), ("error", &b"pdf.js stopped"[..]));
+    }
+
+    #[test]
+    fn a_book_taken_by_a_page_that_goes_is_asked_for_again() {
+        let b = Arc::new(Bridge::default());
+        let next = |s: &str| String::from_utf8(asks(&b, s).join().unwrap().3).unwrap();
+        // two closings: the page of the first comes after the second «reset», takes the book, and goes; the last one comes
+        b.reset();
+        b.reset();
+        let reader = opens(&b, b"%PDF- a book");
+        assert_eq!(next("between"), r#"{"id":1,"keep":6,"op":"open","pdf":7}"#);
+        let last = asks(&b, "last");
+        assert_eq!(reader.join().unwrap().2[0].1, "again", "the reader waits for a page that is gone");
+        assert_eq!(next("between"), "{}", "the page that is gone is given work");
+        let reader = opens(&b, b"%PDF- a book");
+        assert_eq!(String::from_utf8(last.join().unwrap().3).unwrap(), r#"{"id":2,"keep":6,"op":"open","pdf":7}"#);
+        assert_eq!(b.view("GET", "/view/bytes", &q("s=last"), b"").3, b"%PDF- a book");
+        // it asks for the password, and goes before that is written: the new one knows nothing of the book
+        assert_eq!(b.view("POST", "/view/reply", &q("id=2&kind=password"), b"").0, 200);
+        assert_eq!(reader.join().unwrap().2[0].1, "password");
+        b.renew();
+        assert_eq!(b.call(&q("op=password&id=2"), b"1234").2[0].1, "again");
+        // of the work of a page that goes, what it had not taken yet stays for the new one
+        let ask = |text: &'static str| { let b = b.clone(); std::thread::spawn(move || b.call(&q(text), b"")) };
+        let outline = ask("op=outline&pdf=7");
+        assert_eq!(next("busy"), r#"{"id":3,"op":"outline","pdf":7}"#);
+        let page = ask("op=text&pdf=7&n=2");
+        until(&b, |g| g.jobs.len() == 1);
+        b.renew();
+        assert_eq!(outline.join().unwrap().2[0].1, "again");
+        assert_eq!(next("newest"), r#"{"id":4,"n":2,"op":"text","pdf":7}"#);
+        b.reset();
+        assert_eq!(page.join().unwrap().2[0].1, "error");
     }
 }
 

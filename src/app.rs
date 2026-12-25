@@ -1965,7 +1965,7 @@ impl App {
                 if body.len() > 300 * 1024 * 1024 {
                     return Err(bad("فایل خیلی بزرگ است (بیشتر از ۳۰۰ مگابایت)."));
                 }
-                *self.docs.lock().unwrap() = None;
+                // (the open book goes only when the new one is there: it stays on the screen when that cannot be opened)
                 let typed = q.get("source").is_some_and(|s| s == "typed");
                 let body_str = std::str::from_utf8(body).unwrap_or("");
                 let has_latin = body_str.chars().any(|c| c.is_ascii_alphabetic());
@@ -2013,7 +2013,6 @@ impl App {
                 if pages.is_empty() || total > 60_000_000 || pages.iter().any(|p| p.len() > 5_000) {
                     return Err(bad("متنی پیدا نشد، یا خیلی بزرگ است."));
                 }
-                *self.docs.lock().unwrap() = None;
                 let d = crate::doc::open_pages(&name, pages, self.engines.clone());
                 crate::vocab::set_finglish(false);
                 crate::vocab::set_source_lang(d.lang());
@@ -2042,7 +2041,6 @@ impl App {
                     }).collect();
                     layout.push((items, num(p.get("w")).max(1.0), num(p.get("h")).max(1.0), p.get("images").and_then(|b| b.as_bool()).unwrap_or(false)));
                 }
-                *self.docs.lock().unwrap() = None;
                 let d = crate::doc::open_document_layout(&name, layout, self.engines.clone());
                 crate::vocab::set_finglish(false);
                 crate::vocab::set_source_lang(d.lang());
@@ -2717,6 +2715,15 @@ mod tests {
         let (mac, android) = (include_str!("../packaging/Info.plist"), include_str!("../android/AndroidManifest.xml"));
         assert_eq!(mac.matches(&format!("<string>{APP_VERSION}</string>")).count(), 2, "packaging/Info.plist");
         assert!(android.contains(&format!("android:versionName=\"{APP_VERSION}\"")), "android/AndroidManifest.xml");
+    }
+
+    /// The system puts a page to sleep that is not seen: in the Mac app a book being opened, or a scan being read aloud, then stood still.
+    #[test]
+    fn no_page_is_put_to_sleep_behind_another_window() {
+        let app = include_str!("mac_main.rs");
+        let (pages, awake) = (app.matches("WebViewBuilder::new()").count(), app.matches(".with_background_throttling(wry::BackgroundThrottlingPolicy::Disabled)").count());
+        assert_eq!((pages, awake), (2, 2));
+        assert!(include_str!("win_main.rs").contains("\"--disable-background-timer-throttling \""));
     }
 
     /// The shelf says of each book how many pages it has: as many as its file holds.

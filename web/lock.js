@@ -56,7 +56,8 @@
 
   async function tryUnlock() {
     const pw = $("lockPw").value;
-    if (!pw) return;
+    // (one try at a time: Enter held down, or pressed twice, spent several of the five free tries at once)
+    if (!pw || $("lockGo").disabled) return;
     $("lockGo").disabled = true;
     try {
       st = await jpost("/api/unlock", { password: pw });
@@ -77,6 +78,7 @@
     }
   }
   async function upgradeLegacyPassword() {
+    if ($("lockUpgradeGo").disabled) return;
     const cur = $("lockUpgradeCurrent").value, nw = $("lockUpgradePw").value, rep = $("lockUpgradeRep").value;
     if (!cur || !nw || nw !== rep) { $("lockErr").textContent = "رمز فعلی و رمز تازه را درست وارد کنید؛ دو رمز تازه باید یکسان باشند."; return; }
     $("lockUpgradeGo").disabled = true;
@@ -138,6 +140,7 @@
     $(m === "on" ? "lockNew" : "lockCur").focus();
   }
   async function submitForm() {
+    if ($("lockFormOk").disabled) return;
     const cur = $("lockCur").value, nw = $("lockNew").value, rep = $("lockRep").value;
     const fail = m => { $("lockFormErr").textContent = m; };
     fail("");

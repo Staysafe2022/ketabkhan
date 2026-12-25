@@ -109,6 +109,8 @@ pub struct Document {
     engines: Arc<Engines>,
     pub pdfjs: bool,
     given: Mutex<HashMap<usize, (Vec<u8>, usize, usize)>>,
+    /// The page whose picture OCR is reading now (0: none). Its picture has been given, and is not asked for again.
+    being_read: std::sync::atomic::AtomicUsize,
     picture_cv: std::sync::Condvar,
     ocr_fallback: Mutex<HashMap<usize, Vec<String>>>,
     /// Pages whose text layer has too few known Persian words (a font that maps letters wrongly, or just many names):
@@ -272,6 +274,7 @@ impl Document {
             engines,
             pdfjs,
             given: Mutex::new(HashMap::new()),
+            being_read: std::sync::atomic::AtomicUsize::new(0),
             picture_cv: std::sync::Condvar::new(),
             ocr_fallback: Mutex::new(initial_fallbacks.into_iter().collect()),
             probes: Mutex::new((probes, 0, 0)),
@@ -341,17 +344,25 @@ impl Document {
         let is_scanned = self.st.lock().unwrap().scanned.contains(&n);
         if is_scanned {
             {
-                let _g = self.ocr_lock.lock().unwrap();
+                let _g = self.ocr_lock.lock().unwrap_or_else(|e| e.into_inner());
                 if self.st.lock().unwrap().scanned.contains(&n) {
-                    let picture = if self.pdfjs && self.engines.ocr.is_some() { self.given.lock().unwrap().remove(&n) } else { None };
+                    let picture = if self.pdfjs && self.engines.ocr.is_some() {
+                        let mut given = self.given.lock().unwrap();
+                        let picture = given.remove(&n);
+                        if picture.is_some() {
+                            self.being_read.store(n, std::sync::atomic::Ordering::SeqCst);
+                        }
+                        picture
+                    } else { None };
                     let native_fallback = self.ocr_fallback.lock().unwrap().get(&n).cloned();
                     let mut trace = crate::ocr::Trace::default();
                     let mut paras = match &self.engines.ocr {
                         Some(ocr) if self.pdfjs => match picture {
-                            Some((gray, w, h)) => {
+                            // (a page at which OCR fails is one without text: the others are still read)
+                            Some((gray, w, h)) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 let cover = if n <= 2 { crate::ocr::ocr_cover_names(&gray, w, h, &mut trace) } else { None };
                                 cover.unwrap_or_else(|| ocr(&gray, w, h, &mut trace))
-                            }
+                            })).unwrap_or_default(),
                             None => return Vec::new(),
                         },
                         _ => Vec::new(),
@@ -408,6 +419,7 @@ impl Document {
                     }
                     st.pages[n - 1] = paras;
                     st.scanned.remove(&n);
+                    self.being_read.store(0, std::sync::atomic::Ordering::SeqCst);
                     drop(st);
                     if self.had_scans || self.mostly_ocr || self.lang.lock().unwrap().is_none() {
                         let read = self.lang_pages.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -442,7 +454,7 @@ impl Document {
             return fa;
         }
         let out = {
-            let _g = self.mt_lock.lock().unwrap();
+            let _g = self.mt_lock.lock().unwrap_or_else(|e| e.into_inner());
             crate::translate::translate_title(&t, self.lang())
         };
         let fa = repair_default(&out);
@@ -451,12 +463,26 @@ impl Document {
         fa
     }
 
+    /// Not for a page being read at this moment: whoever asks for it waits for its text. (It was told to give the picture
+    /// it had given already, and had no text for that page until the book was opened again.)
     pub fn needs_picture(&self, n: usize) -> bool {
-        self.pdfjs && self.engines.ocr.is_some() && self.st.lock().unwrap().scanned.contains(&n) && !self.given.lock().unwrap().contains_key(&n)
+        if !self.pdfjs || self.engines.ocr.is_none() {
+            return false;
+        }
+        // (both held: between one look and the other the page may be taken up, or be read to its end)
+        let st = self.st.lock().unwrap();
+        let given = self.given.lock().unwrap();
+        st.scanned.contains(&n) && !given.contains_key(&n) && self.being_read.load(std::sync::atomic::Ordering::SeqCst) != n
     }
 
     pub fn give_picture(&self, n: usize, gray: Vec<u8>, w: usize, h: usize) {
-        self.given.lock().unwrap().insert(n, (gray, w, h));
+        {
+            let st = self.st.lock().unwrap();
+            // (a page read meanwhile: its picture would stay in the memory for nothing)
+            if st.scanned.contains(&n) {
+                self.given.lock().unwrap().insert(n, (gray, w, h));
+            }
+        }
         self.picture_cv.notify_all();
     }
 
@@ -1486,6 +1512,7 @@ pub fn open_typed(name: &str, text: &str, finglish: bool, engines: Arc<Engines>)
         engines,
         pdfjs: false,
         given: Mutex::new(HashMap::new()),
+        being_read: std::sync::atomic::AtomicUsize::new(0),
         picture_cv: std::sync::Condvar::new(),
         ocr_fallback: Mutex::new(HashMap::new()),
         probes: Mutex::new((HashSet::new(), 0, 0)),
@@ -1534,6 +1561,49 @@ mod picture_tests {
         let ocr = move |g: &[u8], _: usize, _: usize, _: &mut crate::ocr::Trace| vec![(if g[0] == 1 { cover } else { body }).to_string()];
         Document::new("scan.pdf", vec![Vec::new(), Vec::new(), Vec::new(), Vec::new()], Vec::new(), Vec::new(),
             Arc::new(Engines { ocr: Some(Box::new(ocr)), translate: None }), Some(vec![true; 4]))
+    }
+
+    #[test]
+    fn a_page_being_read_is_not_asked_for_its_picture_again() {
+        static READING: AtomicBool = AtomicBool::new(false);
+        let ocr = |_: &[u8], _: usize, _: usize, _: &mut crate::ocr::Trace| {
+            READING.store(true, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            vec!["متن این صفحه".to_string()]
+        };
+        let d = Document::new("scan.pdf", vec![Vec::new(); 4], Vec::new(), Vec::new(),
+            Arc::new(Engines { ocr: Some(Box::new(ocr)), translate: None }), Some(vec![true; 4]));
+        assert!(d.needs_picture(3));
+        d.give_picture(3, vec![2; 16], 4, 4);
+        assert!(!d.needs_picture(3));
+        let (o, d2) = (Opts::default(), d.clone());
+        let ahead = std::thread::spawn(move || d2.page_text(3, o));
+        while !READING.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        // (the voice reads it ahead; the reader turns to it, and to one whose picture nobody has given)
+        assert!(!d.needs_picture(3), "a page being read asks for its picture");
+        assert!(d.needs_picture(4));
+        assert_eq!(d.page_text(3, o), ahead.join().unwrap());
+        assert!(!d.page_text(3, o).is_empty());
+        assert!(!d.needs_picture(3) && d.needs_picture(4));
+        // a picture that comes once more is not kept
+        d.give_picture(3, vec![2; 16], 4, 4);
+        assert!(d.given.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_page_that_ocr_fails_at_does_not_take_the_others_with_it() {
+        let ocr = |g: &[u8], _: usize, _: usize, _: &mut crate::ocr::Trace| {
+            assert!(g[0] != 1, "(meant: this page fails)");
+            vec!["متن این صفحه".to_string()]
+        };
+        let d = Document::new("scan.pdf", vec![Vec::new(); 5], Vec::new(), Vec::new(),
+            Arc::new(Engines { ocr: Some(Box::new(ocr)), translate: None }), Some(vec![true; 5]));
+        d.give_picture(3, vec![1; 16], 4, 4);
+        d.give_picture(4, vec![2; 16], 4, 4);
+        assert!(d.page_text(3, Opts::default()).is_empty() && !d.needs_picture(3));
+        assert!(!d.page_text(4, Opts::default()).is_empty() && d.needs_picture(5));
     }
 
     #[test]

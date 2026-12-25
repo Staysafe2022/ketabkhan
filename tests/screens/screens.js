@@ -330,6 +330,27 @@ window.runScreenTests = async function (options = {}) {
     const said = [el("note"), el("toast")].filter(e => shown(e) && e.textContent.trim());
     check(said.length, "nothing is said"); check(said.some(e => !reach(e)), "it is said where nobody sees it: " + said.map(e => nameOf(e) + ": " + reach(e)).join("; "));
   });
+  // (translated or read from a picture, a first page can take a minute; the app said «wait until the file opens» for as long)
+  test("another book can be opened while the first page of one is still being prepared, and a page turned to meanwhile is not left again", async () => {
+    const real = window.fetch, held = []; let slow = "";
+    window.fetch = (u, x) => { const s = String(u && u.url || u); if (/\/api\/tts(\?|$)/.test(s)) return Promise.resolve(quiet(1)); return slow && /\/api\/page\?/.test(s) && s.includes(slow) ? new Promise((ok, no) => held.push(() => real(u, x).then(ok, no))) : real(u, x); };
+    const let_go = () => { slow = ""; held.splice(0).forEach(f => f()); }, file = name => new File([Array.from({ length: 40 }, (_, i) => `بند ${i + 1}. ` + PARA).join("\n\n") + Date.now()], name, { type: "text/plain" });
+    try {
+      await home(); await setSetting("autoPlay", false); slow = "&n=1&"; const first = openFile(file("کند.txt")); await until(() => S.doc && S.doc.name === "کند.txt" && !S.opening, "the book is there", 5000); check(!S.paras.length, "its page is there already: nothing is tested");
+      slow = "nothing"; await openFile(file("تند.txt")); same(S.doc.name, "تند.txt", "the book opened after it"); check(S.paras.length > 3, "no text"); let_go(); await first; await wait(200);
+      check(S.doc.name === "تند.txt" && S.paras.length > 3 && !S.opening && !reader.active, "the slow book came back over the other");
+      if (options.reading === false || phone) return;
+      await home(); await setSetting("autoPlay", true); slow = "&n=1&"; const book = openFile(file("سوم.txt")); await until(() => S.doc && S.doc.name === "سوم.txt" && !S.opening, "the third book", 5000);
+      loadPage(3); let_go(); await book; await until(() => reader.active, "the reading", 8000); same(`${S.page}/${reader.queue.length ? reader.queue[0].page : 3}`, "3/3", "read from the page turned to"); stopReading();
+    } finally { let_go(); window.fetch = real; await setSetting("autoPlay", false); }
+  });
+  test("a damaged book of any kind leaves the open one as it was: its other pages are still there", async () => {
+    await book(3); const first = S.doc, zip = [80, 75, 3, 4, ...new Array(300).fill(9)];
+    for (const [name, bytes] of [["خراب.epub", zip], ["خراب.odt", zip], ["خراب.docx", zip], ["خراب.rtf", [1, 2, 3]], ["خالی.txt", []], ["بی‌متن.html", [...new TextEncoder().encode("<html></html>")]]]) {
+      el("toast").hidden = true; await openFile(new File([new Uint8Array(bytes)], name)); check(S.doc === first && !S.opening && shown(el("toast")), name + ": it is not said that it does not open");
+      pageCache.clear(); await loadPage(S.page === 2 ? 3 : 2); check(S.paras.join(" ").includes(PARA), `after ${name}, on another page of the open book: ` + el("textView").textContent.slice(0, 90));
+    }
+  });
   test("a screen reader hears a paragraph's own words first: no hint before each on a phone", async () => {
     await book();
     const p = el("textView").querySelector("p[data-i]"), android = document.documentElement.classList.contains("android-reader");
@@ -586,24 +607,39 @@ window.runScreenTests = async function (options = {}) {
     await menu("bookTools"); await tap("viewText"); await until(() => shown(el("textView")), "the text again");
   });
 
+  // a PDF of these objects; the first is its catalogue
+  function pdfOf(objs) {
+    let pdf = "%PDF-1.4\n"; const at = objs.map((x, i) => { const k = pdf.length; pdf += `${i + 1} 0 obj${x}endobj\n`; return k; }), end = pdf.length;
+    return pdf + `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + at.map(k => String(k).padStart(10, "0") + " 00000 n \n").join("") + `trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${end}\n%%EOF`;
+  }
+  const hexOf = bytes => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("") + ">", INK = "q 595 0 0 842 0 0 cm /P Do Q";
+  // a scanned book: each page is a picture of its lines, and nothing else
+  async function scan(name, pages) {
+    await document.fonts.load("46px Vazirmatn", PARA);
+    const objs = ["<</Type/Catalog/Pages 2 0 R>>", `<</Type/Pages/Kids[${pages.map((_, i) => 3 + 3 * i + " 0 R").join(" ")}]/Count ${pages.length}>>`];
+    for (const [i, lines] of pages.entries()) {
+      const c = document.createElement("canvas"), g = c.getContext("2d"); c.width = 1240; c.height = 1754; g.fillStyle = "#fff"; g.fillRect(0, 0, 1240, 1754);
+      g.fillStyle = "#000"; g.font = "46px Vazirmatn, sans-serif"; g.direction = "rtl"; g.textAlign = "right"; lines.forEach((line, k) => g.fillText(line, 1120, 200 + 88 * k));
+      const jpeg = hexOf(new Uint8Array(await (await new Promise(ok => c.toBlob(ok, "image/jpeg", 0.9))).arrayBuffer()));
+      objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</P ${5 + 3 * i} 0 R>>>>/Contents ${4 + 3 * i} 0 R>>`, `<</Length ${INK.length}>>stream\n${INK}\nendstream`,
+        `<</Type/XObject/Subtype/Image/Width 1240/Height 1754/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter[/ASCIIHexDecode/DCTDecode]/Length ${jpeg.length}>>stream\n${jpeg}\nendstream`);
+    }
+    return new File([pdfOf(objs)], name, { type: "application/pdf" });
+  }
   // five small pages (hurt: the one that is damaged); a chapter begins on the second and on the fourth
   function smallPdf(name, words, hurt = 0) {
     const objs = ["<</Type/Catalog/Pages 2 0 R/Outlines 14 0 R>>", `<</Type/Pages/Kids[${[4, 6, 8, 10, 12].map(k => k + " 0 R").join(" ")}]/Count 5>>`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"];
     for (let i = 0; i < 5; i++) { const s = `BT /F1 14 Tf 60 700 Td (${words} ${i + 1} of a small book.) Tj ET`; objs.push(hurt === i + 1 ? "<</Type/Nothing/Foo[1 2" : `<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + 2 * i} 0 R>>`, `<</Length ${s.length}>>stream\n${s}\nendstream`); }
     objs.push("<</Type/Outlines/First 15 0 R/Last 16 0 R/Count 2>>", "<</Title(The well)/Parent 14 0 R/Next 16 0 R/Dest[6 0 R/Fit]>>", "<</Title(The rain)/Parent 14 0 R/Prev 15 0 R/Dest[10 0 R/Fit]>>");
-    let pdf = "%PDF-1.4\n"; const at = objs.map((x, i) => { const k = pdf.length; pdf += `${i + 1} 0 obj${x}endobj\n`; return k; }), end = pdf.length;
-    pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + at.map(k => String(k).padStart(10, "0") + " 00000 n \n").join("") + `trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${end}\n%%EOF`;
-    return new File([pdf], name, { type: "application/pdf" });
+    return new File([pdfOf(objs)], name, { type: "application/pdf" });
   }
   // (a scan from an archive was decoded once a page only to learn that it is a picture: minutes before the book opened)
   test("a scanned page tells that it is a picture without the picture being decoded", async () => {
     await home(); const side = 6000, zip = new Response(new Blob([new Uint8Array(side * side).fill(200)]).stream().pipeThrough(new CompressionStream("deflate")));
-    const hex = Array.from(new Uint8Array(await zip.arrayBuffer()), b => b.toString(16).padStart(2, "0")).join("") + ">", ink = "q 595 0 0 842 0 0 cm /P Do Q";
-    const objs = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</P 5 0 R>>>>/Contents 4 0 R>>", `<</Length ${ink.length}>>stream\n${ink}\nendstream`,
+    const hex = hexOf(new Uint8Array(await zip.arrayBuffer()));
+    const objs = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</P 5 0 R>>>>/Contents 4 0 R>>", `<</Length ${INK.length}>>stream\n${INK}\nendstream`,
       `<</Type/XObject/Subtype/Image/Width ${side}/Height ${side}/ColorSpace/DeviceGray/BitsPerComponent 8/Filter[/ASCIIHexDecode/FlateDecode]/Length ${hex.length}>>stream\n${hex}\nendstream`];
-    let file = "%PDF-1.4\n"; const at = objs.map((x, i) => { const k = file.length; file += `${i + 1} 0 obj${x}endobj\n`; return k; }), end = file.length;
-    file += `xref\n0 6\n0000000000 65535 f \n` + at.map(k => String(k).padStart(10, "0") + " 00000 n \n").join("") + `trailer<</Size 6/Root 1 0 R>>\nstartxref\n${end}\n%%EOF`;
-    const pdf = 900001, data = new TextEncoder().encode(file).buffer; await pdfCall({ op: "open", pdf, keep: S.doc && S.doc.pdf, data }, [data]);
+    const pdf = 900001, data = new TextEncoder().encode(pdfOf(objs)).buffer; await pdfCall({ op: "open", pdf, keep: S.doc && S.doc.pdf, data }, [data]);
     try {
       const took = async work => { const t = performance.now(); await work(); return performance.now() - t; };
       // (the first answer may come while the picture is still being decoded: the next ones then wait for it)
@@ -613,6 +649,22 @@ window.runScreenTests = async function (options = {}) {
     } finally { await pdfCall({ op: "close", pdf }); }
   });
 
+  // (on a phone the voice has the next page read ahead, some seconds: the reader who turned to it had «no text», until the book was opened again)
+  test("a scanned page that is being read at that moment: who turns to it gets its text", async () => {
+    await home(); await setSetting("autoPlay", false); await setSetting("translate", false);
+    const lines = PARA.split(". ").flatMap(s => s.replace(/(.{28}\S*) /g, "$1\n").split("\n")), text = () => S.paras.join(" "), shows = () => el("textView").textContent.slice(0, 90);
+    await openFile(await scan(`اسکن ${Date.now()}.pdf`, [1, 2, 3, 4].map(() => [...lines, ...lines, ...lines])));
+    await until(() => S.doc && S.doc.pages === 4 && text().includes("پیرمرد"), "the text of its first page", 90000);
+    const id = S.doc.id; await givePicture(2); const ahead = jget(`/api/page?doc=${id}&n=2&tr=false`); await wait(40);
+    await loadPage(2); check(text().includes("پیرمرد"), "page 2 while it is read ahead: " + shows()); check((await ahead).paragraphs.join(" ").includes("پیرمرد"), "the page read ahead has no text");
+    // a picture that did not arrive is given once more; and a page that failed can be tried again
+    const real = window.fetch; let lost = 0; window.fetch = (u, x) => /\/api\/page\?.*&n=[34]&/.test(u) && lost-- > 0 ? Promise.resolve(new Response('{"needsPicture":true}', { headers: { "Content-Type": "application/json" } })) : real(u, x);
+    try {
+      lost = 2; await loadPage(3); check(text().includes("پیرمرد"), "page 3, its picture lost once: " + shows());
+      lost = 9; await loadPage(4); check(/آماده نشد/.test(shows()), "page 4 without its picture: " + shows()); check(!/[A-Za-z]{3}/.test(shows()), "the reader is told: " + shows());
+      lost = 0; await tap(el("textView").querySelector("button")); await until(() => text().includes("پیرمرد"), "page 4, tried again", 60000);
+    } finally { window.fetch = real; await setSetting("translate", true); }
+  });
   test("a PDF that does not open leaves the open one as it was, and a damaged page does not shut the others out", async () => {
     await home(); await setSetting("autoPlay", false); await setSetting("translate", false);
     const picture = async pdf => new Uint8Array(await (await pdfCall({ op: "render", pdf, n: 1, width: 500 })).arrayBuffer()).join();
@@ -630,6 +682,13 @@ window.runScreenTests = async function (options = {}) {
     if (el("bookTools").open) khanaBack(); await setSetting("translate", true);
   });
 
+  // (in the Mac app pdf.js is a page of its own. Loaded anew after a book is shut, twice in a row, it could go with the next book in its hands)
+  if (window.KHANA_PDF_VIEW) test("a PDF that pdf.js took and did not answer, because it was loaded anew, is given to it again", async () => {
+    await home(); await setSetting("autoPlay", false); await setSetting("translate", false);
+    const real = window.fetch, lost = []; window.fetch = (u, x) => { const op = (/\/api\/pdfview\?op=(\w+)/.exec(u) || [])[1]; if (!op || lost.filter(o => o === op).length > 1) return real(u, x); lost.push(op); return Promise.resolve(new Response("", { headers: { "X-Khana-Pdf": "again" } })); };
+    try { await openFile(smallPdf("again.pdf", "Given twice, page")); } finally { window.fetch = real; await setSetting("translate", true); }
+    check(S.doc && S.doc.pages === 5 && /Given twice, page 1/.test(S.paras.join(" ")), "it does not open: " + el("toast").textContent); check(lost.filter(o => o === "open").length === 2 && lost.includes("text"), "asked for: " + lost.join());
+  });
   test("a PDF with a password: asked for without a time limit, asked again, given up, and opened", async () => {
     await home(); await setSetting("autoPlay", false); await setSetting("translate", false); await openFile(smallPdf("first.pdf", "The first book, page")); const first = S.doc;
     // (one page, locked with «1234»)
@@ -672,6 +731,11 @@ window.runScreenTests = async function (options = {}) {
       go = null; opening = openFile(file); await until(() => go, "again at its last step"); closeCurrentDoc(); go(); await opening; await closing;
       check(!S.doc && !S.opening && shown(el("welcome")), "a book whose reader is gone is open"); check(/متوقف/.test(el("toast").textContent), "it says: " + el("toast").textContent);
       window.fetch = real; await openFile(file); check(S.doc && S.paras.length, "afterwards no book opens");
+      // one of the recent books: its copy is read first, and from the touch on it is being opened
+      closeCurrentDoc(); let give = null; window.fetch = (u, x) => /\/api\/recent_book\?/.test(u) ? new Promise(ok => { give = () => ok(new Response(file)); }) : real(u, x);
+      const recent = openRecent({ key: "b1", name: "کتاب.pdf" }); await until(() => give, "its copy is asked for"); check(S.opening && el("welcomeOpen").disabled, "nothing shows that a recent book is being opened");
+      el("toast").hidden = true; await openFile(new File(["سلام."], "دیگر.txt")); check(!S.doc && /صبر کنید/.test(el("toast").textContent), "another is opened over a recent book");
+      give(); await recent; check(S.doc && S.doc.engine === "pdfjs" && !S.opening, "the recent book is not open");
     } finally { window.fetch = real; }
   });
 
@@ -690,6 +754,50 @@ window.runScreenTests = async function (options = {}) {
     await dock("stop"); await tap("stop"); await until(() => !reader.active, "stopped"); check(el("stop").disabled, "«stop» stays on");
     check(shown(el("barNext")) && !shown(el("stepFwd")), "the bar turns pages again");
   });
+  // (a slow phone takes seconds to make a sound: one that is no longer wanted stopped the book being read, or spoke over it)
+  test("a sound that comes late is heard only if its window is still open and nothing else was begun", async () => {
+    await home(); const real = window.fetch, play = HTMLMediaElement.prototype.play, start = AudioBufferSourceNode.prototype.start, held = []; let heard = 0, long = 0.2;
+    window.fetch = async (u, x) => {
+      if (/\/api\/library(\?|$)/.test(u)) return new Response(JSON.stringify({ ...await (await real(u, x)).json(), files: [{ name: "کتاب.mp3", bytes: 9000, created: 0, seconds: 3 }] }));
+      return /\/api\/(tts|library_file)(\?|$)/.test(u) ? new Promise(go => held.push(() => go(quiet(long)))) : real(u, x);
+    };
+    HTMLMediaElement.prototype.play = async function () { heard++; }; AudioBufferSourceNode.prototype.start = function (...a) { heard++; return start.apply(this, a); };
+    const SOUNDS = {
+      "a voice's sample": ["voicePanel", () => { openPanel("voicePanel"); el("voicePanelCards").querySelector(".vc-play").click(); }],
+      "a word": ["pronPanel", () => { openPronunciation("باران"); el("pronListen").click(); }],
+      "a word pair": ["pairsPanel", () => { el("pairsBtn").onclick(); pairMode("hear"); el("pairsGo").click(); }],
+      // (on a phone its own player plays the files)
+      ...(phone ? {} : { "a sound file": ["libPanel", async () => { el("libBtn").onclick(); await until(() => el("libList").querySelector(".lib-play-btn"), "the file is in the list"); el("libList").querySelector(".lib-play-btn").click(); }] }),
+    };
+    // (every reading begins with stopReading, on a phone too)
+    const MEANWHILE = { "nothing": [() => {}, 1], "its window shut": [id => shut(id), 0], "a book read": [() => stopReading(), 0] };
+    try {
+      for (const [what, [id, ask]] of Object.entries(SOUNDS)) for (const [meanwhile, [leave, times]] of Object.entries(MEANWHILE)) {
+        ttsCache.clear(); pairBufs.clear(); held.length = 0; heard = 0;
+        await ask(); await until(() => held.length, what + " is asked for"); await leave(id); held.splice(0).forEach(f => f()); await wait(250);
+        same(heard, times, `${what}, meanwhile ${meanwhile}: heard`);
+        if (!el(id).hidden) await shut(id); await until(() => !pr.busy, what + ": it is not over");
+      }
+      // being said, it ends with its window
+      const stop = AudioBufferSourceNode.prototype.stop, pause = HTMLMediaElement.prototype.pause; let ended = 0; long = 6;
+      AudioBufferSourceNode.prototype.stop = function (...a) { ended++; return stop.apply(this, a); }; HTMLMediaElement.prototype.pause = function () { ended++; return pause.call(this); };
+      try {
+        for (const [what, [id, ask]] of Object.entries(SOUNDS)) {
+          ttsCache.clear(); pairBufs.clear(); heard = 0; await ask(); await until(() => held.length, what + " is asked for"); held.splice(0).forEach(f => f()); await until(() => heard, what + " is heard"); await wait(60);
+          ended = 0; await shut(id); await until(() => ended > 0, what + " goes on with its window shut", 1500); await until(() => !pr.busy, what + ": it is not over", 1500);
+        }
+      } finally { AudioBufferSourceNode.prototype.stop = stop; HTMLMediaElement.prototype.pause = pause; long = 0.2; }
+      // two asked for, one after the other: the last one
+      openPanel("voicePanel"); const two = [...el("voicePanelCards").querySelectorAll(".vc-play")].slice(0, 2);
+      if (two.length === 2) { ttsCache.clear(); heard = 0; two.forEach(b => b.click()); await until(() => held.length === 2, "both are asked for"); held.splice(0).forEach(f => f()); await wait(250); same(heard, 1, "of two samples heard"); check(two.every(b => !b.disabled && b.textContent === "▶"), "a button stays off"); }
+      await shut("voicePanel");
+    } finally { window.fetch = real; HTMLMediaElement.prototype.play = play; AudioBufferSourceNode.prototype.start = start; ttsCache.clear(); pairBufs.clear(); }
+  });
+  test("the bookmarks opened, and the book shut at that moment: nothing is said, and nothing fails", async () => {
+    await book(); const real = window.fetch; let go = null; window.fetch = (u, x) => /\/api\/marks\?/.test(u) && !go ? new Promise(ok => { go = () => ok(real(u, x)); }) : real(u, x);
+    try { const list = openMarks(); await until(() => go, "the bookmarks are asked for"); el("toast").hidden = true; closeCurrentDoc(false, ""); go(); await list; check(el("toast").hidden, "it says: " + el("toast").textContent); check(!errors.length, errors.join("; ")); }
+    finally { window.fetch = real; }
+  });
   // a quiet sound in the voice's place, at once: for what is not about the voice
   function quiet(seconds) {
     const n = Math.round(seconds * 24000), v = new DataView(new ArrayBuffer(44 + 2 * n)), put = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
@@ -705,16 +813,42 @@ window.runScreenTests = async function (options = {}) {
     // (no page turned by itself: only the jump asks for the next page)
     await setSetting("autoNext", false);
     try {
-      for (const [jump, [step, go]] of Object.entries(JUMPS)) for (const [leaves, leave] of Object.entries(LEAVES)) {
-        const what = `${jump}, then ${leaves}`;
+      for (const [jump, [step, go]] of Object.entries(JUMPS)) for (const [leaves, leave] of Object.entries(LEAVES)) for (const at of [false, true]) {
+        const what = `${jump}, then ${at ? "at once " : ""}${leaves}`;
         await book(3); await setSetting("backStep", step); el("toast").hidden = true; held.length = 0; hold = String(S.doc.id);
         const p = S.paras.length - 1; readFrom(p, spokenSentences(S.paras[p]).pop().start); await until(() => reader.playing.length, "it is read", 8000);
-        go(); await until(() => held.length, what + ": the jump asks for its page", 4000); await leave(); hold = ""; held.forEach(f => f()); await wait(120);
+        go(); if (!at) await until(() => held.length, what + ": the jump asks for its page", 4000); await leave(); hold = ""; held.forEach(f => f()); await wait(120);
         check(!reader.active, what + ": something is read"); same(S.page, 1, what + ": the page");
         check(el("toast").hidden || !/[A-Za-z]{3}/.test(el("toast").textContent), `${what}: the reader is told «${el("toast").textContent}»`);
         check(!errors.length, what + ": " + errors.join("; "));
       }
     } finally { window.fetch = real; await setSetting("backStep", was); await setSetting("autoNext", true); }
+  });
+  // (there «again» and «next» are mostly pressed; what counted was the last sentence prepared, up to 45 seconds further on)
+  if (options.reading !== false && !phone) test("in the pause after a sentence the one just heard counts: for «again», «next», and the place that is kept", async () => {
+    const real = window.fetch, was = S.settings.sentencePause; window.fetch = (u, x) => /\/api\/tts(\?|$)/.test(u) ? Promise.resolve(quiet(1)) : real(u, x);
+    try {
+      await book(3); await setSetting("sentencePause", "xlong");
+      for (const way of [0, 1]) {
+        readFrom(1, 0); let last, next;
+        await until(() => { const now = actx.currentTime, all = heard.filter(h => h.doc === S.doc && h.run === reader.run), k = all.findLastIndex(h => h.t0 <= now); last = all[k]; next = all[k + 1]; return k > 0 && all.length > k + 4 && now > last.t1 + 0.05 && now < next.t0 - 0.2; }, "a pause between two sentences", 20000);
+        const run = reader.run; rememberPlace(); const kept = S.settings.positions[S.doc.placeKey]; skipSentence(way);
+        same(`${kept.page}/${kept.p}`, `${last.page}/${last.p}`, "the place kept in the pause");
+        await until(() => reader.run !== run && reader.queue.length, "the jump", 8000); const to = reader.queue[0];
+        check(way ? textOrder(to, last) > 0 && textOrder(to, next) <= 0 : textOrder(to, last) === 0, `«${way ? "next" : "again"}» after the sentence at ${last.page}/${last.p}/${last.start} (then comes ${next.page}/${next.p}/${next.start}) goes to ${to.page}/${to.p}/${to.start}`);
+        stopReading();
+      }
+    } finally { window.fetch = real; await setSetting("sentencePause", was); }
+  });
+  // (as on a phone, where the page can be turned while the service goes on reading: nothing is read here, only its place is told)
+  test("another page on the screen than the one being read: a bookmark, and a word heard wrong, are of the sentence being read", async () => {
+    await book(3); const said = S.paras[3]; await loadPage(2);
+    try {
+      Object.assign(reader, { active: true, paused: true, pageParas: undefined, nativePosition: { page: 1, para: 3, start: 0, end: 7 } }); pageCache.clear();
+      await markHereNow(); check(marks.list.some(m => m.page === 1 && m.p === 3 && m.text && said.startsWith(m.text)), "the bookmark: " + JSON.stringify(marks.list) + " " + el("toast").textContent);
+      pageCache.clear(); await openMisread(); const letters = s => s.replace(/[^\p{L}]/gu, ""), lines = [...el("misWords").children].map(line => letters(line.textContent));
+      check(!el("misPanel").hidden && lines.some(l => l) && lines.every(l => letters(said).includes(l)), "the words: " + lines.join(" | "));
+    } finally { Object.assign(reader, { active: false, paused: false, nativePosition: null }); el("misPanel").hidden = true; }
   });
   if (options.reading !== false) test("one page is made into a sound file, and the file is listed", async () => {
     await home(); await openFile(new File(["سلام. امروز هوا خوب است."], "کوتاه.txt", { type: "text/plain" })); await until(() => S.doc && S.paras.length, "the text");
@@ -764,7 +898,7 @@ window.runScreenTests = async function (options = {}) {
   // (a microphone made here, of a quiet tone: the real one is never asked for, and it can be seen whether it is still on; `slow`: the ms until
   // it is given. The Mac's test window has none at all, so the page is lent one)
   async function withMicrophone(run) {
-    const lent = !navigator.mediaDevices, tracks = [], mic = { slow: 0, on: () => tracks.some(t => t.readyState === "live") };
+    const lent = !navigator.mediaDevices, tracks = [], mic = { slow: 0, count: () => tracks.filter(t => t.readyState === "live").length, on: () => mic.count() > 0 };
     if (lent) Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {} });
     const devices = navigator.mediaDevices;
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -793,6 +927,18 @@ window.runScreenTests = async function (options = {}) {
     // shut while the microphone is still being asked for
     mic.slow = 400; mic.given = false; await listen(); await shut(id);
     await until(() => mic.given, "it is given"); await wait(300); check(!mic.on(), "a microphone given after the window was shut stays on"); await until(() => !busy(), "given late: it is not over");
+  }));
+  const TWICE = { "the reader's own voice": ["settings", "recBtn"], "a dictation": ["typePanel", "sttLive"], "the voice meter": ["voiceMeterPanel", "vmStart"], "one's own voice in the headphones": ["togetherPanel", "dafBtn"] };
+  test("a microphone's button tapped twice opens one microphone, and none stays on", async () => withMicrophone(async mic => {
+    await home(); mic.slow = 250;
+    for (const [what, [id, button]] of Object.entries(TWICE)) {
+      openPanel(id); el(button).click(); await wait(80); el(button).click();
+      await until(() => mic.on(), what + ": it listens"); await wait(400); same(mic.count(), 1, what + ": microphones that are on");
+      if (button === "dafBtn") el(button).click();  // (this one goes on with its window shut: one reads along with the book)
+      await shut(id); await until(() => !mic.on(), what + ": one stays on", 2500);
+    }
+    // its window shut before it is given
+    openPanel("togetherPanel"); mic.given = false; el("dafBtn").click(); await shut("togetherPanel"); await until(() => mic.given, "it is given"); await wait(200); check(!mic.on() && !together.daf, "one's own voice is heard with the window shut");
   }));
   test("the app left while the reader's own voice is recorded: the microphone goes off, and it says so", async () => withMicrophone(async mic => {
     await home(); await voiceSettings(); await tap("recBtn"); await until(() => rec && mic.on(), "it records");
@@ -832,6 +978,9 @@ window.runScreenTests = async function (options = {}) {
     await home(); openPanel("settings"); openPanel("helpPanel"); await wait(30);
     let said = "nothing"; askConfirm("آزمایش").then(v => { said = v; }); await wait(30);
     check(khanaBack(), "Back"); await until(() => said === false && !document.querySelector(".confirm-back"), "the question is answered «no»", 2500);
+    // (a double tap on «حذف»: its second tap may land on «yes», which nobody can have read yet)
+    said = null; askConfirm("آزمایش؟").then(a => { said = a; }); const yes = document.querySelector(".confirm-yes"); yes.click(); await wait(80); yes.click(); check(said === null && yes.isConnected, "a question is answered before it can be read");
+    await wait(450); yes.click(); await until(() => said === true, "«yes», after a moment", 2500);
     check(!el("helpPanel").hidden && !el("settings").hidden, "the windows under the question were shut with it");
     check(khanaBack() && el("helpPanel").hidden && !el("settings").hidden, "the upper window alone"); await wait(30);
     check(khanaBack() && el("settings").hidden, "then the lower one"); check(!khanaBack(), "something is still open");
@@ -881,7 +1030,13 @@ window.runScreenTests = async function (options = {}) {
     for (const id of ["lockReset", "lockTitle", "lockPw", "lockGo"]) { el(id).scrollIntoView({ block: "center" }); await wait(30); check(!reach(el(id)), "the lock's " + id + " cannot be reached: " + reach(el(id))); }
     el("lockForgot").open = false;
     await wait(400); same(left(SECRET).join("; "), "", "what is left of the book under the lock");
-    el("lockPw").value = "wrong"; await tap("lockGo"); await until(() => el("lockErr").textContent, "«wrong»", 30000); check(document.body.classList.contains("locked"), "a wrong password opens it");
+    // (Enter held down is one try: it spent several of the five free ones at once)
+    const real = window.fetch; let tries = 0; window.fetch = (u, x) => { if (/\/api\/unlock/.test(u)) tries++; return real(u, x); };
+    try {
+      el("lockPw").value = "wrong"; for (let k = 0; k < 5; k++) el("lockPw").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, repeat: k > 0 }));
+      await until(() => el("lockErr").textContent && !el("lockGo").disabled, "«wrong»", 30000); same(tries, 1, "tries sent with Enter held down");
+    } finally { window.fetch = real; }
+    check(document.body.classList.contains("locked"), "a wrong password opens it");
     await until(async () => { el("lockPw").value = "test-only-123"; if (!el("lockGo").disabled) el("lockGo").click(); await wait(700); return !document.body.classList.contains("locked"); }, "the right password", 40000);
     // and all of it comes back
     await until(() => el("textView").textContent.includes("پیرمرد") && el("fileName").textContent.includes(name), "the book after the lock");

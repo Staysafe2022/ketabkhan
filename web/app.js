@@ -36,6 +36,16 @@ const jget = async p => (await api(p)).json();
 const jpost = async (p, body) => (await api(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
 // A sound stopped just as it begins is no fault, though the browser then refuses play(), in its own English words.
 const playSound = a => a.play().catch(e => { if (e.name !== "AbortError") throw new Error("پخش صدا انجام نشد."); });
+// A sound asked for with a button (a voice's sample, a word, a file) may take seconds to come. It is played only if nothing was begun
+// meanwhile – a book's reading, another sound – and its window is still open: coming late, it stopped the reading or spoke over it.
+let soundsAsked = 0;
+function askedSound(panel) {
+  const mine = ++soundsAsked, run = reader.run;
+  return () => mine === soundsAsked && run === reader.run && !(panel && panel.hidden) && !document.body.classList.contains("locked");
+}
+// And what such a button says (a word's meaning may take a quarter of a minute) ends with its window, or when something else begins.
+let saying = null;  // { panel, stop }
+function hush() { const s = saying; saying = null; if (s) try { s.stop(); } catch (e) {} }
 
 const S = { settings: {}, voices: [], doc: null, page: 1, view: "text", paras: [], loadSeq: 0 };
 // The last «close» sent to the app. The next book waits until it is answered: coming late, it shut the book opened after it (an empty page).
@@ -558,10 +568,12 @@ $("bitrate").onchange = e => setSetting("bitrate", +e.target.value);
 async function previewVoice(voiceId, btn) {
   const prev = btn ? btn.textContent : "";
   if (btn) { btn.disabled = true; btn.textContent = "…"; }
+  const panel = btn && btn.closest(".panel"), wanted = askedSound(panel);
   try {
     const url = await ttsUrl("سلام. من کتاب‌خوان هستم و متن فارسی را برای شما می‌خوانم.", voiceId);
-    stopReading(); const a = $("audio"); a.src = url; await playSound(a);
-  } catch (e) { toast(errorText(e)); } finally { if (btn) { btn.disabled = false; btn.textContent = prev; } }
+    if (!wanted()) return;
+    stopReading(); const a = $("audio"); a.src = url; saying = { panel, stop: () => a.pause() }; await playSound(a);
+  } catch (e) { if (wanted()) toast(errorText(e)); } finally { if (btn) { btn.disabled = false; btn.textContent = prev; } }
 }
 $("preview").onclick = () => previewVoice(S.settings.voice, $("preview"));
 
@@ -717,26 +729,34 @@ async function stopRecording(save) {
   if ((Date.now() - r.t0) < 4000) { $("myStatus").textContent = "ضبط خیلی کوتاه بود. دست‌کم ۵ ثانیه صحبت کنید."; return; }
   useMyVoice(wavBlob(r.chunks, r.ctx.sampleRate), "recording.wav");
 }
-let recAsking = false;  // (1.29 deep check: a second tap while the microphone is being asked for opened a second recording)
+// The microphone, with a sound context for it, asked for once at a time: a second tap while it was still being given opened it twice, and one of
+// the two stayed on. null: it is being asked for already, or its window was shut meanwhile. An error: it was refused.
+let micAsked = 0;  // (when; after half a minute without an answer it may be asked for again)
+async function openMicrophone(panel, audio, options) {
+  if (micAsked && Date.now() - micAsked < 30000) return null;
+  const mine = micAsked = Date.now();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio }), AC = window.AudioContext || window.webkitAudioContext;
+    let ctx;
+    try { ctx = new AC(options); } catch (e) { ctx = new AC(); }
+    try { await ctx.resume(); } catch (e) {}
+    if (mine === micAsked && !panel.hidden) return { stream, ctx };
+    stream.getTracks().forEach(t => t.stop()); ctx.close().catch(() => {});
+    return null;
+  } finally { if (mine === micAsked) micAsked = 0; }
+}
 $("recBtn").onclick = async () => {
   if (rec) return stopRecording(true);
-  if (recAsking) return;
   stopReading();
-  let stream;
-  recAsking = true;
+  let mic;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, autoGainControl: true, noiseSuppression: true } });
+    mic = await openMicrophone($("settings"), { echoCancellation: false, autoGainControl: true, noiseSuppression: true });
   } catch (e) {
-    recAsking = false;
     $("myStatus").textContent = "کتاب‌خوان به میکروفون دسترسی ندارد. در تنظیمات دستگاه اجازه‌ی میکروفون را بدهید، یا یک فایل صوتی ضبط‌شده را با «انتخاب فایل صدا» وارد کنید.";
     return;
   }
-  recAsking = false;
-  const ctx = new (window.AudioContext || window.webkitAudioContext)();
-  try { await ctx.resume(); } catch (_) {}
-  // (the window was shut while the microphone was being asked for)
-  if ($("settings").hidden) { stream.getTracks().forEach(t => t.stop()); ctx.close().catch(() => {}); return; }
-  const src = ctx.createMediaStreamSource(stream), node = ctx.createScriptProcessor(4096, 1, 1);
+  if (!mic) return;
+  const { stream, ctx } = mic, src = ctx.createMediaStreamSource(stream), node = ctx.createScriptProcessor(4096, 1, 1);
   const sink = ctx.createGain(); sink.gain.value = 0;
   const chunks = [];
   node.onaudioprocess = e => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
@@ -801,28 +821,33 @@ const stripWordPunct = s => String(s || "").trim().replace(/^[«»()\[\]{}،؛:.
 async function sayWord(text, spelling = "", btn = null) {
   const prevLabel = btn ? btn.textContent : "";
   if (btn) { btn.disabled = true; btn.textContent = "در حال آماده‌سازی…"; }
+  stopReading();
+  const panel = btn && btn.closest(".panel"), wanted = askedSound(panel);
   try {
-    stopReading();
     ensureAudio();
     const payload = { text, voice: S.settings.voice, speed: S.settings.speed, quick: true };
     if (spelling && spelling.trim()) payload.spelling = spelling.trim();
     const r = await api("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const buf = await r.arrayBuffer();
+    if (!wanted()) return;
     if (buf.byteLength <= 44) return toast("صدایی ساخته نشد.");
     try {
       const ctx = ensureAudio();
       if (ctx.state === "suspended") await ctx.resume();
       const decoded = await ctx.decodeAudioData(buf.slice(0));
+      if (!wanted()) return;
       const src = ctx.createBufferSource();
       src.buffer = decoded;
       src.connect(ctx.destination);
+      saying = { panel, stop: () => src.stop() };
       src.start();
     } catch (_) {
       const u = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
       audio.src = u;
+      saying = { panel, stop: () => audio.pause() };
       await playSound(audio);
     }
-  } catch (e) { toast(errorText(e, "پخش صدا انجام نشد.")); }
+  } catch (e) { if (wanted()) toast(errorText(e, "پخش صدا انجام نشد.")); }
   finally { if (btn) { btn.disabled = false; btn.textContent = prevLabel; } }
 }
 $("lexAdd").onclick = async () => {
@@ -1245,6 +1270,7 @@ document.querySelectorAll(".panel").forEach(p => {
     syncModalState();
     if (!p.hidden) return;
     if (listeningButton && p.contains(listeningButton)) { stopUiSpeech(); markListening(null); }
+    if (saying && saying.panel === p) hush();
     const back = panelOpener.get(p.id);
     panelOpener.delete(p.id);
     if (document.body.classList.contains("locked")) return;
@@ -1346,13 +1372,11 @@ function dafSetDelay() {
 }
 $("dafBtn").onclick = async () => {
   if (together.daf) { dafStop(); $("dafStatus").textContent = ""; return; }
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, latency: 0 } }); }
+  let mic;
+  try { mic = await openMicrophone($("togetherPanel"), { echoCancellation: false, noiseSuppression: false, autoGainControl: false, latency: 0 }, { latencyHint: "interactive" }); }
   catch (e) { $("dafStatus").textContent = "به میکروفون دسترسی نیست. در تنظیمات دستگاه اجازه‌ی میکروفون را بدهید."; return; }
-  const AC = window.AudioContext || window.webkitAudioContext;
-  let ctx; try { ctx = new AC({ latencyHint: "interactive" }); } catch (e) { ctx = new AC(); }
-  try { await ctx.resume(); } catch (e) {}
-  const delay = ctx.createDelay(1), gain = ctx.createGain(); gain.gain.value = 0.9;
+  if (!mic) return;
+  const { stream, ctx } = mic, delay = ctx.createDelay(1), gain = ctx.createGain(); gain.gain.value = 0.9;
   ctx.createMediaStreamSource(stream).connect(delay); delay.connect(gain); gain.connect(ctx.destination);
   together.daf = { ctx, stream, delay };
   $("dafBtn").setAttribute("aria-pressed", "true"); $("dafBtn").textContent = "■ پایان شنیدنِ صدای خودم";
@@ -1461,13 +1485,11 @@ async function vmStartMeter() {
   if (vm.on) return vmStop();
   stopReading();
   $("vmSummary").textContent = "";
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+  let mic;
+  try { mic = await openMicrophone($("voiceMeterPanel"), { echoCancellation: false, noiseSuppression: false, autoGainControl: false }); }
   catch (e) { $("vmSummary").textContent = "به میکروفون دسترسی نیست. در تنظیمات دستگاه اجازه‌ی میکروفون را بدهید."; return; }
-  if ($("voiceMeterPanel").hidden) { stream.getTracks().forEach(t => t.stop()); return; }
-  const ctx = new (window.AudioContext || window.webkitAudioContext)();
-  try { await ctx.resume(); } catch (e) {}
-  const an = ctx.createAnalyser(); an.fftSize = 2048;
+  if (!mic) return;
+  const { stream, ctx } = mic, an = ctx.createAnalyser(); an.fftSize = 2048;
   ctx.createMediaStreamSource(stream).connect(an);
   Object.assign(vm, { on: true, ctx, stream, an, hist: [], voiced: [], floor: -60, last: 0 });
   vm.timer = setInterval(vmTick, VM_STEP);
@@ -1494,12 +1516,13 @@ const pr = { set: 0, pair: null, last: null, mode: "hear", target: -1, pending: 
 const pairBufs = new Map();
 const pairBare = w => w.replace(/[ً-ْ]/g, "");
 async function pairPlay(w) {
-  const ctx = ensureAudio();
+  if ($("pairsPanel").hidden) return;
+  stopReading();
+  const ctx = ensureAudio(), wanted = askedSound($("pairsPanel"));
   if (ctx.state === "suspended") await ctx.resume();
   const key = [S.settings.voice, S.settings.speed, w.show, w.say].join("|");
   let buf = pairBufs.get(key);
   if (!buf) {
-    stopReading();
     const payload = { text: w.show, voice: S.settings.voice, speed: S.settings.speed, quick: true };
     if (w.say) payload.spelling = w.say;
     const r = await api("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
@@ -1509,10 +1532,12 @@ async function pairPlay(w) {
     if (pairBufs.size > 60) pairBufs.clear();
     pairBufs.set(key, buf);
   }
+  if (!wanted()) return;
   await new Promise(done => {
     const src = ctx.createBufferSource();
     src.buffer = buf; src.connect(ctx.destination);
     src.onended = done; setTimeout(done, buf.duration * 1000 + 800);
+    saying = { panel: $("pairsPanel"), stop: () => src.stop() };
     src.start();
   });
 }
@@ -2153,13 +2178,14 @@ function rememberPlace() {
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) rememberPlace(); });
 // the first page with text (covers are often pictures), read from its start
+// (a first page may take long, translated or read from a picture: another book is not read into, nor a page turned to meanwhile left again)
+const stillOpen = d => S.doc === d && !S.opening;
 async function readFromTheStart(d) {
-  await loadPage(1);
-  if (d.hasText && S.settings.autoPlay) {
-    let n = 1;
-    while (!S.paras.length && n < d.pages && S.doc === d) await loadPage(++n);
-    if (S.paras.length && S.doc === d) readFrom(0);
-  }
+  let n = 1;
+  await loadPage(n);
+  if (!d.hasText || !S.settings.autoPlay) return;
+  while (stillOpen(d) && !S.paras.length && (n = S.page === n ? n + 1 : S.page) <= d.pages) await loadPage(n);
+  if (stillOpen(d) && S.paras.length) readFrom(0);
 }
 /* ---------------- recent books on the start screen ----------------
    The last 5 books opened (not pictures or typed text) keep a copy inside the app, so one tap opens them again where reading
@@ -2265,13 +2291,14 @@ $("resumeOn").onclick = () => {
 async function openRecent(r) {
   if (S.opening) return toast(WAIT_FOR_FILE);
   let file;
+  setOpening(true);  // (said at once, and no other is opened meanwhile: the copy of a large book takes a moment to be read)
   try {
     const res = await api(`/api/recent_book?key=${r.key}`);
     file = new File([await res.blob()], r.name);
   } catch (e) {
     toast("این کتاب دیگر در برنامه نیست؛ آن را دوباره انتخاب کنید.");
     return forgetRecent(r.key);
-  }
+  } finally { setOpening(false); }
   await openFile(file);
 }
 function forgetRecent(key) {
@@ -2298,12 +2325,14 @@ async function openFile(file, images) {
   if (!file) return;
   if (S.opening) return toast(WAIT_FOR_FILE);
   setOpening(true);
-  await closing;
-  await leaveParagraph();
-  stopReading();
-  clearPageImgCache();
-  note(`در حال باز کردن «${file.name}»…`);
+  let mine = true;
+  const over = () => { if (mine) { mine = false; setOpening(false); } };
   try {
+    await closing;
+    await leaveParagraph();
+    stopReading();
+    clearPageImgCache();
+    note(`در حال باز کردن «${file.name}»…`);
     if (!images) await verifyFileMagic(file);
     // (a PDF is read by pdf.js in its sandboxed frame; other files by the app)
     const d = /\.pdf$/i.test(file.name) ? await openWithPdfjs(file)
@@ -2330,6 +2359,7 @@ async function openFile(file, images) {
     announce(`کتاب «${String(d.title || d.name || "").replace(/\.[A-Za-z0-9]{1,6}$/, "")}» باز شد، ${fa(d.pages)} صفحه. برای خواندن، کلید فاصله یا اینتر را بزنید.`);
     // (with the spoken buttons, the keyboard is put on «خواندن» once the page is ready, without saying it over the line above)
     if (S.settings.speakUi) { const doc = d, t = Date.now(); const wait = () => { if (S.doc !== doc || Date.now() - t > 20000) return; if ($("play").disabled) return setTimeout(wait, 200); uiSpeech.quiet = $("play"); $("play").focus(); }; setTimeout(wait, 300); }
+    over();  // (the book is there: another can be opened, also while its first page is being translated)
     const place = savedPlace(d);
     if (place) {
       // (a book left on its first page goes on from the same paragraph without a note about it)
@@ -2338,7 +2368,7 @@ async function openFile(file, images) {
         onClick: () => { if (S.doc === d && !S.opening) { note(`${fa(d.pages)} صفحه. خواندن از اول.`); readFromTheStart(d); } },
       });
       await loadPage(place.page);
-      if (d.hasText && S.settings.autoPlay && S.paras.length) readFrom(Math.min(place.p, S.paras.length - 1));
+      if (d.hasText && S.settings.autoPlay && stillOpen(d) && S.paras.length) readFrom(S.page === place.page ? Math.min(place.p, S.paras.length - 1) : 0);
     } else {
       await readFromTheStart(d);
     }
@@ -2347,7 +2377,7 @@ async function openFile(file, images) {
   } catch (e) {
     sayProblem(errorText(e, "این فایل باز نشد."));
     if (S.doc && S.view === "page") renderPageImage(); // (the book before it stays open, and its picture was put away)
-  } finally { setOpening(false); }
+  } finally { over(); }
 }
 /* ---------------- pdf.js, in its own sandboxed frame (as GrapheneOS's PDF Viewer) ----------------
    The frame (pdfjs/frame.html) has an origin of its own: it cannot read this page, nor make the
@@ -2433,13 +2463,15 @@ addEventListener("message", e => {
 // On the Mac pdf.js is not in a frame of this page but in a web view of its own (another process): the page asks the app,
 // the app asks pdf.js. The answers are the same as the frame's.
 async function pdfViewCall(msg) {
-  let qs = "op=" + msg.op + (msg.pdf ? "&pdf=" + msg.pdf : "") + (msg.keep ? "&keep=" + msg.keep : "") + (msg.n ? "&n=" + msg.n : "") + (msg.width ? "&width=" + Math.round(msg.width) : "") + (msg.dpi ? "&dpi=" + msg.dpi : "");
-  let body = msg.op === "open" ? msg.data : undefined;
+  const first = "op=" + msg.op + (msg.pdf ? "&pdf=" + msg.pdf : "") + (msg.keep ? "&keep=" + msg.keep : "") + (msg.n ? "&n=" + msg.n : "") + (msg.width ? "&width=" + Math.round(msg.width) : "") + (msg.dpi ? "&dpi=" + msg.dpi : "");
+  let qs = first, body = msg.data;
   const resets = pdfResets;
   for (;;) {
     const r = await api("/api/pdfview?" + qs, { method: "POST", body });
     if (pdfResets !== resets) throw new Error("پردازش PDF متوقف شد.");
     const kind = r.headers.get("X-Khana-Pdf");
+    // (pdf.js's page went with this in its hands: the new one is asked from the beginning)
+    if (kind === "again") { qs = first; body = msg.data; continue; }
     if (kind === "password") {
       const pw = await askPassword(r.headers.get("X-Khana-Pdf-Again") === "1");
       if (pdfResets !== resets) throw new Error("پردازش PDF متوقف شد.");
@@ -2479,15 +2511,17 @@ async function pdfCall(msg, transfer) {
     if (msg.op === "open") pendingPdfOpenId = id;
     const ms = msg.op === "open" ? 120000 : 45000;
     // If a hostile/corrupted PDF hangs pdf.js, tear down and recreate the isolated sandbox frame cleanly.
+    let t = 0, from = 0;
     const late = () => {
+      // (much later than asked for: the phone let this page stand still, out of sight, and pdf.js with it. It gets its time anew)
+      if (performance.now() - from > ms + 5000) return clock(true);
       if (pdfWait.delete(id)) {
         if (pendingPdfOpenId === id) pendingPdfOpenId = 0;
         resetPdfFrame();
         no(new Error("PDF باز نشد یا بیش از حد طول کشید (سند آسیب‌دیده یا ناامن)."));
       }
     };
-    let t = 0;
-    const clock = on => { clearTimeout(t); if (on) t = setTimeout(late, ms); };
+    const clock = on => { clearTimeout(t); from = performance.now(); if (on) t = setTimeout(late, ms); };
     clock(true);
     pdfWait.set(id, { ok: v => { clock(false); ok(v); }, no: e => { clock(false); no(e); }, clock });
     frame.contentWindow.postMessage({ ...msg, id }, "*", transfer || []);
@@ -2571,10 +2605,12 @@ async function loadPdfBookmarks(d) {
   }
 }
 $("bookmarkBtn").onclick = async () => {
-  if (!S.doc) return;
+  const doc = S.doc;
+  if (!doc) return;
   openPanel("bookmarkPanel");
   await loadMarks();
-  if (S.doc.engine === "pdfjs") await loadPdfBookmarks(S.doc);
+  if (S.doc !== doc) return;  // (the book was shut meanwhile)
+  if (doc.engine === "pdfjs") await loadPdfBookmarks(doc);
   else { $("bookmarkList").innerHTML = ""; $("outlineTitle").hidden = true; }
 };
 /* ---------------- the reader's own bookmarks and notes ---------------- */
@@ -2641,9 +2677,10 @@ async function addMark(p, text, at = null) {
 // a bookmark for the sentence being read now (or the top of the page shown): the button, ⌘D, the menu
 async function markHereNow() {
   if (!S.doc) return toast("اول یک کتاب را باز کنید.");
-  const at = reader.active ? pieceNow() : null;
+  const at = reader.active ? pieceNow() : null, doc = S.doc;
   if (at && at.p >= 0) {
-    const paras = await parasOfPage(at.page);
+    // (another page may be on the screen, and that of the sentence must be asked for)
+    let paras; try { paras = await parasOfPage(at.page, () => S.doc === doc); } catch (e) { return jumpFailed(e); }
     const text = spokenSentences(paras[at.p] || "").find(s => s.start >= (at.start | 0))?.text || paras[at.p];
     return addMark(at.p | 0, text, { page: at.page, start: at.start | 0 });
   }
@@ -2750,11 +2787,11 @@ function showMisread() {
 }
 // the sentence being read and the one before it: a mistake is noticed a moment after it was said
 async function openMisread() {
-  const at = pieceNow();
-  if (!S.doc || !at || !(at.p >= 0)) return toast("اول «خواندن» را بزنید.");
+  const at = pieceNow(), doc = S.doc;
+  if (!doc || !at || !(at.p >= 0)) return toast("اول «خواندن» را بزنید.");
   misread.resume = reader.active && !reader.paused;
   if (misread.resume) $("play").click();
-  const paras = at.page === S.page ? S.paras : await parasOfPage(at.page), all = spokenSentences(paras[at.p] || "");
+  const paras = await parasOfPage(at.page, () => S.doc === doc), all = spokenSentences(paras[at.p] || "");
   const now = Math.max(0, all.findLastIndex(s => s.start <= (at.start | 0))), shown = all.slice(Math.max(0, now - 1), now + 1);
   if (!shown.length && at.p > 0) shown.push(...spokenSentences(paras[at.p - 1] || "").slice(-1));
   misread.pick = null; $("misSave").disabled = $("misFix").disabled = true;
@@ -2776,7 +2813,7 @@ async function openMisread() {
   openPanel("misPanel");
 }
 $("misreadBtn").onclick = () => openMisread().catch(e => {
-  toast(errorText(e));
+  jumpFailed(e);
   if (misread.resume && reader.active && reader.paused) $("play").click();
   misread.resume = false;
 });
@@ -2950,7 +2987,8 @@ async function takeOpened() {
       if (document.activeElement) document.activeElement.blur();  // (a note being written is saved)
       while (window.khanaBack());  // (menus and windows are closed)
       ensureAudio();
-      await openFile(files[0], files.length > 1 ? files : undefined);
+      openFile(files[0], files.length > 1 ? files : undefined);
+      while (S.opening) await sleep(100);
     }
   } finally { opened.busy = false; }
 }
@@ -2997,7 +3035,9 @@ const translating = () => !!(S.doc && S.doc.canTranslate && S.settings.translate
 // A page request; a scanned page of a pdf.js document is first drawn by pdf.js and read with OCR.
 async function pageReq(url, n, docId = S.doc && S.doc.id) {
   let r = await jget(url);
-  if (r.needsPicture) { await givePicture(n, docId); r = await jget(url); }
+  // (asked once more if it did not arrive; an answer without a text must not be kept as the page's text)
+  for (let k = 0; r.needsPicture && k < 2; k++) { if (k) picturesGiven.delete(docId + "|" + n); await givePicture(n, docId); r = await jget(url); }
+  if (r.needsPicture) throw new Error("تصویر این صفحه آماده نشد.");
   // (a scan's language is known only once a page has been read: the translation buttons come then, and the page with them)
   if (S.doc && S.doc.id === docId && r.lang && !S.doc.isFinglish && (r.lang !== S.doc.lang || r.canTranslate !== S.doc.canTranslate)) {
     const before = translating();
@@ -3030,6 +3070,7 @@ $("sourceBtn").onclick = async () => {
 };
 const pageBoxesMap = new Map(); // "docId|page" -> { w, h, paras: [[[x0,top,x1,bot,rtl], ...], ...] }
 function getParas(n) {
+  if (!S.doc) return Promise.reject(new Error("skipped"));  // (the book was shut meanwhile)
   const s = S.settings, tr = translating(), key = `${S.doc.id}|${n}|${!!s.reversed}|${!!s.persianYeh}|${tr}`;
   if (!pageCache.has(key)) {
     const docId = S.doc.id;
@@ -3052,6 +3093,7 @@ function getParas(n) {
 // A page being translated comes a few paragraphs at a time: {paragraphs, done}. A finished page
 // goes into the cache like any other.
 async function pageSoFar(n) {
+  if (!S.doc) throw new Error("skipped");
   const s = S.settings, docId = S.doc.id, key = `${docId}|${n}|${!!s.reversed}|${!!s.persianYeh}|true`;
   if (pageCache.has(key)) return { paragraphs: await pageCache.get(key), done: true };
   const gen = editGen;
@@ -4723,6 +4765,7 @@ async function readFrom(i, fromOff = 0, opts = {}) {
 // stop, go elsewhere or shut the book: then the answer is about another place, and it is dropped without a word.
 const sameReading = () => { const doc = S.doc, run = reader.run; return () => S.doc === doc && reader.run === run; };
 const ifSame = async (same, answer) => { const a = await answer; if (!same()) throw new Error("skipped"); return a; };
+const goesOn = same => { if (!same()) throw new Error("skipped"); };
 const jumpFailed = e => { if (!isDropped(e)) toast(errorText(e)); };
 let skipping = false;
 window.skipSentence = async function (dir) {
@@ -4731,10 +4774,12 @@ window.skipSentence = async function (dir) {
   const doc = S.doc, same = sameReading();
   try {
     const way = Math.sign(dir), now = actx ? actx.currentTime : 0;
-    const piece = reader.playing.find(u => now >= u.t0 && now < u.t1) || reader.queue[Math.max(0, reader.next - 1)] || null;
+    // (in the pause after a sentence, where these buttons are mostly pressed: the one just heard. It was the last one prepared, up to
+    // 45 seconds further on)
+    const piece = pieceNow();
     if (!piece || piece.p < 0) return;
     const speakable = s => /[\p{L}\p{N}]/u.test(s.text);
-    const parasOf = async n => reader.pageParas[n] || (n === S.page ? S.paras : (translating() ? (await ifSame(same, pageSoFar(n))).paragraphs : await ifSame(same, getParas(n))));
+    const parasOf = async n => goesOn(same) || reader.pageParas[n] || (n === S.page ? S.paras : (translating() ? (await ifSame(same, pageSoFar(n))).paragraphs : await ifSame(same, getParas(n))));
     const sentencesOf = async n => (await parasOf(n)).map(p => spokenSentences(p).filter(speakable));
     const here = await sentencesOf(piece.page);
     const own = here[piece.p] || [];
@@ -4800,7 +4845,7 @@ async function readAt(page, para, start, reason) {
   }
   readFrom(para, start, { reason, readAhead: "now" });
 }
-const parasOfPage = async (n, same) => (reader.pageParas && reader.pageParas[n]) || (n === S.page ? S.paras : await ifSame(same, getParas(n)));
+const parasOfPage = async (n, same) => goesOn(same) || (reader.pageParas && reader.pageParas[n]) || (n === S.page ? S.paras : await ifSame(same, getParas(n)));
 // a paragraph, page or chapter back (-1) or on (+1); near the start of one, «back» goes to the one before
 async function skipBlock(way) {
   const u = skipUnit(), piece = pieceNow(), doc = S.doc, same = sameReading();
@@ -5027,7 +5072,7 @@ function stopReading(keepPending = false) {
   reader.sources = []; reader.playing = [];
   (reader.queue || []).forEach(q => { q.buf = null; });
   if (actx && actx.state === "suspended") actx.resume();
-  audio.pause();
+  audio.pause(); hush();
   clearReadingMarks();
   if (!keepPending && window.clearPendingStart) window.clearPendingStart();
   setPlayButton();
@@ -5172,7 +5217,9 @@ function showBookTime() {
   el.title = "با سرعت " + pct(S.settings.speed) + "؛ کل کتاب: " + durText(listenSeconds(1, S.doc.pages)) + " شنیدن";
   syncSleepMenu();
 }
-setInterval(() => { if (reader.active && !reader.paused && !document.hidden) showBookTime(); }, 20000);
+// (and the place in the book: with the window hidden the page does not turn with the voice, and what was heard meanwhile was forgotten when
+// the app was then quit)
+setInterval(() => { if (!reader.active || reader.paused) return; rememberPlace(); if (!document.hidden) showBookTime(); }, 20000);
 
 /* ---------------- the sleep timer ----------------
    Reading fades out over the last 20 seconds and pauses after the time chosen, or pauses where the next chapter begins.
@@ -5832,8 +5879,9 @@ async function libShow() {
         try { await libTogglePlayPause(); } catch (e) { toast(errorText(e)); }
         return;
       }
+      stopReading();
+      const wanted = askedSound($("libPanel"));
       try {
-        stopReading();
         libStop(true);
         play.disabled = true;
         if (isAndroidShell()) {
@@ -5843,6 +5891,7 @@ async function libShow() {
           libPoll();
         } else {
           const blob = await (await api("/api/library_file?" + q)).blob();
+          if (!wanted()) return;
           libUrl = URL.createObjectURL(blob);
           const au = $("libAudio");
           au.src = libUrl;
@@ -5852,7 +5901,7 @@ async function libShow() {
           renderLibNowPlaying(f.name, 0, Math.round((f.seconds || 0) * 1000), false);
           await playSound(au);
         }
-      } catch (e) { libPendingUntil = 0; renderLibNowPlaying("", 0, 0, true); toast(errorText(e)); } finally { play.disabled = false; }
+      } catch (e) { if (!wanted()) return; libPendingUntil = 0; renderLibNowPlaying("", 0, 0, true); toast(errorText(e)); } finally { play.disabled = false; }
     };
     play.onclick = startOrToggle;
     info.onclick = startOrToggle;
@@ -6264,13 +6313,11 @@ $("sttCancel").onclick = () => { api("/api/stt_cancel", { method: "POST", body: 
 $("sttLive").onclick = async () => {
   if (sttBusy) return;
   if (sttRec) { sttRec.stop = true; return; }
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } }); }
+  let mic;
+  try { mic = await openMicrophone($("typePanel"), { echoCancellation: false, noiseSuppression: true, autoGainControl: true }); }
   catch (e) { sttSay("به میکروفون دسترسی نیست."); return; }
-  const ctx = new (window.AudioContext || window.webkitAudioContext)();
-  try { await ctx.resume(); } catch (e) {}
-  if ($("typePanel").hidden) { stream.getTracks().forEach(t => t.stop()); ctx.close().catch(() => {}); return; }  // (shut meanwhile)
-  const src = ctx.createMediaStreamSource(stream), node = ctx.createScriptProcessor(4096, 1, 1);
+  if (!mic) return;
+  const { stream, ctx } = mic, src = ctx.createMediaStreamSource(stream), node = ctx.createScriptProcessor(4096, 1, 1);
   const ratio = ctx.sampleRate / 16000, chunks = [];
   let idx = 0, acc = 0, cnt = 0, outN = 0, cur = [];
   // 16 kHz, 16-bit, made as the recording goes (an hour of speech stays about 115 MB)
@@ -6469,8 +6516,7 @@ async function listenOnce(maxMs, mode, endQuiet = 1.35, opts = {}) {
 function currentPiece() {
   const native = reader.nativePosition;
   if (native && native.para >= 0) return { page: native.page, p: native.para, start: native.start, end: native.end };
-  const now = actx ? actx.currentTime : 0;
-  const p = reader.playing.find(u => now >= u.t0 && now < u.t1) || reader.playing[reader.playing.length - 1];
+  const p = reader.active ? pieceNow() : null;
   return p && p.p >= 0 ? { page: p.page, p: p.p } : null;
 }
 const clean = t => (t || "").replace(/\[unk\]/g, " ").replace(/\s+/g, " ").trim();
@@ -6731,10 +6777,11 @@ function askConfirm(message) {
     back.innerHTML = '<div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="confirmMsg"><p id="confirmMsg"></p><div class="confirm-actions"><button type="button" class="confirm-no">انصراف</button><button type="button" class="confirm-yes primary">تأیید</button></div></div>';
     back.querySelector("#confirmMsg").textContent = message;
     const onKey = e => { if (e.key === "Escape") { e.preventDefault(); done(false); } };
-    const was = document.activeElement;
+    const was = document.activeElement, asked = performance.now();
     const done = ok => { back.remove(); syncModalState(); if (was && was.isConnected) was.focus({ preventScroll: true }); document.removeEventListener("keydown", onKey, true); resolve(ok); };
     back.querySelector(".confirm-no").onclick = () => done(false);
-    back.querySelector(".confirm-yes").onclick = () => done(true);
+    // (the second tap of a double tap on «حذف» may land here: a «yes» counts once the question can have been seen)
+    back.querySelector(".confirm-yes").onclick = () => { if (performance.now() - asked > 400) done(true); };
     document.addEventListener("keydown", onKey, true);
     document.body.appendChild(back);
     syncModalState();
