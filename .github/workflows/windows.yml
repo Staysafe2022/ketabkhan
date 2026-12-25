@@ -30,7 +30,7 @@ env:
   LLAMA_VERSION: "1.2.0"
   LLAMA_COMMIT: "7b923e60af99239b876f33c192b736623ab573cf"
   # (this release must stay on GitHub; its checksums are below)
-  MODELS_RELEASE: v2.03
+  MODELS_RELEASE: v2.04
 
 jobs:
   build:
@@ -69,7 +69,7 @@ jobs:
           $apk = if ("${{ matrix.edition }}" -eq "full") { "KetabKhan-Android.apk" } else { "KetabKhan-Android-lite.apk" }
           gh release download $env:MODELS_RELEASE --repo $env:GITHUB_REPOSITORY -p $apk -D apk
           if ($LASTEXITCODE -ne 0) { throw "Model package download failed" }
-          $expected = if ("${{ matrix.edition }}" -eq "full") { "98e18117cc247dc37cc480481971edfe771f2b7b22da7d63ef1121594e5218f7" } else { "5e161dbaa55a93e99071faff33371859e6b28a49ea6096f4f8d7b689f44274c1" }
+          $expected = if ("${{ matrix.edition }}" -eq "full") { "4319d1239a86d7a2abdfbb90f190950a7e0bd63c09b38656493c8fa21a186065" } else { "8b2dd1916c77de77b8a5547f0ec27cddc4786454fa50079725cf99ccac65ba28" }
           if ((Get-FileHash "apk/$apk" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw "Model package checksum mismatch" }
           Move-Item "apk/$apk" apk/models.zip
           Expand-Archive apk/models.zip -DestinationPath apk/x
