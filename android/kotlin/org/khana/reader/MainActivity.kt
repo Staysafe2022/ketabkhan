@@ -62,7 +62,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
     /** The page (or a startup message), kept clear of system bars. */
     private lateinit var outer: LinearLayout
     private lateinit var root: FrameLayout
-    private var web: WebView? = null
+    private var web: PrivateWebView? = null
     private var pagePort: WebMessagePort? = null
     private var portThread: HandlerThread? = null
     private var picking: ValueCallback<Array<Uri>>? = null
@@ -277,8 +277,37 @@ internal class MainActivity : Activity(), Exporter.Asker {
         watchHeat()
     }
 
-    /** WebView subclass that forces keyboard incognito mode (no personalized learning / cloud sync). */
+    /**
+     * WebView subclass that forces keyboard incognito mode (no personalized learning / cloud sync), and that can be kept awake with its
+     * window out of sight. Android slows a page down that nobody sees, and after a minute lets it stand still.
+     */
     private class PrivateWebView(ctx: Context) : WebView(ctx) {
+        private var windowSeen = View.VISIBLE
+        private var away = false
+        private var needed = false
+
+        /** Its window went away (stopped), or is back. */
+        fun setAway(on: Boolean) {
+            away = on
+            tell()
+        }
+
+        fun setNeeded(on: Boolean) {
+            if (needed == on) return
+            needed = on
+            tell()
+        }
+
+        private fun tell() {
+            if (away && !needed) onPause() else onResume()
+            super.onWindowVisibilityChanged(if (needed) View.VISIBLE else windowSeen)
+        }
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            windowSeen = visibility
+            super.onWindowVisibilityChanged(if (needed) View.VISIBLE else visibility)
+        }
+
         override fun onCreateInputConnection(outAttrs: EditorInfo?): InputConnection? {
             val ic = super.onCreateInputConnection(outAttrs)
             if (outAttrs != null) outAttrs.imeOptions = outAttrs.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
@@ -295,6 +324,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
         if (DEV_TOOLS) WebView.setWebContentsDebuggingEnabled(true)
         val w = PrivateWebView(this)
         web = w
+        w.setNeeded(drawing != 0)
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, false)
         w.setBackgroundColor(BOOT_BLACK)
         w.settings.apply {
@@ -494,12 +524,12 @@ internal class MainActivity : Activity(), Exporter.Asker {
 
     override fun onStart() {
         super.onStart()
-        web?.onResume()
+        web?.setAway(false)
     }
 
     override fun onResume() {
         super.onResume()
-        web?.onResume()
+        web?.setAway(false)
         if (server != null) {
             applyScreenGuard()
             Exporter.setAsker(this)
@@ -512,7 +542,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
     }
 
     override fun onStop() {
-        web?.onPause()
+        web?.setAway(true)
         super.onStop()
         if (picking == null && saving == null && !isChangingConfigurations) lockIfImmediate()
     }
@@ -671,6 +701,26 @@ internal class MainActivity : Activity(), Exporter.Asker {
                     a.outer.setAccessibilityDataSensitive(if (allow) View.ACCESSIBILITY_DATA_SENSITIVE_AUTO else View.ACCESSIBILITY_DATA_SENSITIVE_YES)
                 }
             }
+        }
+
+        const val READING = 1
+        const val MAKING_A_FILE = 2
+        /** who needs the page to draw just now */
+        @Volatile private var drawing = 0
+
+        /**
+         * A scanned page has no text of its own: the reader page draws it (pdf.js), and the core reads the drawing. That is needed with the
+         * app away or the screen off too: a scan read aloud fell silent there after a page or two, and a file being made stood still. So for
+         * as long as [who] waits for a drawing the page is kept awake; after it, it sleeps again.
+         */
+        fun drawPages(who: Int, on: Boolean) {
+            synchronized(this) {
+                val now = if (on) drawing or who else drawing and who.inv()
+                if (now == drawing) return
+                drawing = now
+            }
+            val a = current ?: return
+            a.runOnUiThread { a.web?.setNeeded(drawing != 0) }
         }
 
         /** Keeps the screen awake while an MP3/PDF export is running in the foreground so Android does not

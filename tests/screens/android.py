@@ -142,6 +142,8 @@ def screens_sideways():
     """the page's own tests, held sideways"""
     sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1"); time.sleep(2)
     try:
+        # (Android's own «Viewing full screen», said once on each phone, lies over the page and takes its focus)
+        if "ImmersiveModeConfirmation" in sh("dumpsys window | grep mCurrentFocus"): press(lambda n: n[0].lower() == "got it", "Android's «Got it»"); time.sleep(1)
         assert page.js("return innerWidth>innerHeight"), "the page did not turn"
         return in_page(reading=False)
     finally:
@@ -181,6 +183,54 @@ def reading_without_the_window():
     launch(); return f"stalls {b['stalls']}"
 
 
+# a scanned book, made in the page: each page is a picture of two lines
+SCAN = """const n=%d,lines=['پیرمرد کنار جوی آب نشسته بود.','باران که بند آمد، بچه‌ها بیرون دویدند.'],ink='q 595 0 0 842 0 0 cm /P Do Q';await document.fonts.load('56px Vazirmatn',lines[0]);
+    const objs=['<</Type/Catalog/Pages 2 0 R>>',`<</Type/Pages/Kids[${Array.from({length:n},(_,i)=>3+3*i+' 0 R').join(' ')}]/Count ${n}>>`];
+    for(let i=0;i<n;i++){const c=document.createElement('canvas'),g=c.getContext('2d');c.width=1240;c.height=1754;g.fillStyle='#fff';g.fillRect(0,0,1240,1754);g.fillStyle='#000';g.font='56px Vazirmatn, sans-serif';g.direction='rtl';g.textAlign='right';
+      lines.forEach((l,k)=>g.fillText(l,1120,300+120*k+30*(i%%5)));const b=new Uint8Array(await(await new Promise(ok=>c.toBlob(ok,'image/jpeg',0.9))).arrayBuffer()),hex=Array.from(b,x=>x.toString(16).padStart(2,'0')).join('')+'>';
+      objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</P ${5+3*i} 0 R>>>>/Contents ${4+3*i} 0 R>>`,`<</Length ${ink.length}>>stream\\n${ink}\\nendstream`,
+        `<</Type/XObject/Subtype/Image/Width 1240/Height 1754/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter[/ASCIIHexDecode/DCTDecode]/Length ${hex.length}>>stream\\n${hex}\\nendstream`)}
+    let out='%%PDF-1.4\\n';const at=objs.map((x,i)=>{const k=out.length;out+=`${i+1} 0 obj${x}endobj\\n`;return k}),end=out.length;
+    out+=`xref\\n0 ${objs.length+1}\\n0000000000 65535 f \\n`+at.map(k=>String(k).padStart(10,'0')+' 00000 n \\n').join('')+`trailer<</Size ${objs.length+1}/Root 1 0 R>>\\nstartxref\\n${end}\\n%%%%EOF`;
+    await openFile(new File([out],'اسکن.pdf',{type:'application/pdf'}));"""
+
+
+@test
+def a_scan_is_read_with_the_screen_off():
+    """a scanned book is read on, page after page, with the app away and the screen off: its pages are drawn by the app's page, which nobody sees then"""
+    page.js("await setSetting('autoPlay',false);await setSetting('eachPage',false);await setSetting('readAhead','now');" + SCAN % 12 + "for(let i=0;i<400&&!S.paras.length;i++)await new Promise(r=>setTimeout(r,50));readFrom(0);return 1")
+    until(lambda: status().get("phase") == "playing", "the voice", 120); key("HOME"); until(lambda: not front(), "the app away"); key("POWER")
+    s = until(lambda: (lambda x: x if x.get("page", 0) >= 8 or not x["active"] else None)(status()), "the eighth page", 150, 5); assert s["active"], f"it stopped: {s}"
+    key("WAKEUP"); sh("wm dismiss-keyguard"); launch()
+    read = page.js("const r=[];for(let n=1;n<=8;n++)r.push((await getParas(n)).join(' '));stopReading();return r")
+    assert all("پیرمرد" in t and "باران" in t for t in read), f"pages without their text: {read}"
+    return f"stalls {s['stalls']}, {s['stalled'] / 1000:.0f} s of waiting"
+
+
+@test
+def a_file_is_made_with_the_app_away():
+    """while a sound file is made the page stays awake with the app away (it draws the pages of a scan), and sleeps when that is over"""
+    page.js("await setSetting('autoPlay',false);await openFile(new File([Array(60).fill(" + json.dumps(TEXT) + ").join('\\n\\n')],'بلند.txt',{type:'text/plain'}));openSave('mp3');"
+            "document.querySelector('input[name=scope][value=all]').checked=true;document.getElementById('mp3Start').click();return 1")
+    until(lambda: page.js("return !!job&&job.status==='running'"), "the file begun", 30); key("HOME"); until(lambda: not front(), "the app away"); time.sleep(3)
+    assert page.js("return document.hidden") is False, "the page sleeps while the file is made"
+    page.js("document.getElementById('mp3Cancel').click();return 1"); until(lambda: page.js("return job.status!=='running'"), "the file stopped", 60)
+    until(lambda: page.js("return document.hidden"), "the page asleep again", 20); launch()
+    page.js("document.querySelectorAll('.panel').forEach(p=>p.hidden=true);return 1")
+
+
+@test
+def the_end_of_a_book():
+    """the last words of a book are followed to their end, and then the reading ends at once and says so"""
+    page.js("await setSetting('autoPlay',false);await openFile(new File(['باران بند آمد. پیرمرد کنار جوی آب نشسته بود و به صدای باد گوش می‌داد.'],'پایان.txt',{type:'text/plain'}));"
+            "for(let i=0;i<100&&!S.paras.length;i++)await new Promise(r=>setTimeout(r,50));readFrom(0);return 1")
+    last = until(lambda: (lambda s: s if s.get("para") == 0 and s.get("start", 0) > 0 and s["phase"] == "playing" else None)(status()), "its last sentence", 90, 0.1)
+    until(lambda: (lambda s: s.get("para") == 0 and s.get("elapsed", 0) > last["duration"] - 1)(status()), "the end of its last sentence", 8, 0.1)
+    until(lambda: status().get("para", 0) < 0, "its closing words", 8, 0.1); t = time.time()
+    until(lambda: not status()["active"], "the end", 30, 0.1); t = time.time() - t; assert t < 5, f"{t:.0f} s after the closing words began"
+    until(lambda: not page.js("return reader.active"), "the page knows", 5); return f"{t:.1f} s after the closing words began"
+
+
 @test
 def reading_goes_on_after_a_stop():
     """play on the headphone continues the open book from where it stopped"""
@@ -188,7 +238,28 @@ def reading_goes_on_after_a_stop():
     key("86"); until(lambda: not status()["active"], "stopped"); key("126")
     s = until(lambda: (lambda x: x if x["active"] and x.get("phase") == "playing" else None)(status()), "it goes on", 90)
     assert s["para"] >= 1, f"from the start again: {s}"
+    # (stopped shortly before the end of a sentence, when the next one is written already: it goes on with the one that was being said)
+    was = until(lambda: (lambda x: x if x.get("phase") == "playing" and x.get("duration", 0) > 2.5 and 0.7 < x["duration"] - x["elapsed"] < 1.3 else None)(status()), "the end of a sentence", 90, 0.05)
+    page.js("await jpost('/api/read_stop',{});return 1"); key("126")
+    s = until(lambda: (lambda x: x if x["active"] and x.get("phase") == "playing" else None)(status()), "it goes on again", 90, 0.1)
+    assert (s["page"], s["para"], s["start"]) == (was["page"], was["para"], was["start"]), f"stopped in {was['para']}/{was['start']}, went on in {s['para']}/{s['start']}"
     page.js("stopReading();return 1"); until(lambda: not status()["active"], "stopped")
+
+
+@test
+def a_phone_call():
+    """a call pauses the reading and says why; after it the reading goes on by itself, but not one the reader has paused"""
+    if not A.serial.startswith("emulator-"): return
+    call, playing = lambda what: adb("emu", "gsm", what, "5551234"), lambda x: x if x["active"] and not x["paused"] and x.get("phase") == "playing" else None
+    start_reading()
+    try:
+        call("call"); s = until(lambda: (lambda x: x if x["paused"] else None)(status()), "the pause at a call", 30); assert "تماس" in s["pauseReason"], s["pauseReason"]
+        time.sleep(3); assert status()["paused"], "it reads into the call"
+        call("cancel"); g = until(lambda: playing(status()), "it goes on after the call", 30, 0.1); at = [(x["page"], x["para"], x["start"]) for x in (s, g)]
+        assert at[0] <= at[1] and g["para"] - s["para"] <= 1, f"paused in {at[0]}, went on in {at[1]}"
+        page.js("await jpost('/api/read_pause',{paused:true});return 1"); until(lambda: status()["paused"], "paused by the reader")
+        call("call"); time.sleep(4); call("cancel"); time.sleep(4); assert status()["paused"], "a call ended the reader's own pause"
+    finally: call("cancel"); page.js("stopReading();return 1"); until(lambda: not status()["active"], "stopped")
 
 
 @test
@@ -264,6 +335,26 @@ def between_two_sentences():
             await jpost('/api/read_stop',{});await wait(1500);return reader.active?'a reading that ended seems to go on':''}
         finally{window.fetch=real;stopReading()}""")
     assert not r, r
+
+
+@test
+def in_the_pause_after_a_sentence():
+    """in the pause after a sentence «again» and «back» say that one, and «next» the one to come"""
+    order = lambda s: (s["page"], s["para"], s["start"])
+    page.js("await setSetting('sentencePause','xlong');return 1")
+    try:
+        for way, name in ((0, "again"), (-1, "back"), (1, "next")):
+            start_reading(); heard = status(); end = time.time() + 90
+            while True:
+                s = status(); assert time.time() < end, "no pause between two sentences"
+                if s.get("between") and s["phase"] == "playing" and order(s) > order(heard): break
+                if s.get("active") and not s.get("between"): heard = s
+                time.sleep(0.03)
+            old = s["session"]; page.js(f"skipSentence({way});return 1")
+            to = until(lambda: (lambda x: x if x.get("active") and x.get("session") != old and x.get("phase") == "playing" else None)(status()), "the jump", 60, 0.1)
+            assert order(to) == (order(s) if way > 0 else order(heard)), f"«{name}» after {order(heard)}, before {order(s)}, went to {order(to)}"
+            page.js("stopReading();return 1"); until(lambda: not status()["active"], "stopped")
+    finally: page.js("await setSetting('sentencePause','normal');return 1")
 
 
 @test

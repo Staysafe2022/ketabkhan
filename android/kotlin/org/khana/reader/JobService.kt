@@ -39,6 +39,7 @@ internal class JobService : Service() {
         // The foreground job owns this lock until onDestroy, including after the screen turns off.
         lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "khana:job").also { it.acquire() }
         MainActivity.setKeepScreenOn(true)
+        MainActivity.drawPages(MainActivity.MAKING_A_FILE, true)
         handler.postDelayed(::check, CHECK_MS)
     }
 
@@ -123,6 +124,7 @@ internal class JobService : Service() {
         over = true
         handler.removeCallbacksAndMessages(null)
         MainActivity.setKeepScreenOn(false)
+        MainActivity.drawPages(MainActivity.MAKING_A_FILE, false)
         lock?.let { if (it.isHeld) it.release() }
         super.onDestroy()
     }

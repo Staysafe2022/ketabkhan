@@ -173,6 +173,8 @@ internal class ReadService : Service() {
         if (here == null || para >= here.size) return
         val own = here[para]
         val idx = sentenceAt(own, start)
+        // (in the pause after a sentence «again» is that sentence, and «next» the one to come)
+        val between = at.optBoolean("between") && own.isNotEmpty() && start <= own[idx].start
         var toPage = page
         var toPara = para
         var toStart = if (own.isEmpty()) 0 else own[idx].start
@@ -188,8 +190,8 @@ internal class ReadService : Service() {
             val what = when (to.unit) { -1 -> "یک بند"; -2 -> "یک صفحه"; -3 -> "یک فصل"; else -> Widget.digits(to.unit) + " ثانیه" }
             reason = if (dir > 0) "رفتن $what به جلو…" else "برگشت $what به عقب…"
         } else if (dir > 0) {
-            var found = idx + 1 < own.size
-            if (found) toStart = own[idx + 1].start
+            var found = between || idx + 1 < own.size
+            if (found && !between) toStart = own[idx + 1].start
             // on to the next paragraph holding a sentence, then the following pages (a few: blank pages and pictures are passed over)
             for (p in para + 1 until here.size) if (!found && here[p].isNotEmpty()) {
                 toPara = p
@@ -208,7 +210,7 @@ internal class ReadService : Service() {
                 }
             }
             if (!found) return
-        } else if (dir < 0 && own.isNotEmpty() && start <= own[idx].start && elapsed <= 2.0) {
+        } else if (between || (dir < 0 && own.isNotEmpty() && start <= own[idx].start && elapsed <= 2.0)) {
             // (like a music player: a press near the start of a sentence goes back one; later in it, it says this one again first)
             var found = idx > 0
             if (found) toStart = own[idx - 1].start
@@ -321,11 +323,36 @@ internal class ReadService : Service() {
             end = s.end
         }
 
+        // the last sounds: a speaker told to stop says them to their end, but answers 0 when asked how far it is
+        @Volatile private var headAtStop = 0L
+        @Volatile private var stopAt = 0L
+
         /** How far the speaker is, in frames (Android counts them in 32 bits without a sign); null: no speaker, or it is gone. */
         fun head(): Long? = try {
-            track?.let { Integer.toUnsignedLong(it.playbackHeadPosition) }
+            if (stopAt > 0) min(writtenFrames, headAtStop + (SystemClock.elapsedRealtime() - stopAt) * RATE / 1000)
+            else track?.let { Integer.toUnsignedLong(it.playbackHeadPosition) }
         } catch (_: RuntimeException) {
             null
+        }
+
+        /** Nothing more comes: what is written is said to its end. */
+        fun stopTrack(t: AudioTrack) {
+            headAtStop = head() ?: writtenFrames
+            stopAt = SystemClock.elapsedRealtime()
+            t.stop()
+        }
+
+        /** The sentence being heard, or the one to come while it is still quiet before it (those after it are written up to three seconds
+         *  ahead); the ones already heard are let go. */
+        @Synchronized
+        fun heard(): Span {
+            val head = head() ?: baseFrame
+            while (spans.size > 1) {
+                val first = spans.peekFirst()
+                if (first == null || head < first.endFrame) break
+                spans.pollFirst()
+            }
+            return spans.peekFirst() ?: Span(baseFrame, 0, page, para, start, end, duration, gap)
         }
 
         /** Seconds of sound written to the speaker and not heard yet. */
@@ -577,6 +604,7 @@ internal class ReadService : Service() {
                     val result = json("/api/page", pageQuery(q, page))
                     if (result.optBoolean("needsPicture")) {
                         r.needPicturePage = page
+                        MainActivity.drawPages(MainActivity.READING, true)
                         if (beginning || r.page >= page || r.ahead() < 1.5) {
                             if (++scanWait > 160) {
                                 // Skip an unprepared scanned page instead of terminating the whole reading session.
@@ -590,6 +618,7 @@ internal class ReadService : Service() {
                         continue
                     }
                     r.needPicturePage = 0
+                    MainActivity.drawPages(MainActivity.READING, false)
                     val paras = result.getJSONArray("paragraphs")
                     val ready = paras.length()
                     pageDone = !translating || result.optBoolean("done", true)
@@ -649,6 +678,8 @@ internal class ReadService : Service() {
         } catch (e: Exception) {
             Log.w("KhanaRead", "feed error: " + e.javaClass.simpleName)
             fail(r)
+        } finally {
+            MainActivity.drawPages(MainActivity.READING, false) // (a reading begun meanwhile asks again by itself)
         }
     }
 
@@ -680,7 +711,8 @@ internal class ReadService : Service() {
     private fun waiting(r: Run, initialBuffer: Boolean, reason: String?) {
         if (!initialBuffer) r.pauseTrackBeforeUnderrun()
         if (r.gatherPage > 0) showGather(r, initialBuffer)
-        else if (!r.paused) {
+        // (not while there is still something to be heard: a screen reader would say it into the voice)
+        else if (!r.paused && (initialBuffer || r.trackSecondsAhead() < 0.4)) {
             r.phase = if (initialBuffer) "preparing_buffer" else "buffering"
             if (!initialBuffer) r.waitProgress = -1
             if (reason != null) r.waitReason = reason
@@ -803,11 +835,10 @@ internal class ReadService : Service() {
         }
     }
 
-    /** Waits until what is written has been heard, at most `extra` ms longer than that takes. */
-    private fun hearOut(r: Run, frames: Long, longest: Long, extra: Long, step: Long) {
-        val remain = max(0L, (frames - (r.head() ?: frames)) * 1000L / RATE)
-        val deadline = SystemClock.elapsedRealtime() + min(longest, remain + extra)
-        while (!r.cancelled && !r.paused && SystemClock.elapsedRealtime() < deadline && (r.head() ?: frames) < frames) Thread.sleep(step)
+    /** Waits until what is written has been heard, at most two seconds longer than that takes. */
+    private fun hearOut(r: Run, frames: Long) {
+        val deadline = SystemClock.elapsedRealtime() + (r.trackSecondsAhead() * 1000).toLong() + 2000L
+        while (!r.cancelled && !r.paused && SystemClock.elapsedRealtime() < deadline && (r.head() ?: frames) < frames) Thread.sleep(30)
     }
 
     private fun play(r: Run) {
@@ -901,9 +932,10 @@ internal class ReadService : Service() {
                         if (frames > 0 && !r.paused) {
                             try {
                                 if (!trackStarted) track.play()
-                                track.stop()
+                                r.stopTrack(track)
                             } catch (_: RuntimeException) { }
-                            hearOut(r, frames, 15000L, 1200L, 20)
+                            hearOut(r, frames)
+                            if (!r.cancelled && !r.paused) Thread.sleep(700) // (the way to the headphones)
                         }
                         val goesOn = r.request.optBoolean("autoNext", true)
                         if (goesOn) lastRequest = null
@@ -917,7 +949,7 @@ internal class ReadService : Service() {
                         // pauses where the next chapter begins (and goes on from there)
                         if (trackStarted && frames > 0) {
                             r.resumeTrackWithBuffer(true)
-                            hearOut(r, frames, Long.MAX_VALUE / 4, 2000L, 30)
+                            hearOut(r, frames)
                         }
                         if (r.cancelled) break
                         if (sleepUntilPage == until && !r.paused) {
@@ -1007,9 +1039,10 @@ internal class ReadService : Service() {
         val r = run ?: return null
         run = null
         if (lastRequest?.optString("doc") == r.request.optString("doc")) {
-            lastPage = r.page
-            lastPara = max(0, r.para)
-            lastStart = if (r.para < 0) 0 else r.start
+            val at = r.heard()
+            lastPage = at.page
+            lastPara = max(0, at.para)
+            lastStart = if (at.para < 0) 0 else at.start
         }
         val soft = finish && !r.paused && r.track != null && r.player != null
         r.finishing = soft
@@ -1342,12 +1375,7 @@ internal class ReadService : Service() {
                 if (r != null && active) {
                     val underruns = try { r.track?.underrunCount ?: 0 } catch (_: RuntimeException) { 0 }
                     val head = r.head() ?: r.baseFrame
-                    while (r.spans.size > 1) {
-                        val first = r.spans.peekFirst()
-                        if (first == null || head < first.endFrame) break
-                        r.spans.pollFirst()
-                    }
-                    val cur = r.spans.peekFirst() ?: Span(r.baseFrame, 0, r.page, r.para, r.start, r.end, r.duration, r.gap)
+                    val cur = r.heard()
                     out.put("session", r.id).put("doc", r.request.getString("doc")).put("paused", r.paused)
                         .put("page", cur.page).put("para", cur.para).put("start", cur.start).put("end", cur.end)
                         .put("duration", cur.duration).put("stalls", r.stalls.get()).put("stalled", r.stalled.get())
@@ -1359,6 +1387,8 @@ internal class ReadService : Service() {
                         .put("progress", if (r.paused) -1 else r.waitProgress)
                         .put("needPicturePage", r.needPicturePage)
                         .put("elapsed", max(0.0, (head - cur.startFrame) / RATE.toDouble() - cur.gap))
+                        // (in the pause before this sentence, after another one of this reading)
+                        .put("between", cur.startFrame > 0 && head < cur.startFrame + (cur.gap * RATE).toLong())
                 }
             } catch (_: Exception) { }
             return out.toString()

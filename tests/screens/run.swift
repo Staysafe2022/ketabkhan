@@ -56,6 +56,7 @@ final class Runner: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithRe
         c.websiteDataStore = .nonPersistent()
         c.setURLSchemeHandler(core, forURLScheme: "khana")
         c.mediaTypesRequiringUserActionForPlayback = []
+        c.preferences.inactiveSchedulingPolicy = .none // (as in the app: not put to sleep behind other windows)
         c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "told")
         c.userContentController.addUserScript(WKUserScript(source: """
         window.__errors = [];
@@ -84,6 +85,7 @@ final class Runner: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithRe
             c.userContentController.addUserScript(WKUserScript(source: "window.KHANA_PDF_VIEW = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
             let p = WKWebViewConfiguration()
             p.websiteDataStore = .nonPersistent()
+            p.preferences.inactiveSchedulingPolicy = .none
             p.setURLSchemeHandler(core, forURLScheme: "khanapdf")
             pdf = WKWebView(frame: NSRect(x: -1, y: -1, width: 1, height: 1), configuration: p)
             web.addSubview(pdf)

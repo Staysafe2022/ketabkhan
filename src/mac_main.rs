@@ -240,6 +240,9 @@ pub fn run() {
             _ => wry::PermissionResponse::Deny,
         })
         .with_devtools(cfg!(debug_assertions))
+        // (hidden, minimised or behind another window, a page is put to sleep by the system after some ten seconds: a long book that
+        // was being opened, or a sound file being made, stood still until the window was seen again)
+        .with_background_throttling(wry::BackgroundThrottlingPolicy::Disabled)
         .with_on_web_content_process_terminate_handler(move || {
             let _ = gone.send_event(UserEvent::PageGone);
         })
@@ -266,6 +269,7 @@ pub fn run() {
         .with_drag_drop_handler(|_e| true)
         .with_permission_handler(|_kind| wry::PermissionResponse::Deny)
         .with_devtools(false)
+        .with_background_throttling(wry::BackgroundThrottlingPolicy::Disabled) // (nor pdf.js: a scan's next page is drawn while its book is read aloud)
         .with_focused(false)
         .with_bounds(wry::Rect { position: tao::dpi::LogicalPosition::new(-1.0, -1.0).into(), size: tao::dpi::LogicalSize::new(1.0, 1.0).into() })
         .with_on_web_content_process_terminate_handler(move || {

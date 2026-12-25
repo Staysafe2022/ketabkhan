@@ -119,6 +119,8 @@ pub fn run() {
             "--proxy-server=\"http://0.0.0.0:1\" --proxy-bypass-list=\"<-loopback>\" ",
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp ",
             "--disable-background-networking --disable-component-update --disable-domain-reliability ",
+            // (a sound file of a scan is made page by page: with the window minimized its timers would come once a minute)
+            "--disable-background-timer-throttling ",
             "--disable-crash-reporter --disable-breakpad --disable-sync --disable-spell-checking --metrics-recording-only --no-pings"
         ))
         .with_asynchronous_custom_protocol("khana".into(), handler)

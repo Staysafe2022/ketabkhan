@@ -173,7 +173,8 @@ if (window.KHANA_NO_MIC) {
 })();
 
 /* Native playback owns the entire reading session, so turning the screen off never changes
-   player or depends on background JavaScript timers. Only foreground highlighting is polled. */
+   player or depends on background JavaScript timers. Only foreground highlighting is polled, and which
+   page of a scan is to be drawn next: for that the app wakes this page (MainActivity.drawPages). */
 (function () {
   const pageStop = stopReading;
   let control = Promise.resolve(), timer = null, polling = false, lastPosition = null, finishing = false, startAt = null, pausedAt = 0;
