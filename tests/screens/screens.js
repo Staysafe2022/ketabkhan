@@ -1051,7 +1051,7 @@ window.runScreenTests = async function (options = {}) {
     check(!reach(el("lockGo")), "the unlock button: " + reach(el("lockGo")));
     // (each part of the lock can be reached, with «forgot» open too, on a phone held sideways and in large letters)
     el("lockForgot").open = true;
-    for (const id of ["lockReset", "lockTitle", "lockPw", "lockGo"]) { el(id).scrollIntoView({ block: "center" }); await wait(30); check(!reach(el(id)), "the lock's " + id + " cannot be reached: " + reach(el(id))); }
+    for (const id of ["lockReset", "lockTitle", "lockPw", "lockGo"]) { for (let k = 0; k < 20; k++) { el(id).scrollIntoView({ block: "center" }); await wait(60); if (!reach(el(id))) break; } check(!reach(el(id)), "the lock's " + id + " cannot be reached: " + reach(el(id))); }
     el("lockForgot").open = false;
     await wait(400); same(left(SECRET).join("; "), "", "what is left of the book under the lock");
     // (Enter held down is one try: it spent several of the five free ones at once)

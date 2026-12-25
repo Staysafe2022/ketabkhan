@@ -408,6 +408,11 @@ impl Lock {
             Err(_) => (None, true),
         };
         let locked = rec.is_some() || corrupt;
+        if locked {
+            crate::vault::shut();
+        } else if let Some(dir) = path.parent() {
+            crate::vault::lay_aside_keyless(dir);
+        }
         Lock { path, st: Mutex::new(State { rec, corrupt, locked, last: now }), gate: Mutex::new(()) }
     }
 
@@ -438,7 +443,7 @@ impl Lock {
         if let Some(r) = &s.rec
             && r.timeout > 0 && (now < last || now - last >= r.timeout as u64) {
             s.locked = true;
-            crate::vault::clear_key();
+            crate::vault::shut();
         }
     }
 
@@ -463,7 +468,7 @@ impl Lock {
         let mut s = self.st();
         if s.rec.is_some() || s.corrupt {
             s.locked = true;
-            crate::vault::clear_key();
+            crate::vault::shut();
         }
     }
 
@@ -562,10 +567,8 @@ impl Lock {
                     return Err(LockError::NotLegacy);
                 }
             }
-            crate::vault::take_key().or_else(|| {
-                let s = self.st();
-                s.rec.as_ref().map(|r| crate::vault::derive_key(cur_pw, &from_hex(&r.salt).unwrap_or_default(), r.iter))
-            })
+            let s = self.st().rec.clone();
+            s.map(|r| crate::vault::derive_key(cur_pw, &from_hex(&r.salt).unwrap_or_default(), r.iter))
         } else {
             None
         };
@@ -575,6 +578,7 @@ impl Lock {
         let timeout = self.st().rec.as_ref().map_or(DEFAULT_TIMEOUT, |r| r.timeout);
         let rec = Stored { v: 1, salt: to_hex(&salt), iter: ITERATIONS, hash: to_hex(&hash), timeout, fails: 0, until: 0 };
         wipe::bytes(&mut hash);
+        let switching = crate::vault::switching();
         let save_record = || self.save(&rec).map_err(|e| std::io::Error::other(e.message()));
         let migration = if let Some(dir) = self.path.parent() {
             crate::vault::migrate_to_key(dir, old_key.as_ref(), &new_key, save_record)
@@ -582,11 +586,11 @@ impl Lock {
             save_record()
         };
         if let Err(error) = migration {
-            if let Some(key) = old_key.as_ref() { crate::vault::install_key(key.clone()); }
             return Err(LockError::Io(error.to_string()));
         }
         drop(old_key);
         crate::vault::install_key(new_key);
+        drop(switching);
         // (the copies of recent books were written with the old key, or none: they are not carried over)
         crate::app::wipe_recent_books();
         let mut s = self.st();
@@ -602,6 +606,7 @@ impl Lock {
             return Err(LockError::NotEnabled);
         }
         self.attempt(pw, now)?;
+        let switching = crate::vault::switching();
         let old_key = crate::vault::take_key().or_else(|| {
             let s = self.st();
             s.rec.as_ref().map(|r| crate::vault::derive_key(pw, &from_hex(&r.salt).unwrap_or_default(), r.iter))
@@ -624,6 +629,7 @@ impl Lock {
         }
         drop(old_key);
         crate::vault::clear_key();
+        drop(switching);
         crate::app::wipe_recent_books();
         let mut s = self.st();
         s.rec = None;

@@ -558,7 +558,8 @@ def main():
             try: print(f"ok   an update keeps what the reader has{', locked with a password' if locked else ''}: {update(locked)}", flush=True)
             except Exception as e: bad += 1; print(f"FAIL an update{', locked' if locked else ''}: {type(e).__name__}: {e}", flush=True)
         return 1 if bad else 0
-    if A.apk: print("installing…", flush=True); adb("install", "-r", A.apk, check=True, timeout=900); sh(f"pm clear {APP}")
+    # (an open app replaced and emptied at once: Android then shows its window without starting it)
+    if A.apk: print("installing…", flush=True); sh(f"am force-stop {APP}"); adb("install", "-r", A.apk, check=True, timeout=900); sh(f"pm clear {APP}")
     adb("logcat", "-b", "crash", "-c"); sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS; svc power stayon true; input keyevent WAKEUP; wm dismiss-keyguard")
     sh("settings put global hide_error_dialogs 1") # (a crashed app ends at once: the phone's own window would hold it for five minutes)
     t = time.time(); started(); print(f"started in {time.time() - t:.0f} s", flush=True)

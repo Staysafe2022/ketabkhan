@@ -1904,7 +1904,7 @@ impl App {
                 }
             }
             "myvoice_delete_post" => {
-                crate::private_fs::wipe_and_remove(&my_voice());
+                crate::vault::remove(&my_voice());
                 let s = load_settings();
                 if s.get("voice").and_then(|v| v.as_str()) == Some("mine") {
                     let mut m = Map::new();
@@ -2116,7 +2116,7 @@ impl App {
                 let words = clean_misread(&Value::Object(body_json()?));
                 let f = misread_file();
                 if words.is_empty() {
-                    crate::private_fs::wipe_and_remove(&f);
+                    crate::vault::remove(&f);
                 } else {
                     if let Some(dir) = f.parent() {
                         let _ = std::fs::create_dir_all(dir);
@@ -2546,7 +2546,7 @@ impl App {
                 let f = marks_file(q.get("key").map(|s| s.as_str()).unwrap_or("")).ok_or_else(|| bad("کتاب شناخته نشد."))?;
                 let marks = clean_marks(&Value::Object(body_json()?));
                 if marks.is_empty() {
-                    crate::private_fs::wipe_and_remove(&f);
+                    crate::vault::remove(&f);
                 } else {
                     if let Some(dir) = f.parent() {
                         let _ = std::fs::create_dir_all(dir);
@@ -2694,7 +2694,8 @@ impl App {
     }
 
     pub fn shutdown(&self) {
-        crate::vault::clear_key();
+        // (with a lock, nothing is written open by what still runs)
+        if self.lock.enabled() { crate::vault::shut(); }
         if let Some(eng) = speech().engine.lock().unwrap().as_ref() { eng.g2p.clear_caches(); }
         for j in self.jobs.lock().unwrap().values() {
             let _publication = j.publication.lock().unwrap();

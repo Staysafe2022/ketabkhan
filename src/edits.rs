@@ -139,7 +139,7 @@ impl Edits {
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
         if self.is_empty() {
-            crate::private_fs::wipe_and_remove(path);
+            crate::vault::remove(path);
             return Ok(());
         }
         if let Some(d) = path.parent() {

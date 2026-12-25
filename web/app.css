@@ -4054,6 +4054,10 @@ html:not([data-lowvision="1"]):root[data-theme="glassdark"] :is(.more-menu, .boo
   #sleepMenu { display: grid; grid-template-columns: 1fr 1fr; width: calc(100% - 24px); }
   #sleepMenu .sleep-head { grid-column: 1 / -1; }
 }
+/* (a phone on its side with very large letters: over the reading bar there is room for the title alone; the menu lies over the bar) */
+@media (max-height: 480px) {
+  #sleepMenu { bottom: 10px; max-height: calc(100dvh - 20px); }
+}
 
 /* ---- «کتاب‌های اخیر» on the start screen ---- */
 .welcome .recent-books { width: 100%; max-width: 620px; margin-top: 6px; }

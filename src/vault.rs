@@ -8,7 +8,7 @@ use crate::ffi::wipe;
 use crate::lock;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 const MAGIC: &[u8; 12] = b"KHANA-ENC-V1";
 const NONCE_LEN: usize = 16;
@@ -34,6 +34,30 @@ impl Drop for VaultKey {
 }
 
 static ACTIVE_KEY: Mutex<Option<VaultKey>> = Mutex::new(None);
+/// The lock is shut: there is a key, and it is not here. Nothing may be written then, or it would lie open under the lock.
+static SHUT: Mutex<bool> = Mutex::new(false);
+/// Reading and writing one private file, against switching the lock on or off, which writes all of them anew: a save in the middle
+/// of that lay open under the lock, or was locked with a key that no longer existed.
+static SWITCHING: RwLock<()> = RwLock::new(());
+
+fn one_file() -> RwLockReadGuard<'static, ()> {
+    SWITCHING.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Held from before the old key is taken until the new one (or none) is in its place
+pub fn switching() -> RwLockWriteGuard<'static, ()> {
+    SWITCHING.write().unwrap_or_else(|e| e.into_inner())
+}
+
+fn set_shut(shut: bool) {
+    *SHUT.lock().unwrap_or_else(|e| e.into_inner()) = shut;
+}
+
+/// The lock shuts: the key goes, and nothing is written until it is back
+pub fn shut() {
+    set_shut(true);
+    let _ = take_key();
+}
 
 pub fn derive_key(pw: &str, lock_salt: &[u8], iter: u32) -> VaultKey {
     let mut norm = lock::normalize(pw);
@@ -53,8 +77,8 @@ pub fn derive_key(pw: &str, lock_salt: &[u8], iter: u32) -> VaultKey {
 }
 
 pub fn install_key(key: VaultKey) {
-    let mut guard = ACTIVE_KEY.lock().unwrap_or_else(|e| e.into_inner());
-    *guard = Some(key);
+    *ACTIVE_KEY.lock().unwrap_or_else(|e| e.into_inner()) = Some(key);
+    set_shut(false);
 }
 
 pub fn take_key() -> Option<VaultKey> {
@@ -62,8 +86,10 @@ pub fn take_key() -> Option<VaultKey> {
     guard.take()
 }
 
+/// There is no lock any more
 pub fn clear_key() {
     let _ = take_key();
+    set_shut(false);
 }
 
 pub fn is_encrypted(data: &[u8]) -> bool {
@@ -122,6 +148,7 @@ pub fn decrypt_with_key(key: &VaultKey, blob: &[u8]) -> Option<Vec<u8>> {
 
 /// Reads a file from disk, transparently decrypting it if it carries the vault header.
 pub fn read_bytes(path: &Path) -> io::Result<Vec<u8>> {
+    let _whole = one_file();
     let raw = std::fs::read(path)?;
     if !is_encrypted(&raw) {
         return Ok(raw);
@@ -136,7 +163,12 @@ pub fn read_bytes(path: &Path) -> io::Result<Vec<u8>> {
 
 /// Writes a file atomically (`0o600`), encrypting it automatically when the vault key is active.
 pub fn write_bytes(path: &Path, plaintext: &[u8]) -> io::Result<()> {
+    let _whole = one_file();
+    let shut = *SHUT.lock().unwrap_or_else(|e| e.into_inner());
     let maybe_key = ACTIVE_KEY.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if shut && maybe_key.is_none() {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "vault is locked"));
+    }
     if let Some(key) = maybe_key {
         let mut enc = encrypt_with_key(&key, plaintext)?;
         let res = crate::private_fs::atomic_write(path, &enc);
@@ -144,6 +176,24 @@ pub fn write_bytes(path: &Path, plaintext: &[u8]) -> io::Result<()> {
         res
     } else {
         crate::private_fs::atomic_write(path, plaintext)
+    }
+}
+
+/// Wipes a private file, not while the lock is being switched (which would write it again)
+pub fn remove(path: &Path) {
+    let _whole = one_file();
+    crate::private_fs::wipe_and_remove(path);
+}
+
+/// Without a lock no private file can be a locked one. Versions up to 2.03 could leave one behind, whose key is gone: nobody can read
+/// it, and the lock could not be switched on again because of it. It is laid aside, not deleted; «پاک کردن همه» removes it.
+pub fn lay_aside_keyless(data_dir: &Path) {
+    for path in vault_targets(data_dir).unwrap_or_default() {
+        if std::fs::read(&path).is_ok_and(|b| is_encrypted(&b)) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let _ = std::fs::create_dir_all(data_dir.join("edits"));
+            let _ = std::fs::rename(&path, data_dir.join("edits").join(name + ".unreadable"));
+        }
     }
 }
 
