@@ -1,4 +1,3 @@
-pub const RTL_RE: &str = "[\u{590}-\u{8ff}יִ-\u{fdff}ﹰ-\u{feff}]";
 pub const LTR_RUN_RE: &str = "[A-Za-z0-9۰-۹٠-٩.,:/%\\-+@_]+";
 pub const MIRROR: &[(char, &str)] = &[('(', ")"), (')', "("), ('[', "]"), (']', "["), ('{', "}"), ('}', "{"), ('«', "»"), ('»', "«")];
 pub const BRACKETS: &[(char, &str)] = &[('(', ")"), (')', "("), ('[', "]"), (']', "[")];

@@ -1,7 +1,8 @@
 
 use crate::pyre::*;
 use crate::spm::SentencePiece;
-use std::collections::{HashMap, HashSet};
+use crate::pyre::{QuickMap, QuickSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
@@ -132,12 +133,12 @@ pub fn translate_dir() -> PathBuf {
     resolve_translate_in_dirs(&dirs)
 }
 
-pub fn farsi_words() -> &'static HashSet<String> {
-    static W: OnceLock<HashSet<String>> = OnceLock::new();
+pub fn farsi_words() -> &'static QuickSet<String> {
+    static W: OnceLock<QuickSet<String>> = OnceLock::new();
     W.get_or_init(|| read_fst_symbols(&asr_dir().join("graph/Gr.fst")).unwrap_or_default())
 }
 
-fn read_fst_symbols(path: &std::path::Path) -> Option<HashSet<String>> {
+fn read_fst_symbols(path: &std::path::Path) -> Option<QuickSet<String>> {
     use std::io::Read;
     let mut f = std::fs::File::open(path).ok()?;
     let mut d = Vec::new();
@@ -153,7 +154,7 @@ fn read_fst_symbols(path: &std::path::Path) -> Option<HashSet<String>> {
     p += 4 + i32_at(p)? as usize + 8;
     let size = i64_at(p)?;
     p += 8;
-    let mut words = HashSet::with_capacity(size as usize);
+    let mut words = QuickSet::with_capacity_and_hasher(size as usize, Default::default());
     for _ in 0..size {
         let n = i32_at(p)? as usize;
         let raw = d.get(p + 4..p + 4 + n)?;
@@ -169,12 +170,12 @@ pub struct WordCost {
     pub spelling: Option<Box<str>>,
 }
 
-pub fn word_costs() -> &'static HashMap<Box<str>, WordCost> {
-    static W: OnceLock<HashMap<Box<str>, WordCost>> = OnceLock::new();
+pub fn word_costs() -> &'static QuickMap<Box<str>, WordCost> {
+    static W: OnceLock<QuickMap<Box<str>, WordCost>> = OnceLock::new();
     W.get_or_init(|| read_unigram_costs(&asr_dir().join("graph/Gr.fst")).unwrap_or_default())
 }
 
-fn read_unigram_costs(path: &std::path::Path) -> Option<HashMap<Box<str>, WordCost>> {
+fn read_unigram_costs(path: &std::path::Path) -> Option<QuickMap<Box<str>, WordCost>> {
     let d = std::fs::read(path).ok()?;
     let bytes = |p: usize, n: usize| d.get(p..p.checked_add(n)?);
     let i32_at = |p: usize| -> Option<i32> { Some(i32::from_le_bytes(bytes(p, 4)?.try_into().ok()?)) };
@@ -192,7 +193,7 @@ fn read_unigram_costs(path: &std::path::Path) -> Option<HashMap<Box<str>, WordCo
     }
     let flags = i32_at(p + 4)?;
     p += 4 + 4 + 8 + 8 * 3;
-    let mut names: HashMap<i64, String> = HashMap::new();
+    let mut names: QuickMap<i64, String> = QuickMap::default();
     for table in 0..2 {
         if flags & (1 << table) == 0 {
             continue;
@@ -229,7 +230,7 @@ fn read_unigram_costs(path: &std::path::Path) -> Option<HashMap<Box<str>, WordCo
     if bit(0)? {
         return None;
     }
-    let mut out: HashMap<Box<str>, WordCost> = HashMap::new();
+    let mut out: QuickMap<Box<str>, WordCost> = QuickMap::default();
     let mut i = 0usize;
     while i < nf && bit(1 + i)? {
         let name = names.get(&(i32_at(future_words + i * 4)? as i64));
@@ -251,8 +252,8 @@ fn read_unigram_costs(path: &std::path::Path) -> Option<HashMap<Box<str>, WordCo
 /// Read from the same n-gram file as the single-word costs: each one-word context is a child of the root of its
 /// context tree, and each context lists the words that may follow it, sorted, with their costs
 pub struct WordPairs {
-    labels: HashMap<Box<str>, u32>,
-    after: HashMap<u32, u32>,
+    labels: QuickMap<Box<str>, u32>,
+    after: QuickMap<u32, u32>,
     zeros: Vec<u32>,
     words: Vec<u32>,
     costs: Vec<f32>,
@@ -288,7 +289,7 @@ impl WordPairs {
 
     /// The likeliest words after `prev`, for checking the reader
     pub fn likeliest_after(&self, prev: &str, k: usize) -> Vec<(String, f32)> {
-        let names: HashMap<u32, &str> = self.labels.iter().map(|(w, l)| (*l, &**w)).collect();
+        let names: QuickMap<u32, &str> = self.labels.iter().map(|(w, l)| (*l, &**w)).collect();
         let Some(state) = self.label(prev).and_then(|p| self.after.get(&p)).map(|s| *s as usize) else { return vec![] };
         let (a, b) = (self.zeros[state] as usize, self.zeros[state + 1] as usize);
         let off = a - state;
@@ -320,7 +321,7 @@ fn read_word_pairs(path: &std::path::Path) -> Option<WordPairs> {
     }
     let flags = i32_at(p + 4)?;
     p += 4 + 4 + 8 + 8 * 3;
-    let mut labels: HashMap<Box<str>, u32> = HashMap::new();
+    let mut labels: QuickMap<Box<str>, u32> = QuickMap::default();
     for table in 0..2 {
         if flags & (1 << table) == 0 {
             continue;
@@ -371,7 +372,7 @@ fn read_word_pairs(path: &std::path::Path) -> Option<WordPairs> {
     // the root's children: the bits between the context tree's first and second zero; a child at bit `pos` is
     // state `pos - 1` (one zero before it), and that state's word is the context word of the same number
     let mut first = None;
-    let mut after = HashMap::new();
+    let mut after = QuickMap::default();
     for i in 0..ns * 2 + 1 {
         if !bit(context, i)? {
             if first.is_some() {
@@ -395,10 +396,10 @@ pub fn in_vocab(w: &str) -> bool {
 }
 
 
-pub fn cmu() -> &'static HashMap<String, Vec<String>> {
-    static C: OnceLock<HashMap<String, Vec<String>>> = OnceLock::new();
+pub fn cmu() -> &'static QuickMap<String, Vec<String>> {
+    static C: OnceLock<QuickMap<String, Vec<String>>> = OnceLock::new();
     C.get_or_init(|| {
-        let mut m: HashMap<String, Vec<String>> = HashMap::new();
+        let mut m: QuickMap<String, Vec<String>> = QuickMap::default();
         let Ok(text) = std::fs::read_to_string(models_dir().join("cmudict.dict")) else { return m };
         for line in text.lines() {
             let line = strip(line);
@@ -741,6 +742,14 @@ pub fn farsi_onset(ph: &str) -> String {
 
 pub fn translator_ready() -> bool {
     has_translator(&translate_dir())
+}
+
+/// Loads the word lists that the first page of any book asks for, so that it need not wait for them
+pub fn load_ahead() {
+    word_costs();
+    farsi_words();
+    nllb_sp();
+    cmu();
 }
 
 pub fn nllb_sp() -> Option<&'static SentencePiece> {

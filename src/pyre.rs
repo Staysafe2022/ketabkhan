@@ -1,5 +1,6 @@
 
 use fancy_regex::{Assertion, Captures, Expr, LookAround, Regex};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{OnceLock, RwLock};
@@ -222,14 +223,71 @@ fn placed(e: &Expr) -> bool {
     }
 }
 
-fn cache() -> &'static RwLock<HashMap<String, &'static Pattern>> {
-    static C: OnceLock<RwLock<HashMap<String, &'static Pattern>>> = OnceLock::new();
+/// A quick sum for the tables of the app's own words and patterns. (The standard one is made to withstand keys chosen by an enemy;
+/// into these tables go only the app's own lists, never the words of a book.)
+#[derive(Default, Clone, Copy)]
+pub struct QuickSum(u64);
+
+impl QuickSum {
+    fn add(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0xf135_7aea_2e62_a9c5);
+    }
+}
+
+impl std::hash::Hasher for QuickSum {
+    fn write(&mut self, bytes: &[u8]) {
+        let (eights, rest) = bytes.as_chunks::<8>();
+        for e in eights {
+            self.add(u64::from_le_bytes(*e));
+        }
+        if !rest.is_empty() {
+            let mut last = [0u8; 8];
+            last[..rest.len()].copy_from_slice(rest);
+            self.add(u64::from_le_bytes(last));
+        }
+    }
+    fn write_u8(&mut self, n: u8) {
+        self.add(n.into());
+    }
+    fn write_u32(&mut self, n: u32) {
+        self.add(n.into());
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.add(n);
+    }
+    fn finish(&self) -> u64 {
+        self.0.rotate_left(26)
+    }
+}
+
+pub type QuickMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<QuickSum>>;
+pub type QuickSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<QuickSum>>;
+
+type Patterns = QuickMap<&'static str, &'static Pattern>;
+
+/// Every pattern made so far, for all threads
+fn cache() -> &'static RwLock<Patterns> {
+    static C: OnceLock<RwLock<Patterns>> = OnceLock::new();
     C.get_or_init(Default::default)
 }
 
+thread_local! {
+    /// The patterns this thread has used: a page asks for them many thousand times, and here it need not wait for other threads
+    static MINE: RefCell<Patterns> = RefCell::default();
+}
+
 fn pattern(p: &str) -> &'static Pattern {
-    if let Some(r) = cache().read().unwrap().get(p) {
+    if let Some(r) = MINE.with_borrow(|m| m.get(p).copied()) {
         return r;
+    }
+    let (name, r) = shared_pattern(p);
+    MINE.with_borrow_mut(|m| m.insert(name, r));
+    r
+}
+
+fn shared_pattern(p: &str) -> (&'static str, &'static Pattern) {
+    if let Some((name, r)) = cache().read().unwrap().get_key_value(p) {
+        return (name, r);
     }
     let t = translate(p);
     let exact = fancy_regex::RegexBuilder::new(&t)
@@ -237,7 +295,13 @@ fn pattern(p: &str) -> &'static Pattern {
         .build()
         .unwrap_or_else(|e| panic!("bad pattern {p:?} -> {t:?}: {e}"));
     let new = Pattern { exact, uses: AtomicU32::new(0), quick: OnceLock::new() };
-    cache().write().unwrap().entry(p.to_string()).or_insert_with(|| Box::leak(Box::new(new)))
+    let mut all = cache().write().unwrap();
+    if let Some((name, r)) = all.get_key_value(p) {
+        return (name, r);
+    }
+    let (name, r): (&'static str, &'static Pattern) = (Box::leak(p.into()), Box::leak(Box::new(new)));
+    all.insert(name, r);
+    (name, r)
 }
 
 pub fn rx(p: &str) -> &'static Regex {

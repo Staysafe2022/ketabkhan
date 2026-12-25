@@ -165,7 +165,11 @@ fn main() {
         let data = std::fs::read(&f).unwrap();
         let t = Instant::now();
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&name, &data, &engines, &std::env::temp_dir())));
-        println!("{name}: {:.2} s, {}", t.elapsed().as_secs_f64(), if r.is_ok() { "no panic".into() } else { WHERE.with(|w| format!("PANIC {}", w.borrow())) });
+        // (the first reading also loads the word lists, which happens once in the app's life: the second is the file's own time)
+        let first = t.elapsed().as_secs_f64();
+        let t = Instant::now();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&name, &data, &engines, &std::env::temp_dir())));
+        println!("{name}: {first:.2} s, again {:.2} s, {}", t.elapsed().as_secs_f64(), if r.is_ok() { "no panic".into() } else { WHERE.with(|w| format!("PANIC {}", w.borrow())) });
         std::process::exit(i32::from(r.is_err()));
     }
     let seconds: u64 = value("--seconds").and_then(|s| s.parse().ok()).unwrap_or(60);

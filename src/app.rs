@@ -1777,6 +1777,8 @@ impl App {
         };
         match route {
             "init_get" => {
+                static WORDS: std::sync::Once = std::sync::Once::new();
+                WORDS.call_once(|| { let _ = std::thread::Builder::new().name("words-warm".into()).spawn(crate::vocab::load_ahead); });
                 static WARM: std::sync::Once = std::sync::Once::new();
                 if !tts::mobile_low_ram() {
                     WARM.call_once(|| {

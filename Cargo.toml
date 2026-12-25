@@ -34,24 +34,29 @@ unicode-normalization = "0.1.26"
 zip = { version = "9.1.3", default-features = false, features = ["deflate"] }
 
 # the Mac window and its services (the Android app's window is its own Kotlin shell: android/)
+# (without the default features of muda, tao and wry: they are for Linux only)
 # (Vosk, the speech recognizer that checks the voice, is not in the Windows app)
 [target.'cfg(not(target_os = "windows"))'.dependencies]
 vosk = "0.3.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-muda = "0.21.2"
+muda = { version = "0.21.2", default-features = false }
 objc2 = "0.6.5"
 objc2-app-kit = "0.3.2"
 objc2-foundation = "0.3.2"
-tao = "0.37.2"
+tao = { version = "0.37.2", default-features = false, features = ["rwh_06"] }
 # (mac-proxy: WebKit's proxy setting, used to send any stray web traffic to a dead end: src/mac_main.rs; no extra crates)
-wry = { version = "0.57.1", features = ["mac-proxy"] }
+wry = { version = "0.57.1", default-features = false, features = ["mac-proxy"] }
 
 [build-dependencies]
 cc = "1.10.0"
 
 # the Windows window: the same tao / wry / muda as the Mac's, on Edge's web view (WebView2)
 [target.'cfg(target_os = "windows")'.dependencies]
-muda = "0.21.2"
-tao = "0.37.2"
-wry = "0.57.1"
+muda = { version = "0.21.2", default-features = false }
+tao = { version = "0.37.2", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.57.1", default-features = false }
+
+# (no Linux app, so none of Linux's window library: vendor/no-linux/gtk/Cargo.toml)
+[patch.crates-io]
+gtk = { path = "vendor/no-linux/gtk" }

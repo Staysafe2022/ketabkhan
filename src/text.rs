@@ -69,8 +69,17 @@ pub fn drop_overprints(items: &mut Vec<LayoutItem>) {
     items.retain(|_| { k += 1; keep[k - 1] });
 }
 
+/// A letter or mark written from right to left (Hebrew to Arabic, and the old ready-shaped forms)
+fn rtl_char(c: char) -> bool {
+    matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')
+}
+
 pub fn rtl(s: &str) -> bool {
-    search(RTL_RE, s)
+    s.chars().any(rtl_char)
+}
+
+fn rtl_count(s: &str) -> usize {
+    s.chars().filter(|&c| rtl_char(c)).count()
 }
 
 pub fn has_latin(s: &str) -> bool {
@@ -351,7 +360,7 @@ const SP_ONLY_COST: f32 = 11.0;
 const VERY_RARE_COST: f32 = 14.0;
 
 struct Judge<'a> {
-    costs: &'static HashMap<Box<str>, crate::vocab::WordCost>,
+    costs: &'static crate::pyre::QuickMap<Box<str>, crate::vocab::WordCost>,
     doc: &'a DocWords,
 }
 
@@ -1678,7 +1687,7 @@ pub fn detect_language(pages: &[Vec<String>]) -> &'static str {
     let sample: String = joined.join(" ").chars().take(60000).collect();
     // (web addresses say nothing of a book's language, and «com» is a Portuguese word)
     let sample = sub(WEB_ADDRESS, " ", &sample);
-    let r = count(RTL_RE, &sample);
+    let r = rtl_count(&sample);
     let latin = sample.chars().filter(|c| c.is_ascii_alphabetic()).count();
     if r >= latin || (latin < 40 && r > 0) {
         return "fa";
@@ -2378,7 +2387,7 @@ fn two_words_at_cuts(text: &str) -> String {
 /// in screen order: "» ." at the end of a sentence reads ". »", and in "(Amy Pearson) «" the
 /// mark belongs to the Persian name on its right, not to the English.
 fn screen_order_quotes(items: &[LayoutItem]) -> Vec<LayoutItem> {
-    let rtl_n: usize = items.iter().map(|i| count(RTL_RE, &i.s)).sum();
+    let rtl_n: usize = items.iter().map(|i| rtl_count(&i.s)).sum();
     let ltr_n: usize = items.iter().map(|i| i.s.chars().filter(|c| c.is_ascii_alphabetic()).count()).sum();
     if rtl_n <= ltr_n {
         return items.to_vec();
@@ -2400,7 +2409,7 @@ fn screen_order_quotes(items: &[LayoutItem]) -> Vec<LayoutItem> {
             out.push(LayoutItem { s: format!("{}{mark}", &t[mark.len()..]), ..i.clone() });
             continue;
         }
-        let english = !i.rtl && t.chars().any(|c| c.is_ascii_alphabetic()) && count(RTL_RE, t) == 0;
+        let english = !i.rtl && t.chars().any(|c| c.is_ascii_alphabetic()) && rtl_count(t) == 0;
         let (lead, trail) = (t.starts_with(quote), t.ends_with(quote));
         if english && (lead || trail) && t.chars().count() > 2 {
             // the marks become pieces of their own where they stand on the page
@@ -2538,8 +2547,8 @@ pub fn fill_lost_glyphs(pages: &mut [Vec<LayoutItem>]) {
 fn mend_drawn_word(s: &str) -> String {
     let mut t = s.to_string();
     if t.contains('ѧ') {
-        let (all, fa) = (t.chars().count(), count(RTL_RE, &t));
-        if all > 4 && fa > 1 && (fa as f64) < 0.3 * all as f64 && t.chars().all(|c| c == 'ѧ' || rtl(&c.to_string())) {
+        let (all, fa) = (t.chars().count(), rtl_count(&t));
+        if all > 4 && fa > 1 && (fa as f64) < 0.3 * all as f64 && t.chars().all(|c| c == 'ѧ' || rtl_char(c)) {
             t = t.split('ѧ').filter(|p| !p.is_empty()).rev().collect();
         }
     }
@@ -2642,8 +2651,8 @@ pub fn layout_lines(items: &[LayoutItem], page_h: f64) -> Vec<LLine> {
         }
     }
     // (count letters, not pieces: English notes come in many small or empty pieces)
-    let page_rtl: usize = split.iter().flat_map(|g| g.iter()).map(|i| count(RTL_RE, &i.s)).sum();
-    let page_ltr: usize = split.iter().flat_map(|g| g.iter()).map(|i| i.s.chars().filter(|c| c.is_alphabetic() && !rtl(&c.to_string())).count()).sum();
+    let page_rtl: usize = split.iter().flat_map(|g| g.iter()).map(|i| rtl_count(&i.s)).sum();
+    let page_ltr: usize = split.iter().flat_map(|g| g.iter()).map(|i| i.s.chars().filter(|c| c.is_alphabetic() && !rtl_char(*c)).count()).sum();
     let rtl_page = page_rtl > page_ltr;
     sort_leniently(&mut split, |a, b| {
         let t = |g: &Vec<&LayoutItem>| g.iter().map(|x| x.top).fold(f64::MAX, f64::min);
@@ -2663,8 +2672,8 @@ pub fn layout_lines(items: &[LayoutItem], page_h: f64) -> Vec<LLine> {
         }
     });
     let groups = split;
-    let farsi_end = |t: &str| t.chars().last().is_some_and(|c| rtl(&c.to_string()) && c.is_alphabetic());
-    let farsi_start = |t: &str| t.chars().next().is_some_and(|c| rtl(&c.to_string()) && c.is_alphabetic());
+    let farsi_end = |t: &str| t.chars().last().is_some_and(|c| rtl_char(c) && c.is_alphabetic());
+    let farsi_start = |t: &str| t.chars().next().is_some_and(|c| rtl_char(c) && c.is_alphabetic());
     // Some PDFs («خانه اینجاست») set each word as its own piece, touching the next with no space and no gap. On a line
     // made that way (no gap or space anywhere, and pieces of word length), pieces that touch are separate words, even
     // when the first ends in a letter that does not join (از|مرغها|تقاضا|شد), which otherwise reads as one word cut by
@@ -2672,8 +2681,8 @@ pub fn layout_lines(items: &[LayoutItem], page_h: f64) -> Vec<LLine> {
     let touch_lines: Vec<(usize, bool)> = groups
         .iter()
         .map(|g| {
-            let rl: usize = g.iter().map(|i| count(RTL_RE, &i.s)).sum();
-            let lt: usize = g.iter().map(|i| i.s.chars().filter(|c| c.is_alphabetic() && !rtl(&c.to_string())).count()).sum();
+            let rl: usize = g.iter().map(|i| rtl_count(&i.s)).sum();
+            let lt: usize = g.iter().map(|i| i.s.chars().filter(|c| c.is_alphabetic() && !rtl_char(*c)).count()).sum();
             if rl <= lt || g.iter().any(|i| strip(&i.s).contains(' ')) {
                 return (0, false);
             }
@@ -2709,15 +2718,15 @@ pub fn layout_lines(items: &[LayoutItem], page_h: f64) -> Vec<LLine> {
     let mut lines: Vec<LLine> = Vec::new();
     for (mut g, (_, touch_line)) in groups.into_iter().zip(touch_lines) {
         let word_items = word_page && touch_line;
-        let rtl_letters: usize = g.iter().map(|i| count(RTL_RE, &i.s)).sum();
-        let ltr_letters: usize = g.iter().map(|i| i.s.chars().filter(|c| c.is_alphabetic() && !rtl(&c.to_string())).count()).sum();
+        let rtl_letters: usize = g.iter().map(|i| rtl_count(&i.s)).sum();
+        let ltr_letters: usize = g.iter().map(|i| i.s.chars().filter(|c| c.is_alphabetic() && !rtl_char(*c)).count()).sum();
         // On a Persian page a line with any Persian in it runs right to left, even when English
         // fills most of it (a note citing an English book), or its Persian words come out backwards.
         let right_to_left = rtl_letters > ltr_letters || (rtl_page && rtl_letters > 0);
         if right_to_left {
             g.sort_by(|a, b| b.x1.partial_cmp(&a.x1).unwrap_or(std::cmp::Ordering::Equal));
-            let latin = |s: &str| s.chars().any(|c| c.is_ascii_alphabetic()) && count(RTL_RE, s) == 0;
-            let neutral = |s: &str| count(RTL_RE, s) == 0 && !s.chars().any(|c| c.is_alphabetic());
+            let latin = |s: &str| s.chars().any(|c| c.is_ascii_alphabetic()) && rtl_count(s) == 0;
+            let neutral = |s: &str| rtl_count(s) == 0 && !s.chars().any(|c| c.is_alphabetic());
             let mut k = 0;
             while k < g.len() {
                 let mut j = k + 1;
@@ -2962,14 +2971,14 @@ fn is_note_mark(m: &LayoutItem, items: &[&LayoutItem]) -> bool {
     let base = |i: &LayoutItem| i.bot - 0.2 * i.size;
     items.iter().any(|w| {
         let gap = (w.x0 - m.x1).max(m.x0 - w.x1);
-        let after = if rtl(&w.s) { w.x0 >= m.x1 - 0.2 * w.size } else { w.x1 <= m.x0 + 0.2 * w.size };
-        after
-            && w.size >= 1.25 * m.size
-            && !is_number_piece(&w.s)
+        let after = || if rtl(&w.s) { w.x0 >= m.x1 - 0.2 * w.size } else { w.x1 <= m.x0 + 0.2 * w.size };
+        w.size >= 1.25 * m.size
             && gap < 0.5 * w.size
             && m.top < w.bot
             && m.bot > w.top
             && base(w) - base(m) > 0.15 * w.size
+            && after()
+            && !is_number_piece(&w.s)
     })
 }
 
@@ -3669,6 +3678,15 @@ mod pdf_layout_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn right_to_left_letters_are_the_ones_of_the_pattern() {
+        let r = crate::pyre::rx("[\u{590}-\u{8ff}\u{fb1d}-\u{fdff}\u{fe70}-\u{feff}]");
+        for c in '\0'..=char::MAX {
+            assert_eq!(super::rtl_char(c), r.is_match(c.encode_utf8(&mut [0; 4])).unwrap(), "{c:?}");
+        }
+        assert_eq!(super::rtl_count("a کتاب 1"), 4);
+    }
+
     #[test]
     fn a_web_address_stamp_is_no_page_text_and_no_language() {
         let stamp = vec!["www.iran-archive.com".to_string()];

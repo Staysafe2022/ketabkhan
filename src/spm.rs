@@ -1,10 +1,11 @@
 
-use std::collections::{BinaryHeap, HashMap};
+use crate::pyre::QuickMap;
+use std::collections::BinaryHeap;
 use std::cmp::Ordering;
 
 pub struct SentencePiece {
-    piece_id: HashMap<String, u32>,
-    score: HashMap<String, f32>,
+    piece_id: QuickMap<String, u32>,
+    score: QuickMap<String, f32>,
     pieces: Vec<String>,
     unk_id: u32,
     trie: Vec<u32>,
@@ -77,8 +78,8 @@ impl SentencePiece {
 
     pub fn from_bytes(b: &[u8]) -> Self {
         let mut sp = SentencePiece {
-            piece_id: HashMap::new(),
-            score: HashMap::new(),
+            piece_id: QuickMap::default(),
+            score: QuickMap::default(),
             pieces: Vec::new(),
             unk_id: 0,
             trie: Vec::new(),
