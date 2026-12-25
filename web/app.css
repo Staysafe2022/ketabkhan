@@ -1000,7 +1000,7 @@
     inset-inline-end: 0;
     z-index: 80;
     width: min(370px, calc(100vw - 24px));
-    max-height: min(78dvh, 650px);
+    max-height: min(78dvh, 650px, calc(100dvh - var(--bar-height, 76px) - 24px));
     overflow-y: auto;
     overscroll-behavior: contain;
     background: var(--surface);
@@ -3821,6 +3821,8 @@ body:not(.has-doc) #moreTools > summary { padding: 0 !important; width: 44px !im
 @media (max-width: 560px) {
   html:root[data-icons] body.has-doc .bar .top #lowVisionTop { display: none !important; }
   :root[data-icons="ios"] body.has-doc .bar .top > details { flex: none; }
+  /* (the menu is as wide as the screen, not as its button) */
+  :root[data-icons="ios"] body.has-doc .bar .more-tools { position: static; }
   :root[data-icons="ios"] body.has-doc .bar .more-menu {
     inset-inline: max(8px, env(safe-area-inset-left, 0px), var(--cut-l, 0px), var(--cut-r, 0px));
     inline-size: auto;

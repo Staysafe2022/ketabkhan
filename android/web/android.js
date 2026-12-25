@@ -301,7 +301,7 @@ if (window.KHANA_NO_MIC) {
       if (window.setPauseReason) window.setPauseReason(pos.paused && pos.pauseReason ? pos.pauseReason : '');
       if (window.setReadingWait) window.setReadingWait(!pos.paused && pos.waitReason ? pos.waitReason : '', typeof pos.progress === 'number' ? pos.progress : -1);
       setPlayButton(); highlight(pos);
-    } catch (e) { if (reader.run === run) { stopReading(false); toast(e.message); } }
+    } catch (e) { if (reader.run === run) { stopReading(false); toast(errorText(e)); } }
     finally { polling = false; }
     if (reader.run === run && reader.active) timer = setTimeout(() => poll(run), 220);
   }
@@ -365,20 +365,20 @@ if (window.KHANA_NO_MIC) {
           }
         })();
       }
-    } catch (e) { if (reader.run === run) { stopReading(false); toast(e.message); } }
+    } catch (e) { if (reader.run === run) { stopReading(false); toast(errorText(e)); } }
   };
   async function pause(paused) {
     if (paused && typeof rememberPlace === 'function') rememberPlace();
     reader.paused = paused; pausedAt = Infinity; setPlayButton();
-    try { await command('/api/read_pause', { paused }); pausedAt = Date.now(); } catch (e) { stopReading(false); toast(e.message); }
+    try { await command('/api/read_pause', { paused }); pausedAt = Date.now(); } catch (e) { stopReading(false); toast(errorText(e)); }
   }
   window.togglePause = () => { if (reader.active) pause(!reader.paused); };
   // previous / same / next sentence: done by the phone's reading service (the same one a headphone's next/previous button asks)
-  window.skipSentence = dir => { if (reader.active) command('/api/read_skip', { dir: Math.sign(dir) }).catch(e => toast(e.message)); };
+  window.skipSentence = dir => { if (reader.active) command('/api/read_skip', { dir: Math.sign(dir) }).catch(e => toast(errorText(e))); };
   // «back» and «forward» by the chosen step, and this paragraph again: done by the phone's reading service too (the web
   // page does not hear the sound here, so it cannot tell where N seconds ago was); a chapter is found the page's own way
   // when the PDF has its own list of chapters, as the service only knows the chapters of the printed contents
-  const viaService = (dir, by) => { if (reader.active) command('/api/read_skip', { dir, by }).catch(e => toast(e.message)); };
+  const viaService = (dir, by) => { if (reader.active) command('/api/read_skip', { dir, by }).catch(e => toast(errorText(e))); };
   window.stepBack = async () => { if (skipUnit() === -3 && S.doc && S.doc.engine === 'pdfjs') return window.jumpChapter(-1); viaService(-1, 'step'); };
   window.stepFwd = async () => { if (skipUnit() === -3 && S.doc && S.doc.engine === 'pdfjs') return window.jumpChapter(1); viaService(1, 'step'); };
   window.replayParagraph = async () => viaService(0, 'again');
@@ -462,7 +462,7 @@ function bookSwipeDelta(dx, dy, elapsed, width, rtl) {
     e.preventDefault();
     if (next < 1 || next > S.doc.pages) return;
     setDockPanel(false);
-    loadPage(next).catch(e => toast(e.message));
+    loadPage(next).catch(e => toast(errorText(e)));
     scrollTo({ top: 0, behavior: 'instant' });
   });
   content.addEventListener('click', e => {

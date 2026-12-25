@@ -1772,7 +1772,7 @@ impl App {
             match serde_json::from_slice::<Value>(body) {
                 Ok(Value::Object(m)) => Ok(m),
                 Ok(_) => Ok(Map::new()),
-                Err(e) => Err(bad(e)),
+                Err(_) => Err(bad("درخواست درست نیست.")),
             }
         };
         match route {
@@ -2312,11 +2312,6 @@ impl App {
             "stt_cancel_post" => {
                 crate::stt::cancel();
                 Ok(reply_json(&json!({"ok": true})))
-            }
-            "figures_get" => {
-                let d = self.doc(q)?;
-                let f: Vec<Value> = d.figures().into_iter().map(|(n, i, t)| json!([n, i, t])).collect();
-                Ok(reply_json(&json!({"figures": f})))
             }
             "edits_get" => {
                 let d = self.doc(q)?;

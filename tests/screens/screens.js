@@ -376,6 +376,40 @@ window.runScreenTests = async function (options = {}) {
     await menu("moreTools"); check(!reach(el("openFileBtn")), "another book: " + reach(el("openFileBtn")));
     khanaBack();
   });
+  // a menu or a panel that is open: as wide as its buttons need, all of it on the screen, no button cut off or lying on another
+  function wholeMenu(box, what) {
+    const r = box.getBoundingClientRect(), bad = [];
+    if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1) bad.push(`it goes off the screen: ${[r.left, r.top, r.right, r.bottom].map(Math.round)} of ${innerWidth}×${innerHeight}`);
+    if (box.scrollWidth > box.clientWidth + 2) bad.push(`it is ${box.scrollWidth} wide in ${box.clientWidth}`);
+    const all = [...box.querySelectorAll("button, input, select, summary")].filter(b => shown(b) && b.type !== "hidden");
+    check(all.length, what + ": nothing in it");
+    all.forEach((b, i) => {
+      const q = b.getBoundingClientRect();
+      if (q.left < r.left - 1 || q.right > r.right + 1) bad.push(nameOf(b) + " is cut at the side");
+      if (b.tagName === "BUTTON" && b.scrollWidth > b.clientWidth + 3) bad.push(nameOf(b) + " is too narrow for its words");
+      for (const c of all.slice(i + 1)) { const p = c.getBoundingClientRect(); if (!b.contains(c) && Math.min(q.right, p.right) - Math.max(q.left, p.left) > 3 && Math.min(q.bottom, p.bottom) - Math.max(q.top, p.top) > 3 && !b.closest(".search") && !c.closest(".search")) bad.push(nameOf(b) + " lies on " + nameOf(c)); }
+    });
+    check(!bad.length, what + ": " + bad.slice(0, 5).join("; "));
+  }
+  test("each menu opens whole on the screen: without a book and with one, in letters of every size", async () => {
+    const sizes = [["usual letters", async () => {}], ["large letters", on => setSetting("uiScale", on ? 1.5 : 1)], ["poor sight", async on => { if (on !== !!S.settings.lowVision) toggleLowVision(); }]];
+    for (const withBook of [false, true]) {
+      if (withBook) await book(3); else await home();
+      for (const [size, turn] of sizes) {
+        await turn(true); applySettings(); await wait(80); const where = `${size}, ${withBook ? "a book open" : "no book"}`;
+        try {
+          for (const id of ["moreTools", "bookTools"]) {
+            if (!shown(el(id).querySelector("summary"))) continue;
+            await menu(id); await wait(60); wholeMenu(el(id).querySelector(".more-menu, .book-menu"), `${id} (${where})`); khanaBack(); await until(() => !el(id).open, id + " shuts");
+          }
+          if (withBook) {
+            await tap("dockMore"); await until(() => shown(el("dockPanel")), "the panel"); await wait(60); wholeMenu(el("dockPanel"), `the reading bar's panel (${where})`);
+            await tap("sleepBtn"); await until(() => shown(el("sleepMenu")), "the sleep menu"); await wait(60); wholeMenu(el("sleepMenu"), `the sleep timer's menu (${where})`); khanaBack(); await until(() => !shown(el("sleepMenu")), "the sleep menu shuts");
+          }
+        } finally { for (let k = 0; k < 4 && khanaBack(); k++) await wait(20); await turn(false); applySettings(); }
+      }
+    }
+  });
   test("the last line of a page is not under the player", async () => {
     await book(3);
     // (two seconds for the page to take its height and the player its own)
@@ -519,6 +553,77 @@ window.runScreenTests = async function (options = {}) {
     await menu("bookTools"); await tap("viewText"); await until(() => shown(el("textView")), "the text again");
   });
 
+  // five small pages (hurt: the one that is damaged); a chapter begins on the second and on the fourth
+  function smallPdf(name, words, hurt = 0) {
+    const objs = ["<</Type/Catalog/Pages 2 0 R/Outlines 14 0 R>>", `<</Type/Pages/Kids[${[4, 6, 8, 10, 12].map(k => k + " 0 R").join(" ")}]/Count 5>>`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"];
+    for (let i = 0; i < 5; i++) { const s = `BT /F1 14 Tf 60 700 Td (${words} ${i + 1} of a small book.) Tj ET`; objs.push(hurt === i + 1 ? "<</Type/Nothing/Foo[1 2" : `<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + 2 * i} 0 R>>`, `<</Length ${s.length}>>stream\n${s}\nendstream`); }
+    objs.push("<</Type/Outlines/First 15 0 R/Last 16 0 R/Count 2>>", "<</Title(The well)/Parent 14 0 R/Next 16 0 R/Dest[6 0 R/Fit]>>", "<</Title(The rain)/Parent 14 0 R/Prev 15 0 R/Dest[10 0 R/Fit]>>");
+    let pdf = "%PDF-1.4\n"; const at = objs.map((x, i) => { const k = pdf.length; pdf += `${i + 1} 0 obj${x}endobj\n`; return k; }), end = pdf.length;
+    pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + at.map(k => String(k).padStart(10, "0") + " 00000 n \n").join("") + `trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${end}\n%%EOF`;
+    return new File([pdf], name, { type: "application/pdf" });
+  }
+  test("a PDF that does not open leaves the open one as it was, and a damaged page does not shut the others out", async () => {
+    await home(); await setSetting("autoPlay", false); await setSetting("translate", false);
+    const picture = async pdf => new Uint8Array(await (await pdfCall({ op: "render", pdf, n: 1, width: 500 })).arrayBuffer()).join();
+    await openFile(smallPdf("first.pdf", "The first book, page")); const first = S.doc, before = await picture(first.pdf);
+    await menu("bookTools"); await tap("viewPage"); const seen = () => shown(el("pageImg")) && el("pageImg").naturalWidth > 200; await until(seen, "the picture of its page", 30000);
+    await openFile(new File(["%PDF-1.4\nno real file " + "x".repeat(3000)], "broken.pdf")); check(S.doc === first && /آسیب دیده/.test(el("toast").textContent), "after a broken one: " + el("toast").textContent);
+    await until(seen, "its picture is not drawn again", 30000); check(await picture(first.pdf) === before, "its page is another one");
+    // (a page asked for while another PDF is being read is still its own)
+    const real = window.pdfCall; let during = null; window.pdfCall = (m, t) => { if (m.op === "text" && m.pdf !== first.pdf && !during) during = picture(first.pdf); return real(m, t); };
+    try { await openFile(smallPdf("hurt.pdf", "Another book, page", 3)); } finally { window.pdfCall = real; }
+    check(during && await during === before, "while another PDF is being read, its page is the other's"); check(S.doc !== first && S.doc.pages === 5, "with one damaged page the others do not open: " + el("toast").textContent);
+    check(/صفحه‌ی ۳ /.test(el("toast").textContent), "the damaged page is not said: " + el("toast").textContent); check(await picture(S.doc.pdf) !== before, "the new book shows the old one's page");
+    await loadPage(4); check(/4 of a small book/.test(S.paras.join(" ")), "the page after the damaged one: " + S.paras.join(" ")); await loadPage(3); same(S.paras.length, 0, "paragraphs on the damaged page");
+    let gone = ""; try { await picture(first.pdf); } catch (e) { gone = e.message; } check(/no document/.test(gone), "the old PDF stays in memory");
+    if (el("bookTools").open) khanaBack(); await setSetting("translate", true);
+  });
+
+  test("a PDF with a password: asked for without a time limit, asked again, given up, and opened", async () => {
+    await home(); await setSetting("autoPlay", false); await setSetting("translate", false); await openFile(smallPdf("first.pdf", "The first book, page")); const first = S.doc;
+    // (one page, locked with «1234»)
+    const locked = () => new File([Uint8Array.from(atob("JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBvYmo8PC9UeXBlL1BhZ2VzL0tpZHNbNCAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlwZS9Gb250L1N1YnR5cGUvVHlwZTEvQmFzZUZvbnQvSGVsdmV0aWNhPj5lbmRvYmoKNCAwIG9iajw8L1R5cGUvUGFnZS9QYXJlbnQgMiAwIFIvTWVkaWFCb3hbMCAwIDU5NSA4NDJdL1Jlc291cmNlczw8L0ZvbnQ8PC9GMSAzIDAgUj4+Pj4vQ29udGVudHMgNSAwIFI+PmVuZG9iago1IDAgb2JqPDwvTGVuZ3RoIDQ1Pj5zdHJlYW0K6lCOvSi5RjKdk0OdQFnvJzbGykaCBgB9KwrsV/b0pE/cAj5/UTtOEA+9qA5nCmVuZHN0cmVhbWVuZG9iago2IDAgb2JqPDwvRmlsdGVyL1N0YW5kYXJkL1YgMS9SIDIvUCAtNC9PPGQwYTk1ZjAyMTk2NjJhNzc0NDQyZmIwNzJlM2Q5ZjE5ZTlkMTMwZWMwOWE0ZDAwNjFlNzhmZTkyMGY3YWI2MmY+L1U8Yjg4ZTMyMWZiNGZmNDEzMGQ5Y2M4NzBkNGJjMGZhZDhjMDU2NmQ0MTUwNmI0MzJlNjQ2MzcyMjliOGUxZWE2ZD4+PmVuZG9iagp4cmVmCjAgNwowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1MiAwMDAwMCBuIAowMDAwMDAwMTAxIDAwMDAwIG4gCjAwMDAwMDAxNjIgMDAwMDAgbiAKMDAwMDAwMDI3MiAwMDAwMCBuIAowMDAwMDAwMzYyIDAwMDAwIG4gCnRyYWlsZXI8PC9TaXplIDcvUm9vdCAxIDAgUi9FbmNyeXB0IDYgMCBSL0lEWzw2YjY4NjE2ZTYxMmQ3NDY1NzM3NDJkNmM2ZjYzNmIyMT48NmI2ODYxNmU2MTJkNzQ2NTczNzQyZDZjNmY2MzZiMjE+XT4+CnN0YXJ0eHJlZgo1NDUKJSVFT0Y="), c => c.charCodeAt(0))], "locked.pdf", { type: "application/pdf" });
+    const start = window.setTimeout, stop = window.clearTimeout, limits = new Set(); // (the limits for pdf.js that are running)
+    window.setTimeout = (f, ms, ...x) => { const id = start(f, ms, ...x); if (ms === 120000 || ms === 45000) limits.add(id); return id; }; window.clearTimeout = id => { limits.delete(id); stop(id); };
+    const asked = async again => { await until(() => shown(el("pwPanel")), "the password is not asked for", 30000); check(/درست نیست/.test(el("pwHint").textContent) === again, "it says: " + el("pwHint").textContent); fits(el("pwPanel").firstElementChild, "password window"); same(limits.size, 0, "limits running while the password is being written"); };
+    try {
+      let opening = openFile(locked()); await asked(false); khanaBack(); await opening;
+      check(S.doc === first && /رمز/.test(el("toast").textContent), "given up: " + el("toast").textContent); check((await pdfCall({ op: "render", pdf: first.pdf, n: 1, width: 300 })) instanceof Blob, "the first book's pages are gone");
+      opening = openFile(locked()); await asked(false); el("pwInput").value = "0000"; await tap("pwOk"); await until(() => !shown(el("pwPanel")) || /درست نیست/.test(el("pwHint").textContent), "the answer"); await asked(true);
+      el("pwInput").value = "1234"; await tap("pwOk"); await opening; check(S.doc !== first && /A locked page/.test(S.paras.join(" ")), "with the right one: " + el("toast").textContent + S.paras.join(" "));
+      await until(() => limits.size === 0, "a limit goes on running"); same(el("pwInput").value, "", "what stays written in the password window");
+    } finally { window.setTimeout = start; window.clearTimeout = stop; }
+    await setSetting("translate", true);
+  });
+
+  test("a PDF's own table of contents: in the bookmarks, among the chapters, and it leads to its page", async () => {
+    await home(); await setSetting("autoPlay", false);
+    await setSetting("translate", false); await openFile(smallPdf("small.pdf", "This is page")); check(S.doc && S.doc.pages === 5, "the PDF is not open: " + el("toast").textContent);
+    await el("bookmarkBtn").onclick(); const rows = () => [...document.querySelectorAll("#bookmarkList button")].map(b => b.textContent);
+    check(rows().length === 2 && /The well/.test(rows()[0]) && /۲/.test(rows()[0]) && /The rain/.test(rows()[1]) && /۴/.test(rows()[1]), "in the bookmarks: " + el("bookmarkList").textContent);
+    check(!el("outlineTitle").hidden, "the list has no title"); document.querySelectorAll("#bookmarkList button")[1].click(); await until(() => S.page === 4 && el("bookmarkPanel").hidden, "its page");
+    const c = await loadChapters(); check(c.fromOutline && c.list.map(x => x.page + x.title).join() === "2The well,4The rain", "the chapters: " + JSON.stringify(c.list));
+    await openToc(false); check(/The well/.test(el("tocList").textContent), "the list of chapters: " + el("tocList").textContent); khanaBack(); await setSetting("translate", true);
+  });
+
+  test("while a book is being opened nothing else is opened over it, and «بستن» ends it", async () => {
+    await home(); await setSetting("autoPlay", false);
+    const file = new File([await (await api("/books/samad-05.pdf")).blob()], "کتاب.pdf", { type: "application/pdf" }), real = window.fetch; let go = null;
+    window.fetch = (u, x) => /\/api\/open_layout/.test(u) ? new Promise(ok => { go = () => ok(real(u, x)); }) : real(u, x);
+    try {
+      let opening = openFile(file); await until(() => go, "the book is at its last step");
+      for (const [what, other] of [["a help card", () => document.querySelector("#helpPanel .guide-listen").click()], ["a typed text", () => { el("typeText").value = "سلام."; el("typeRead").click(); }], ["another file", () => openFile(new File(["سلام."], "دیگر.txt"))]]) {
+        el("toast").hidden = true; other(); await wait(150); check(!S.doc && S.opening, what + " is opened over it"); check(!el("toast").hidden && /صبر کنید/.test(el("toast").textContent), what + ": it is not said to wait");
+      }
+      el("typeText").value = ""; go(); await opening; check(S.doc && S.doc.engine === "pdfjs" && !S.opening, "the book is not open");
+      check((await pdfCall({ op: "render", pdf: S.doc.pdf, n: 1, width: 300 })) instanceof Blob, "its pages cannot be drawn");
+      // the same, with the book before it shut by «بستن» at that moment
+      go = null; opening = openFile(file); await until(() => go, "again at its last step"); closeCurrentDoc(); go(); await opening; await closing;
+      check(!S.doc && !S.opening && shown(el("welcome")), "a book whose reader is gone is open"); check(/متوقف/.test(el("toast").textContent), "it says: " + el("toast").textContent);
+      window.fetch = real; await openFile(file); check(S.doc && S.paras.length, "afterwards no book opens");
+    } finally { window.fetch = real; }
+  });
+
   /* ---------------- reading aloud ---------------- */
   if (options.reading !== false) test("reading starts, pauses, goes on, moves a sentence and stops", async () => {
     await book(3); setSetting("readAhead", "now"); setSetting("eachPage", false);
@@ -533,6 +638,32 @@ window.runScreenTests = async function (options = {}) {
     check(shown(el("stepBack")) && shown(el("stepFwd")) && !shown(el("barNext")), "while reading the bar goes 15 seconds back and on");
     await dock("stop"); await tap("stop"); await until(() => !reader.active, "stopped"); check(el("stop").disabled, "«stop» stays on");
     check(shown(el("barNext")) && !shown(el("stepFwd")), "the bar turns pages again");
+  });
+  // a quiet sound in the voice's place, at once: for what is not about the voice
+  function quiet(seconds) {
+    const n = Math.round(seconds * 24000), v = new DataView(new ArrayBuffer(44 + 2 * n)), put = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+    put(0, "RIFF"); v.setUint32(4, 36 + 2 * n, true); put(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 24000, true); v.setUint32(28, 48000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); put(36, "data"); v.setUint32(40, 2 * n, true);
+    return new Response(v.buffer, { headers: { "Content-Type": "audio/wav" } });
+  }
+  // (on a phone the reading service does the jumps)
+  if (options.reading !== false && !phone) test("a jump still waiting for its page is dropped when the reading stops, the book is shut or another is opened", async () => {
+    const real = window.fetch, was = S.settings.backStep, held = []; let hold = "";
+    window.fetch = (u, x) => /\/api\/tts(\?|$)/.test(u) ? Promise.resolve(quiet(6)) : hold && /\/api\/(page|chapters)\?/.test(u) && new URLSearchParams(u.split("?")[1]).get("doc") === hold ? new Promise(go => held.push(() => go(real(u, x)))) : real(u, x);
+    const JUMPS = { "15 seconds on": [15, () => stepFwd()], "a paragraph on": [-1, () => stepFwd()], "a page on": [-2, () => stepFwd()], "a chapter on": [-3, () => stepFwd()], "the next sentence": [15, () => skipSentence(1)] };
+    const LEAVES = { "the reading stops": () => stopReading(), "the book is shut": () => closeCurrentDoc(true), "another book is opened": async () => { await openFile(new File(["کتاب دیگر.\n\nیک بند کوتاه."], `دیگر ${Date.now()}.txt`)); } };
+    // (no page turned by itself: only the jump asks for the next page)
+    await setSetting("autoNext", false);
+    try {
+      for (const [jump, [step, go]] of Object.entries(JUMPS)) for (const [leaves, leave] of Object.entries(LEAVES)) {
+        const what = `${jump}, then ${leaves}`;
+        await book(3); await setSetting("backStep", step); el("toast").hidden = true; held.length = 0; hold = String(S.doc.id);
+        const p = S.paras.length - 1; readFrom(p, spokenSentences(S.paras[p]).pop().start); await until(() => reader.playing.length, "it is read", 8000);
+        go(); await until(() => held.length, what + ": the jump asks for its page", 4000); await leave(); hold = ""; held.forEach(f => f()); await wait(120);
+        check(!reader.active, what + ": something is read"); same(S.page, 1, what + ": the page");
+        check(el("toast").hidden || !/[A-Za-z]{3}/.test(el("toast").textContent), `${what}: the reader is told «${el("toast").textContent}»`);
+        check(!errors.length, what + ": " + errors.join("; "));
+      }
+    } finally { window.fetch = real; await setSetting("backStep", was); await setSetting("autoNext", true); }
   });
   if (options.reading !== false) test("one page is made into a sound file, and the file is listed", async () => {
     await home(); await openFile(new File(["سلام. امروز هوا خوب است."], "کوتاه.txt", { type: "text/plain" })); await until(() => S.doc && S.paras.length, "the text");
@@ -668,15 +799,39 @@ window.runScreenTests = async function (options = {}) {
   });
 
   /* ---------------- the lock ---------------- */
-  test("the lock: on, shut, a wrong word, the right one, off", async () => {
-    await home(); await menu("moreTools"); await tap("settingsBtn");
+  // what the page still holds of a book: its writing, its names, and what stands in the boxes
+  function left(words) {
+    const found = [], ofTheScreen = document.getElementById("typeText");
+    for (const e of document.body.querySelectorAll("*")) {
+      if (/^(SCRIPT|STYLE)$/.test(e.tagName) || e === ofTheScreen) continue;
+      const own = [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(" ") + " " + ["title", "aria-label", "alt", "data-word", "placeholder"].map(k => e.getAttribute(k) || "").join(" ") + " " + (/^(INPUT|TEXTAREA)$/.test(e.tagName) ? e.value : "");
+      const w = words.find(w => own.includes(w)); if (w) found.push(nameOf(e) + " holds «" + w + "»");
+    }
+    return found;
+  }
+  test("the lock: nothing of the book is left in the page under it, on, shut, a wrong word, the right one, off", async () => {
+    await book(3);
+    const name = S.doc.name.replace(/\.txt$/, ""), SECRET = [name, "پیرمرد", "نشانی‌ویژه", "گیوه‌ی پدر"];
+    // every list and box that can hold something of the book is filled, as a reader fills them
+    el("q").value = "پیرمرد"; el("q").dispatchEvent(new Event("input")); await addMark(1, S.paras[1]); await el("bookmarkBtn").onclick(); await openToc(false);
+    openBookSearch(); el("bsQ").value = "پیرمرد"; await runBookSearch(); check(el("bsList").children.length > 0, "the search finds nothing");
+    await jpost("/api/misread", { words: [{ word: "گیوه", text: "گیوه‌ی پدر کهنه بود." }] }); await openWords(); same(el("misList").children.length, 1, "misread words listed");
+    openWordEditor("پیرمرد"); openPronunciation("پیرمرد"); announce(S.paras[1]); toast(S.paras[1]); el("continueName").textContent = name; el("recentList").innerHTML = "<li>" + name + "</li>";
+    await wait(120); check(left(SECRET).length > 6, "the lists are not filled: " + left(SECRET).join("; "));
+    for (let k = 0; k < 9 && khanaBack(); k++) await wait(20);
+    await menu("moreTools"); await tap("settingsBtn");
     await tap([...el("setTabs").querySelectorAll("button")].find(b => b.dataset.tab === "safe"));
     await tap("lockOn"); el("lockNew").value = el("lockRep").value = "test-only-123"; await tap("lockFormOk"); await until(() => shown(el("lockNow")), "the lock is on", 30000);
     await tap("lockNow"); await until(() => document.body.classList.contains("locked") && shown(el("lockPw")), "the lock screen");
     let refused = false; try { const r = await fetch("/api/init", { headers: { "X-Khana-Token": TOKEN } }); refused = r.status === 423; } catch (e) {} check(refused, "the app still answers while locked");
     check(!reach(el("lockGo")), "the unlock button: " + reach(el("lockGo")));
+    await wait(400); same(left(SECRET).join("; "), "", "what is left of the book under the lock");
     el("lockPw").value = "wrong"; await tap("lockGo"); await until(() => el("lockErr").textContent, "«wrong»", 30000); check(document.body.classList.contains("locked"), "a wrong password opens it");
     await until(async () => { el("lockPw").value = "test-only-123"; if (!el("lockGo").disabled) el("lockGo").click(); await wait(700); return !document.body.classList.contains("locked"); }, "the right password", 40000);
+    // and all of it comes back
+    await until(() => el("textView").textContent.includes("پیرمرد") && el("fileName").textContent.includes(name), "the book after the lock");
+    await el("bookmarkBtn").onclick(); same(el("marksList").children.length, 1, "bookmarks after the lock"); await openWords(); same(el("misList").children.length, 1, "misread words after the lock");
+    await jpost("/api/misread", { words: [] }); for (let k = 0; k < 9 && khanaBack(); k++) await wait(20);
     if (el("settings").hidden) { await menu("moreTools"); await tap("settingsBtn"); }
     await tap([...el("setTabs").querySelectorAll("button")].find(b => b.dataset.tab === "safe"));
     await tap("lockOff"); el("lockCur").value = "test-only-123"; await tap("lockFormOk"); await until(() => shown(el("lockOn")), "the lock is off", 30000); await shut("settings");

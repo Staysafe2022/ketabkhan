@@ -150,7 +150,7 @@ def screens_sideways():
 
 
 def in_page(reading=True):
-    page.js((HERE / "screens.js").read_text(encoding="utf-8") + "\nif(!window.__watch){window.__watch=1;window.__errors=window.__errors||[];addEventListener('error',e=>__errors.push(e.message));addEventListener('unhandledrejection',e=>__errors.push('unhandled: '+String(e.reason&&e.reason.message||e.reason)));}return 1")
+    page.js((HERE / "screens.js").read_text(encoding="utf-8") + "\nif(!window.__watch){window.__watch=1;window.__errors=window.__errors||[];console.error=(...a)=>__errors.push('kept from the reader: '+a.map(x=>String(x&&x.message||x)).join(' '));addEventListener('error',e=>__errors.push(e.message));addEventListener('unhandledrejection',e=>__errors.push('unhandled: '+String(e.reason&&e.reason.message||e.reason)));}return 1")
     names = page.js("return runScreenTests({list:true})")
     bad = []
     for n in names:

@@ -99,7 +99,6 @@ pub struct Document {
     lang: Mutex<Option<&'static str>>,
     /// Scanned pages read since opening: the first few may still correct the language (an English cover on a Persian book)
     lang_pages: std::sync::atomic::AtomicUsize,
-    figs: std::sync::OnceLock<Vec<(usize, usize, String)>>,
     pub font_fix: Vec<(char, String)>,
     words: DocWords,
     note_marks: Vec<Vec<u32>>,
@@ -263,7 +262,6 @@ impl Document {
             pictures,
             lang: Mutex::new(None),
             lang_pages: std::sync::atomic::AtomicUsize::new(0),
-            figs: std::sync::OnceLock::new(),
             font_fix,
             words,
             note_marks,
@@ -625,28 +623,6 @@ impl Document {
             return vec![PICTURE_PAGE.to_string()];
         }
         self.edits.lock().unwrap().apply(base)
-    }
-
-    pub fn figures(self: &Arc<Self>) -> Vec<(usize, usize, String)> {
-        if let Some(f) = self.figs.get() {
-            return f.clone();
-        }
-        let o = Opts { translate: false, ..Opts::default() };
-        let mut out = Vec::new();
-        for n in 1..=self.n_pages {
-            let base = self.page_text_base(n, o);
-            if base.is_empty() && !self.had_scans && self.pictures.contains(&n) {
-                out.push((n, 0, PICTURE_PAGE.to_string()));
-                continue;
-            }
-            for (i, p) in base.iter().enumerate() {
-                if crate::text::is_figure_caption(p) {
-                    out.push((n, i, p.chars().take(60).collect()));
-                }
-            }
-        }
-        let _ = self.figs.set(out.clone());
-        out
     }
 
     pub fn page_text_base(self: &Arc<Self>, n: usize, opts: Opts) -> Vec<String> {
@@ -1500,7 +1476,6 @@ pub fn open_typed(name: &str, text: &str, finglish: bool, engines: Arc<Engines>)
         pictures: HashSet::new(),
         lang: Mutex::new(None),
             lang_pages: std::sync::atomic::AtomicUsize::new(0),
-        figs: std::sync::OnceLock::new(),
         font_fix: Vec::new(),
         words,
         note_marks: Vec::new(),

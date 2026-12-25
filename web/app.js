@@ -561,7 +561,7 @@ async function previewVoice(voiceId, btn) {
   try {
     const url = await ttsUrl("سلام. من کتاب‌خوان هستم و متن فارسی را برای شما می‌خوانم.", voiceId);
     stopReading(); const a = $("audio"); a.src = url; await playSound(a);
-  } catch (e) { toast(e.message); } finally { if (btn) { btn.disabled = false; btn.textContent = prev; } }
+  } catch (e) { toast(errorText(e)); } finally { if (btn) { btn.disabled = false; btn.textContent = prev; } }
 }
 $("preview").onclick = () => previewVoice(S.settings.voice, $("preview"));
 
@@ -688,7 +688,7 @@ async function useMyVoice(blob, name) {
     setSetting("voice", "mine"); restartReading();
     $("myStatus").textContent = `صدای شما ذخیره شد (${fa(String(r.seconds).replace(".", "٫"))} ثانیه). حالا «▶ امتحان» را بزنید.`;
     $("preview").click();
-  } catch (e) { $("myStatus").textContent = e.message; }
+  } catch (e) { $("myStatus").textContent = errorText(e); }
 }
 function wavBlob(chunks, rate) {
   const n = chunks.reduce((a, c) => a + c.length, 0), buf = new DataView(new ArrayBuffer(44 + n * 2));
@@ -759,7 +759,7 @@ $("forgetAll").onclick = async () => {
     await jpost("/api/forget", {});
     try { localStorage.clear(); } catch (e) {}
     location.reload();
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(errorText(e)); }
 };
 $("myDel").onclick = async () => {
   if (!await askConfirm("صدای ضبط‌شده‌ی شما پاک شود؟")) return;
@@ -769,7 +769,7 @@ $("myDel").onclick = async () => {
     S.settings.voice = init.settings.voice; fillVoices(init.voices); applySettings();
     bufCache.clear(); ttsCache.clear(); restartReading();
     $("myStatus").textContent = "صدای شما پاک شد.";
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(errorText(e)); }
 };
 
 /* ---------------- pronunciation dictionary ---------------- */
@@ -822,7 +822,7 @@ async function sayWord(text, spelling = "", btn = null) {
       audio.src = u;
       await playSound(audio);
     }
-  } catch (e) { toast(e.message || "پخش صدا انجام نشد."); }
+  } catch (e) { toast(errorText(e, "پخش صدا انجام نشد.")); }
   finally { if (btn) { btn.disabled = false; btn.textContent = prevLabel; } }
 }
 $("lexAdd").onclick = async () => {
@@ -849,7 +849,7 @@ if ($("lexExport")) $("lexExport").onclick = async () => {
   try {
     await jpost("/api/lexicon_export", {});
     toast(isAndroidShell() ? "فهرست تلفظ‌ها آماده شد؛ جای ذخیره را انتخاب کنید." : "فهرست تلفظ‌ها در پوشه‌ی Downloads ذخیره شد.");
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(errorText(e)); }
 };
 if ($("lexImport") && $("lexImportFile")) {
   $("lexImport").onclick = () => $("lexImportFile").click();
@@ -891,7 +891,7 @@ if ($("backupExport") && $("backupImport") && $("backupImportFile") && $("backup
       toast(isAndroidShell()
         ? `فایل پشتیبان آماده شد (${fa(r.edits || 0)} پرونده‌ی ویرایش). جای ذخیره را انتخاب کنید.`
         : `فایل پشتیبان در پوشه‌ی Downloads ذخیره شد (${fa(r.edits || 0)} پرونده‌ی ویرایش).`);
-    } catch (e) { toast(e.message); }
+    } catch (e) { toast(errorText(e)); }
   };
   $("backupImport").onclick = () => {
     const password = $("backupPass").value;
@@ -915,7 +915,7 @@ if ($("backupExport") && $("backupImport") && $("backupImportFile") && $("backup
       $("backupPass").value = "";
       if (r && r.settings) { S.settings = r.settings; applySettings(); renderLexicon(); }
       toast(`پشتیبان با موفقیت بازیابی شد (${fa(r.edits || 0)} پرونده‌ی ویرایش و نشانه).`);
-    } catch (e) { toast(e.message || "بازیابی پشتیبان انجام نشد."); }
+    } catch (e) { toast(errorText(e, "بازیابی پشتیبان انجام نشد.")); }
   };
 }
 // select a word in the text -> a button offers to fix how it is read
@@ -1021,7 +1021,7 @@ async function resumeAfterPronunciation(reason = "ادامه‌ی خواندن�
   pronunciation.resumeOnCancel = false;
   if (!resume || !S.doc || S.doc.id !== resume.doc || !Number.isInteger(resume.para)) return;
   if (resume.page !== S.page) await loadPage(resume.page);
-  if (S.paras.length) await readFrom(Math.min(resume.para, S.paras.length - 1), resume.start, {
+  if (S.doc && S.doc.id === resume.doc && S.page === resume.page && S.paras.length) await readFrom(Math.min(resume.para, S.paras.length - 1), resume.start, {
     reason, readAhead: "now"
   });
 }
@@ -1082,7 +1082,7 @@ if ($("pronMic")) $("pronMic").onclick = async () => {
     status.textContent = "متن تشخیص‌داده‌شده را بررسی کنید؛ واکه‌ی کوتاه را با حرکت اصلاح کنید، سپس «شنیدن» را بزنید.";
   } catch (e) {
     status.textContent = e && (e.name === "NotAllowedError" || e.name === "SecurityError")
-      ? "اجازه‌ی میکروفون داده نشده است." : (e && e.message || "تشخیص گفتار انجام نشد.");
+      ? "اجازه‌ی میکروفون داده نشده است." : errorText(e, "تشخیص گفتار انجام نشد.");
   } finally { voiceBusy = false; button.disabled = false; }
 };
 if ($("pronMicUse")) $("pronMicUse").onclick = () => {
@@ -1160,7 +1160,7 @@ $("pronSave").onclick = async () => {
     if (generation === pronunciation.generation) { pronunciation.resumeOnCancel = false; $("pronPanel").hidden = true; }
     toast("تلفظ «" + word + "» ذخیره شد.");
     if (generation === pronunciation.generation) await resumeAfterPronunciation("تلفظ ذخیره شد؛ ادامه‌ی خواندن…");
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(errorText(e)); }
   finally { if (generation === pronunciation.generation) $("pronSave").disabled = !currentPronSpelling(); }
 };
 
@@ -1567,7 +1567,7 @@ async function pairGuard(f) {
   if (pr.busy) return;
   pr.busy = true;
   try { await f(); } catch (e) {
-    $("pairsResult").textContent = e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? "اجازه‌ی میکروفون داده نشده است." : (e && e.message || "انجام نشد.");
+    $("pairsResult").textContent = e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? "اجازه‌ی میکروفون داده نشده است." : errorText(e, "انجام نشد.");
   } finally { pr.busy = false; }
 }
 $("pairsGo").onclick = () => pairGuard(async () => {
@@ -1743,24 +1743,27 @@ async function listenToGuide(cards) {
   const text = cards.flatMap(guideCardText).filter(Boolean).join("\n\n");
   if (!text) return;
   try {
-    stopReading();
-    await closing;
-    const d = await (await api("/api/open?source=typed&finglish=0&name=" + encodeURIComponent("راهنمای کتاب‌خوان.txt"), { method: "POST", body: new TextEncoder().encode(text).buffer })).json();
-    if (d.error) return toast(d.error);
-    resetPdfFrame();
-    lastTypedKey = "";
-    S.doc = d; S.page = 1; S.view = "text"; S.letters = null;
-    pageCache.clear();
-    $("fileName").textContent = bookName(d.name);
-    $("from").value = fa(1); $("to").value = fa(d.pages);
-    $("welcome").hidden = true;
-    $("helpPanel").hidden = true;
-    loadLengths();
-    await loadPage(1);
+    if (!await openingAlone(async () => {
+      stopReading();
+      await closing;
+      const d = await (await api("/api/open?source=typed&finglish=0&name=" + encodeURIComponent("راهنمای کتاب‌خوان.txt"), { method: "POST", body: new TextEncoder().encode(text).buffer })).json();
+      if (d.error) { toast(d.error); return false; }
+      resetPdfFrame();
+      lastTypedKey = "";
+      S.doc = d; S.page = 1; S.view = "text"; S.letters = null;
+      pageCache.clear();
+      $("fileName").textContent = bookName(d.name);
+      $("from").value = fa(1); $("to").value = fa(d.pages);
+      $("welcome").hidden = true;
+      $("helpPanel").hidden = true;
+      loadLengths();
+      await loadPage(1);
+      return S.doc === d;
+    })) return;
     // (readFrom settles only when the reading is over: the hint is given first)
     announce("راهنما خوانده می‌شود. با کلید فاصله مکث کنید؛ با شیفت و فلش بالا به عقب برگردید.");
     readFrom(0, 0, { reason: "در حال ساختن صدای راهنما…", readAhead: "now" });
-  } catch (e) { toast(e.message || "خواندن راهنما شروع نشد."); }
+  } catch (e) { toast(errorText(e, "خواندن راهنما شروع نشد.")); }
 }
 {
   const cards = () => [...document.querySelectorAll("#helpPanel .guide-card, #helpPanel > .panel-body > :is(p, .guide-part)")];
@@ -1869,7 +1872,7 @@ const SOURCES = {};
       return true;
     };
     const openBook = async (title, file) => {
-      if (S.opening) return toast("لطفاً صبر کنید تا فایل باز شود.");
+      if (S.opening) return toast(WAIT_FOR_FILE);
       close();
       let pdf;
       try { pdf = new File([await (await api("/books/" + file)).blob()], title + ".pdf"); }
@@ -2098,6 +2101,14 @@ function setOpening(busy) {
   $("welcomeOpen").textContent = busy ? "در حال آماده کردن متن…" : "انتخاب متن برای خواندن";
   syncWelcomeMedia();
 }
+// One file or text is opened at a time. Two at once took each other's pages away: a help card listened to while a book was still
+// being opened left the book without its PDF reader, and its scanned pages could not be read any more.
+const WAIT_FOR_FILE = "لطفاً صبر کنید تا فایل باز شود.";
+async function openingAlone(work) {
+  if (S.opening) { toast(WAIT_FOR_FILE); return false; }
+  setOpening(true);
+  try { return await work(); } finally { setOpening(false); }
+}
 async function verifyFileMagic(file) {
   if (file.size > MAX_UPLOAD_BYTES) throw new Error("فایل خیلی بزرگ است (بیشتر از ۳۰۰ مگابایت).");
   const head = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
@@ -2252,7 +2263,7 @@ $("resumeOn").onclick = () => {
   box.dispatchEvent(new Event("change"));
 };
 async function openRecent(r) {
-  if (S.opening) return toast("لطفاً صبر کنید تا فایل باز شود.");
+  if (S.opening) return toast(WAIT_FOR_FILE);
   let file;
   try {
     const res = await api(`/api/recent_book?key=${r.key}`);
@@ -2285,7 +2296,7 @@ $("keepRecentBox").onchange = e => {
 };
 async function openFile(file, images) {
   if (!file) return;
-  if (S.opening) return toast("لطفاً صبر کنید تا فایل باز شود.");
+  if (S.opening) return toast(WAIT_FOR_FILE);
   setOpening(true);
   await closing;
   await leaveParagraph();
@@ -2299,6 +2310,7 @@ async function openFile(file, images) {
       : isImage(file) ? await openImages(images || [file])
       : await (await api("/api/open?name=" + encodeURIComponent(file.name), { method: "POST", body: await file.arrayBuffer() })).json();
     if (d.engine !== "pdfjs") resetPdfFrame();
+    else if (S.doc) dropPdf(S.doc.pdf);
     if (!images && d.pages > 0) d.placeKey = placeKey(file, d);
     S.doc = d; S.page = 1; S.letters = null;
     S.view = "text";
@@ -2332,15 +2344,17 @@ async function openFile(file, images) {
     }
     // (the copy is made a moment later: the first sentences come first)
     if (!images && S.doc === d) setTimeout(() => keepRecent(file, d), 4000);
-  } catch (e) { sayProblem(e.message); }
-  finally { setOpening(false); }
+  } catch (e) {
+    sayProblem(errorText(e, "این فایل باز نشد."));
+    if (S.doc && S.view === "page") renderPageImage(); // (the book before it stays open, and its picture was put away)
+  } finally { setOpening(false); }
 }
 /* ---------------- pdf.js, in its own sandboxed frame (as GrapheneOS's PDF Viewer) ----------------
    The frame (pdfjs/frame.html) has an origin of its own: it cannot read this page, nor make the
    app's requests (it never has the token); its policy lets it load only pdf.js's own files; it has
    no permissions. It gets a PDF's bytes and answers with text positions and pictures, which are
    treated as untrusted (text is escaped when shown; the app checks what it is sent). */
-let pdfFrame = null, pdfReady = null, pdfSeq = 0, pendingPdfOpenId = 0;
+let pdfFrame = null, pdfReady = null, pdfSeq = 0, pendingPdfOpenId = 0, pdfResets = 0, pdfCount = 0;
 const pdfWait = new Map();
 function pdfjsFrame() {
   if (pdfReady) return pdfReady;
@@ -2400,7 +2414,10 @@ addEventListener("message", e => {
   if (m.needPassword) {
     if (!pendingPdfOpenId || m.id !== pendingPdfOpenId || document.body.classList.contains("locked")) return;
     const frame = pdfFrame;
+    // (no time limit runs while the reader looks for the password and writes it)
+    for (const w of pdfWait.values()) w.clock(false);
     askPassword(!!m.again).then(pw => {
+      for (const w of pdfWait.values()) w.clock(true);
       if (pdfFrame === frame && pendingPdfOpenId === m.id && !document.body.classList.contains("locked")) {
         frame.contentWindow.postMessage(pw == null ? { op: "password", cancel: true } : { op: "password", value: pw }, "*");
       }
@@ -2416,13 +2433,16 @@ addEventListener("message", e => {
 // On the Mac pdf.js is not in a frame of this page but in a web view of its own (another process): the page asks the app,
 // the app asks pdf.js. The answers are the same as the frame's.
 async function pdfViewCall(msg) {
-  let qs = "op=" + msg.op + (msg.n ? "&n=" + msg.n : "") + (msg.width ? "&width=" + Math.round(msg.width) : "") + (msg.dpi ? "&dpi=" + msg.dpi : "");
+  let qs = "op=" + msg.op + (msg.pdf ? "&pdf=" + msg.pdf : "") + (msg.keep ? "&keep=" + msg.keep : "") + (msg.n ? "&n=" + msg.n : "") + (msg.width ? "&width=" + Math.round(msg.width) : "") + (msg.dpi ? "&dpi=" + msg.dpi : "");
   let body = msg.op === "open" ? msg.data : undefined;
+  const resets = pdfResets;
   for (;;) {
     const r = await api("/api/pdfview?" + qs, { method: "POST", body });
+    if (pdfResets !== resets) throw new Error("پردازش PDF متوقف شد.");
     const kind = r.headers.get("X-Khana-Pdf");
     if (kind === "password") {
       const pw = await askPassword(r.headers.get("X-Khana-Pdf-Again") === "1");
+      if (pdfResets !== resets) throw new Error("پردازش PDF متوقف شد.");
       qs = "op=password&id=" + r.headers.get("X-Khana-Pdf-Id") + (pw == null ? "&cancel=1" : "");
       body = pw == null ? undefined : pw;
       continue;
@@ -2438,6 +2458,7 @@ async function pdfViewCall(msg) {
 }
 function resetPdfFrame(error = new Error("پردازش PDF متوقف شد.")) {
   const frame = pdfFrame;
+  pdfResets++;
   pdfFrame = null;
   pdfReady = null;
   pendingPdfOpenId = 0;
@@ -2458,46 +2479,71 @@ async function pdfCall(msg, transfer) {
     if (msg.op === "open") pendingPdfOpenId = id;
     const ms = msg.op === "open" ? 120000 : 45000;
     // If a hostile/corrupted PDF hangs pdf.js, tear down and recreate the isolated sandbox frame cleanly.
-    const t = setTimeout(() => {
+    const late = () => {
       if (pdfWait.delete(id)) {
         if (pendingPdfOpenId === id) pendingPdfOpenId = 0;
         resetPdfFrame();
         no(new Error("PDF باز نشد یا بیش از حد طول کشید (سند آسیب‌دیده یا ناامن)."));
       }
-    }, ms);
-    pdfWait.set(id, { ok: v => { clearTimeout(t); ok(v); }, no: e => { clearTimeout(t); no(e); } });
+    };
+    let t = 0;
+    const clock = on => { clearTimeout(t); if (on) t = setTimeout(late, ms); };
+    clock(true);
+    pdfWait.set(id, { ok: v => { clock(false); ok(v); }, no: e => { clock(false); no(e); }, clock });
     frame.contentWindow.postMessage({ ...msg, id }, "*", transfer || []);
   });
+}
+// pdf.js lets a PDF go: another book is open now, or this one could not be opened
+function dropPdf(pdf) {
+  if (pdf && (window.KHANA_PDF_VIEW || pdfFrame)) pdfCall({ op: "close", pdf }).catch(() => {});
 }
 async function openWithPdfjs(file) {
   if (file.size > 300 * 1024 * 1024) throw new Error("فایل خیلی بزرگ است (بیشتر از ۳۰۰ مگابایت).");
   if (window.resetPdfZoom) window.resetPdfZoom(); // Reset zoom when opening new PDF
   const buf = await file.arrayBuffer();
-  let pages;
+  // The PDF that is open now stays until this one is there. (Two very big ones are too much for a phone's memory: then it goes first.)
+  const pdf = ++pdfCount, old = S.doc && S.doc.pdf, keep = old && S.doc.pdfBytes + file.size < 200 * 1024 * 1024 ? old : 0;
   try {
-    ({ pages } = await pdfCall({ op: "open", data: buf }, [buf]));
+    const resets = pdfResets, { pages } = await pdfCall({ op: "open", pdf, keep, data: buf }, [buf]), d = await readPdf(file, pdf, pages, resets);
+    Object.assign(d, { pdf, pdfBytes: file.size });
+    loadPdfBookmarks(d);
+    return d;
   } catch (e) {
+    dropPdf(pdf);
     if (/password cancelled/.test(String(e.message))) throw new Error("این PDF با رمز محافظت شده است و باز نشد.");
+    // (what pdf.js says itself is English)
+    if (/^pdf\.js: [^آ-ی]*$/.test(String(e.message))) throw new Error("این PDF کامل نیست یا آسیب دیده است. شاید دانلودش ناتمام مانده باشد؛ آن را دوباره دانلود کنید.");
     throw e;
   }
-  const out = [];
+}
+// The text of all its pages, given to the core. (Another count of resets: «بستن» was pressed meanwhile, pdf.js was started anew, and
+// the pages of this one could never be drawn. The Mac's own view does not say so itself.)
+async function readPdf(file, pdf, pages, resets) {
+  const out = [], hurt = [], going = () => { if (pdfResets !== resets) throw new Error("باز کردن PDF متوقف شد."); };
   for (let n = 1; n <= pages; n++) {
+    going();
     // (the words every ten pages, so a screen reader is not told each page; the bar moves with every page)
     if (n === 1 || n % 10 === 0) noteProgress(`در حال خواندن «${file.name}»… صفحه‌ی ${fa(n)} از ${fa(pages)}`, (n - 1) / pages * 0.9);
     else noteProgress(null, (n - 1) / pages * 0.9);
-    const t = await pdfCall({ op: "text", n });
+    // (a damaged page, or one a broken download does not have, is left empty: the others are read)
+    const t = await pdfCall({ op: "text", pdf, n }).catch(e => { if (hurt.push(n) === pages || pdfResets !== resets) throw e; return { w: 595, h: 842, items: [] }; });
     out.push({ w: t.w, h: t.h, images: !!t.images, items: t.items });
   }
+  going();
   noteProgress(`در حال آماده کردن متن «${file.name}»…`, 0.95);
   const res = await api("/api/open_layout?name=" + encodeURIComponent(file.name), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pages: out }) });
-  loadPdfBookmarks();
-  return res.json();
+  const d = await res.json();
+  try { going(); } catch (e) { closing = closing.then(() => jpost("/api/close?doc=" + d.id, {})).catch(() => {}); throw e; }
+  if (hurt.length) toast(hurt.length === 1 ? `صفحه‌ی ${fa(hurt[0])} این PDF آسیب دیده است و خوانده نمی‌شود.`
+    : `${fa(hurt.length)} صفحه از این PDF آسیب دیده است و خوانده نمی‌شود: ${hurt.slice(0, 8).map(fa).join("، ")}${hurt.length > 8 ? "، …" : ""}`);
+  return d;
 }
 // Load and display PDF bookmarks
-async function loadPdfBookmarks() {
+async function loadPdfBookmarks(d) {
   if (!$("bookmarkBtn")) return;
   try {
-    const { bookmarks } = await pdfCall({ op: "outline" });
+    const { bookmarks } = await pdfCall({ op: "outline", pdf: d.pdf });
+    if (S.doc && S.doc.pdf > d.pdf) return; // (a newer book is open)
     const list = $("bookmarkList");
     list.innerHTML = "";
     $("outlineTitle").hidden = !bookmarks || !bookmarks.length;
@@ -2521,14 +2567,14 @@ async function loadPdfBookmarks() {
     list.appendChild(ul);
   } catch (e) {
     const list = $("bookmarkList");
-    list.innerHTML = "<p class='hint'>خطا در خواندن نشانه‌ها: " + esc(String(e).slice(0, 100)) + "</p>";
+    list.innerHTML = "<p class='hint'>" + esc(errorText(e, "فهرست این PDF خوانده نشد.")) + "</p>";
   }
 }
 $("bookmarkBtn").onclick = async () => {
   if (!S.doc) return;
   openPanel("bookmarkPanel");
   await loadMarks();
-  if (S.doc.engine === "pdfjs") await loadPdfBookmarks();
+  if (S.doc.engine === "pdfjs") await loadPdfBookmarks(S.doc);
   else { $("bookmarkList").innerHTML = ""; $("outlineTitle").hidden = true; }
 };
 /* ---------------- the reader's own bookmarks and notes ---------------- */
@@ -2542,10 +2588,10 @@ async function loadMarks() {
     const r = await jget("/api/marks?key=" + key);
     if (!S.doc || S.doc.placeKey !== key) return;
     marks.key = key; marks.list = r.marks || [];
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(errorText(e)); }
   showMarks();
 }
-function saveMarks() { return marks.key ? jpost("/api/marks?key=" + marks.key, { marks: marks.list }).catch(e => toast(e.message)) : null; }
+function saveMarks() { return marks.key ? jpost("/api/marks?key=" + marks.key, { marks: marks.list }).catch(e => toast(errorText(e))) : null; }
 function showMarks() {
   const ul = $("marksList");
   ul.innerHTML = "";
@@ -2621,19 +2667,20 @@ $("marksExport").onclick = async () => {
     return "## صفحه‌ی " + fa(m.page) + "\n\n" + quote + (m.note ? "\n\n**یادداشت:** " + m.note : "");
   }).join("\n\n---\n\n") + "\n";
   if (isAndroidShell()) {
-    try { await api("/api/clip", { method: "POST", body: text }); toast("فهرست یادداشت‌ها کپی شد؛ آن را در برنامه‌ی دیگری بچسبانید."); } catch (e) { toast(e.message); }
+    try { await api("/api/clip", { method: "POST", body: text }); toast("فهرست یادداشت‌ها کپی شد؛ آن را در برنامه‌ی دیگری بچسبانید."); } catch (e) { toast(errorText(e)); }
     return;
   }
   try {
     await jpost("/api/marks_export", { text, name: S.doc ? S.doc.name : "" });
     toast("فهرست یادداشت‌ها در پوشه‌ی Downloads ذخیره شد.");
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(errorText(e)); }
 };
 // ---- the words of the page: hard ones with a meaning, doubtful ones of a scan, and the ones heard wrong ----
 const pageWords = { key: "", hard: [], doubt: [], timer: 0 };
-const wordsKey = () => S.doc && !S.editing ? S.doc.id + "|" + S.page + "|" + (S.paras || []).join("\n") : "";
+const wordsKey = () => S.doc ? S.doc.id + "|" + S.page + "|" + (S.paras || []).join("\n") : "";
 const wordEnds = (from, word) => from + Math.max(1, word.length);
 function markWords() {
+  if (S.editing) return;
   const box = $("textView");
   box.querySelectorAll(".w.hard, .w.doubt").forEach(w => w.classList.remove("hard", "doubt"));
   if (!S.settings.wordMarks || pageWords.key !== wordsKey()) return;
@@ -2676,9 +2723,12 @@ function showPageWords() {
   $("doubtList").replaceChildren(...doubt.map(x => wordRow(x.word, sentenceAt(x.p, x.s), [["اصلاح", `اصلاح «${x.word}»`, () => { $("wordsPanel").hidden = true; openWordEditor(x.word); }]])));
 }
 async function openWords(word) {
+  const doc = S.doc;
   stopReading();
-  await loadPageWords().catch(e => toast(e.message));
+  await loadPageWords().catch(e => toast(errorText(e)));
+  if (pageWords.key !== wordsKey()) Object.assign(pageWords, { key: "", hard: [], doubt: [] });
   showPageWords(); await loadMisread();
+  if (!doc || S.doc !== doc) return;
   openPanel("wordsPanel");
   const at = word ? pageWords.hard.findIndex(x => x.word === word) : -1;
   if (at >= 0) { const li = $("hardList").children[at]; li.scrollIntoView({ block: "center" }); li.querySelector("button").focus({ preventScroll: true }); }
@@ -2688,7 +2738,7 @@ $("wordMarks").onchange = e => { setSetting("wordMarks", e.target.checked); mark
 
 const misread = { list: [], pick: null, resume: false };
 async function loadMisread() {
-  try { misread.list = (await jget("/api/misread")).words || []; } catch (e) { misread.list = []; toast(e.message); }
+  try { misread.list = (await jget("/api/misread")).words || []; } catch (e) { misread.list = []; toast(errorText(e)); }
   showMisread();
 }
 const saveMisread = () => jpost("/api/misread", { words: misread.list });
@@ -2696,7 +2746,7 @@ function showMisread() {
   $("misNone").hidden = !!misread.list.length; $("misTools").hidden = !misread.list.length;
   $("misList").replaceChildren(...misread.list.map(m => wordRow(m.word, m.text, [
     ["درست کردن تلفظ", `درست کردن تلفظ «${m.word}»`, () => { $("wordsPanel").hidden = true; openPronunciation(m.word); }],
-    ["حذف", `حذف «${m.word}» از فهرست`, async () => { misread.list.splice(misread.list.indexOf(m), 1); showMisread(); try { await saveMisread(); } catch (e) { toast(e.message); } ($("misList").querySelector("button") || $("wordsPanel").querySelector("[data-close]")).focus(); }]])));
+    ["حذف", `حذف «${m.word}» از فهرست`, async () => { misread.list.splice(misread.list.indexOf(m), 1); showMisread(); try { await saveMisread(); } catch (e) { toast(errorText(e)); } ($("misList").querySelector("button") || $("wordsPanel").querySelector("[data-close]")).focus(); }]])));
 }
 // the sentence being read and the one before it: a mistake is noticed a moment after it was said
 async function openMisread() {
@@ -2725,7 +2775,11 @@ async function openMisread() {
   }));
   openPanel("misPanel");
 }
-$("misreadBtn").onclick = () => openMisread().catch(e => toast(e.message));
+$("misreadBtn").onclick = () => openMisread().catch(e => {
+  toast(errorText(e));
+  if (misread.resume && reader.active && reader.paused) $("play").click();
+  misread.resume = false;
+});
 async function keepMisread() {
   const m = misread.pick;
   await loadMisread();
@@ -2735,10 +2789,10 @@ async function keepMisread() {
   await saveMisread();
 }
 $("misSave").onclick = async () => {
-  try { await keepMisread(); $("misPanel").hidden = true; toast(`«${misread.pick.word}» در فهرست ماند.`); } catch (e) { toast(e.message); }
+  try { await keepMisread(); $("misPanel").hidden = true; toast(`«${misread.pick.word}» در فهرست ماند.`); } catch (e) { toast(errorText(e)); }
 };
 $("misFix").onclick = async () => {
-  try { await keepMisread(); } catch (e) { toast(e.message); }
+  try { await keepMisread(); } catch (e) { toast(errorText(e)); }
   misread.resume = false; $("misPanel").hidden = true; openPronunciation(misread.pick.word);
 };
 // (however it is shut, a reading that waited for it goes on)
@@ -2755,7 +2809,7 @@ $("misCopy").onclick = async () => {
 $("misClear").onclick = async () => {
   if (!await askConfirm("همه‌ی کلمه‌های این فهرست پاک شود؟")) return;
   misread.list = []; showMisread();
-  try { await saveMisread(); toast("فهرست پاک شد."); } catch (e) { toast(e.message); }
+  try { await saveMisread(); toast("فهرست پاک شد."); } catch (e) { toast(errorText(e)); }
 };
 $("meanChip").addEventListener("pointerdown", e => e.preventDefault());
 $("meanChip").onclick = () => { const w = $("meanChip").dataset.word; $("meanChip").hidden = true; getSelection().removeAllRanges(); openWords(w); };
@@ -2796,7 +2850,7 @@ function givePicture(n, docId = S.doc && S.doc.id) {
   if (!picturesGiven.has(key)) {
     const p = (async () => {
       if (!S.doc || S.doc.id !== docId) throw new Error("سند تغییر کرده است.");
-      const g = await pdfCall({ op: "gray", n, dpi: 250 });
+      const g = await pdfCall({ op: "gray", pdf: S.doc.pdf, n, dpi: 250 });
       if (!S.doc || S.doc.id !== docId) throw new Error("سند تغییر کرده است.");
       const body = new Uint8Array(8 + g.px.length), dv = new DataView(body.buffer);
       dv.setUint32(0, g.w, true); dv.setUint32(4, g.h, true); body.set(g.px instanceof Uint8Array ? g.px : new Uint8Array(g.px.buffer || g.px), 8);
@@ -2969,7 +3023,7 @@ $("sourceBtn").onclick = async () => {
       ? (r.paragraphs.join("\n\n") || "این صفحه متن قابل استخراج ندارد.")
       : "سند یا صفحه تغییر کرده است؛ این پنجره را ببندید و دوباره باز کنید.";
   } catch (e) {
-    if (seq === sourceSeq) box.textContent = "متن اصلی باز نشد: " + e.message;
+    if (seq === sourceSeq) box.textContent = "متن اصلی باز نشد: " + errorText(e, "دوباره امتحان کنید.");
   } finally {
     if (seq === sourceSeq) box.setAttribute("aria-busy", "false");
   }
@@ -3079,7 +3133,7 @@ async function loadPage(n, keepReading) {
       if (seq !== S.loadSeq) return;
       updatePrepBanner("", -1, "", false);
       stopReading();
-      note("ترجمه کامل نشد: " + e.message, true, {
+      note("ترجمه کامل نشد: " + errorText(e, "دوباره امتحان کنید."), true, {
         id: "retryTranslation",
         label: "تلاش دوباره",
         onClick: () => { $("note").hidden = true; loadPage(n); },
@@ -3096,7 +3150,7 @@ async function loadPage(n, keepReading) {
   } catch (e) {
     if (seq !== S.loadSeq) return;
     S.paras = []; S.pageDone = false;
-    $("textView").textContent = "متن این صفحه آماده نشد: " + e.message;
+    $("textView").textContent = "متن این صفحه آماده نشد: " + errorText(e, "دوباره امتحان کنید.");
     const retry = document.createElement("button");
     retry.type = "button"; retry.textContent = "تلاش دوباره";
     retry.onclick = () => loadPage(n);
@@ -3276,7 +3330,7 @@ function ensurePdfBoxes(n) {
   if (!cached) {
     const pending = { pending: true };
     pdfBoxes.set(key, pending);
-    pdfCall({ op: "text", n }).then(t => {
+    pdfCall({ op: "text", pdf: S.doc.pdf, n }).then(t => {
       if (pdfBoxes.get(key) === pending && S.doc && S.doc.id + "|" + n === key && t) {
         pdfBoxes.set(key, buildPageLines(t.w, t.h, t.items));
       }
@@ -3491,7 +3545,7 @@ function fetchPageImgUrl(id, n, w) {
     return Promise.resolve(u);
   }
   if (pageImgPending.has(key)) return pageImgPending.get(key);
-  const p = pdfCall({ op: "render", n, width: w }).then(blob => {
+  const p = pdfCall({ op: "render", pdf: S.doc.pdf, n, width: w }).then(blob => {
     pageImgPending.delete(key);
     if (!(blob instanceof Blob)) throw new Error("تصویر صفحه ساخته نشد.");
     const u = URL.createObjectURL(blob);
@@ -3537,7 +3591,7 @@ function renderPageImage() {
       if (n < S.doc.pages && !pageImgCache.has(`${id}|${n + 1}|${w}`)) {
         fetchPageImgUrl(id, n + 1, w).catch(() => {});
       }
-    }).catch(e => toast(e.message));
+    }).catch(e => { if (S.doc && S.doc.id === id && S.page === n && S.view === "page") toast(errorText(e, "تصویر این صفحه آماده نشد.")); });
   }
 }
 function syncChrome() {
@@ -3959,7 +4013,7 @@ async function listenTo(button, roots) {
         src.start();
       });
     }
-  } catch (e) { toast(e.message || "خواندن شروع نشد."); }
+  } catch (e) { toast(errorText(e, "خواندن شروع نشد.")); }
   if (listeningButton === button) markListening(null);
 }
 function listenButton(label, roots) {
@@ -4658,23 +4712,29 @@ async function readFrom(i, fromOff = 0, opts = {}) {
       };
       reader.lastEnd = piece.t1; reader.next++;
     }
-  } catch (e) { if (reader.run === run) toast(e.message); }
+  } catch (e) { if (reader.run === run) toast(errorText(e)); }
   if (reader.run === run) stopReading();
 }
 
 // Previous (-1), same again (0) or next (+1) sentence: the three buttons beside «خواندن», Shift+arrow keys and, on a phone, a
 // headphone's or the lock screen's next/previous (android.js replaces this one: there the phone's reading service does it).
 // Like a music player: «previous» near the start of a sentence goes back one; later in it, it says this one again first.
+// All the jumps look up their place in pages that may have to be read first (a scan: some seconds). Meanwhile the reader may
+// stop, go elsewhere or shut the book: then the answer is about another place, and it is dropped without a word.
+const sameReading = () => { const doc = S.doc, run = reader.run; return () => S.doc === doc && reader.run === run; };
+const ifSame = async (same, answer) => { const a = await answer; if (!same()) throw new Error("skipped"); return a; };
+const jumpFailed = e => { if (!isDropped(e)) toast(errorText(e)); };
 let skipping = false;
 window.skipSentence = async function (dir) {
   if (!S.doc || !reader.active || skipping) return;
   skipping = true;
+  const doc = S.doc, same = sameReading();
   try {
     const way = Math.sign(dir), now = actx ? actx.currentTime : 0;
     const piece = reader.playing.find(u => now >= u.t0 && now < u.t1) || reader.queue[Math.max(0, reader.next - 1)] || null;
     if (!piece || piece.p < 0) return;
     const speakable = s => /[\p{L}\p{N}]/u.test(s.text);
-    const parasOf = async n => reader.pageParas[n] || (n === S.page ? S.paras : (translating() ? (await pageSoFar(n)).paragraphs : await getParas(n)));
+    const parasOf = async n => reader.pageParas[n] || (n === S.page ? S.paras : (translating() ? (await ifSame(same, pageSoFar(n))).paragraphs : await ifSame(same, getParas(n))));
     const sentencesOf = async n => (await parasOf(n)).map(p => spokenSentences(p).filter(speakable));
     const here = await sentencesOf(piece.page);
     const own = here[piece.p] || [];
@@ -4684,7 +4744,7 @@ window.skipSentence = async function (dir) {
     if (way > 0) {
       if (idx + 1 < own.length) { start = own[idx + 1].start; found = true; }
       for (let p = para + 1; !found && p < here.length; p++) if (here[p].length) { para = p; start = here[p][0].start; found = true; }
-      for (let n = page + 1; !found && n <= S.doc.pages && n <= page + 4; n++) {
+      for (let n = page + 1; !found && n <= doc.pages && n <= page + 4; n++) {
         const next = await sentencesOf(n);
         for (let p = 0; !found && p < next.length; p++) if (next[p].length) { para = p; start = next[p][0].start; page = n; found = true; }
       }
@@ -4697,10 +4757,10 @@ window.skipSentence = async function (dir) {
         for (let p = before.length - 1; !found && p >= 0; p--) if (before[p].length) { para = p; start = before[p][before[p].length - 1].start; page = n; found = true; }
       }
     }
-    if (reader.run === undefined || !reader.active) return;
+    if (!same() || !reader.active) return;
     if (page !== S.page) showPage(page, await parasOf(page), !(translating() && reader.partial && reader.partial[page]));
     readFrom(para, start, { reason: way > 0 ? "رفتن به جمله‌ی بعد…" : way < 0 ? "رفتن به جمله‌ی قبل…" : "تکرار جمله…", readAhead: "now" });
-  } catch (e) { toast(e.message); }
+  } catch (e) { jumpFailed(e); }
   finally { skipping = false; }
 };
 // What was heard, in the order of the text: each sentence with the stretch of the audio clock it played in. Going back
@@ -4730,23 +4790,28 @@ function pieceNow() {
 async function readAt(page, para, start, reason) {
   if (!S.doc) return;
   if (page !== S.page) {
-    const paras = reader.pageParas && reader.pageParas[page] || await getParas(page);
-    if (reader.active) showPage(page, paras, true); else await loadPage(page);
+    const doc = S.doc, same = sameReading();
+    if (reader.active) {
+      try { showPage(page, reader.pageParas && reader.pageParas[page] || await ifSame(same, getParas(page)), true); } catch (e) { return jumpFailed(e); }
+    } else {
+      await loadPage(page);
+      if (S.doc !== doc || S.page !== page) return;
+    }
   }
   readFrom(para, start, { reason, readAhead: "now" });
 }
-const parasOfPage = async n => (reader.pageParas && reader.pageParas[n]) || (n === S.page ? S.paras : await getParas(n));
+const parasOfPage = async (n, same) => (reader.pageParas && reader.pageParas[n]) || (n === S.page ? S.paras : await ifSame(same, getParas(n)));
 // a paragraph, page or chapter back (-1) or on (+1); near the start of one, «back» goes to the one before
 async function skipBlock(way) {
-  const u = skipUnit(), piece = pieceNow();
+  const u = skipUnit(), piece = pieceNow(), doc = S.doc, same = sameReading();
   if (!piece || piece.p < 0) return;
   const now = actx ? actx.currentTime : 0, early = (piece.t0 !== undefined ? now - piece.t0 : 99) <= 2.5 && piece.start === 0;
   if (u === -1) {
     if (way < 0 && !early) return readAt(piece.page, piece.p, 0, "از اول همین بند…");
-    let page = piece.page, p = piece.p + way, paras = await parasOfPage(page);
+    let page = piece.page, p = piece.p + way, paras = await parasOfPage(page, same);
     while (p < 0 || p >= paras.length || !/[\p{L}\p{N}]/u.test(paras[p] || "")) {
-      if (p < 0) { if (page <= 1) return readAt(1, 0, 0, "آغاز کتاب…"); page--; paras = await parasOfPage(page); p = paras.length - 1; }
-      else if (p >= paras.length) { if (page >= S.doc.pages) return toast("این آخرین بند کتاب است."); page++; paras = await parasOfPage(page); p = 0; }
+      if (p < 0) { if (page <= 1) return readAt(1, 0, 0, "آغاز کتاب…"); page--; paras = await parasOfPage(page, same); p = paras.length - 1; }
+      else if (p >= paras.length) { if (page >= doc.pages) return toast("این آخرین بند کتاب است."); page++; paras = await parasOfPage(page, same); p = 0; }
       else p += way;
     }
     return readAt(page, p, 0, way < 0 ? "بند قبل…" : "بند بعد…");
@@ -4754,7 +4819,7 @@ async function skipBlock(way) {
   if (u === -2) {
     const atTop = piece.p === 0 && early;
     const page = way > 0 ? piece.page + 1 : (atTop ? piece.page - 1 : piece.page);
-    if (page > S.doc.pages) return toast("این آخرین صفحه‌ی کتاب است.");
+    if (page > doc.pages) return toast("این آخرین صفحه‌ی کتاب است.");
     return readAt(Math.max(1, page), 0, 0, `صفحه‌ی ${fa(Math.max(1, page))}…`);
   }
   return window.jumpChapter(way);
@@ -4762,8 +4827,9 @@ async function skipBlock(way) {
 // a chapter back or on: the book's own list (or the one found in its printed contents)
 window.jumpChapter = async function (way) {
   if (!S.doc) return;
-  const { list } = await loadChapters();
-  const pages = [...new Set(list.map(c => c.page | 0).filter(n => n >= 1 && n <= S.doc.pages))].sort((a, b) => a - b);
+  const doc = S.doc, { list } = await loadChapters();
+  if (S.doc !== doc) return;
+  const pages = [...new Set(list.map(c => c.page | 0).filter(n => n >= 1 && n <= doc.pages))].sort((a, b) => a - b);
   if (pages.length < 2) return toast("فصل‌های این کتاب پیدا نشد.");
   const piece = reader.active ? pieceNow() : null, here = piece ? piece.page : S.page;
   const intoIt = !!piece && (piece.p > 0 || piece.start > 0);
@@ -4779,8 +4845,9 @@ window.jumpChapter = async function (way) {
 // «back N seconds»: the sentence that was being heard N seconds of listening ago (pauses not counted), from its start
 window.stepBack = async function () {
   if (!S.doc || !reader.active || skipping) return;
-  if (skipUnit() < 0) { skipping = true; try { await skipBlock(-1); } catch (e) { toast(e.message); } finally { skipping = false; } return; }
+  if (skipUnit() < 0) { skipping = true; try { await skipBlock(-1); } catch (e) { jumpFailed(e); } finally { skipping = false; } return; }
   skipping = true;
+  const same = sameReading();
   try {
     const now = actx ? actx.currentTime : 0, step = skipUnit();
     const list = heard.filter(h => h.doc === S.doc && h.run === reader.run && h.t0 <= now);
@@ -4796,7 +4863,7 @@ window.stepBack = async function () {
       const rate = secs > 4 && chars > 20 ? chars / secs : 13 * (Number(S.settings.speed) || 1);
       let page = at.page, p = at.p, before = at.start;
       for (let guard = 0; guard < 400 && left > 0; guard++) {
-        const paras = await parasOfPage(page);
+        const paras = await parasOfPage(page, same);
         if (p >= paras.length) p = paras.length - 1;
         for (; p >= 0 && left > 0; p--, before = Infinity) {
           const ss = spokenSentences(paras[p] || "").filter(s => /[\p{L}\p{N}]/u.test(s.text) && s.start < before).reverse();
@@ -4806,11 +4873,11 @@ window.stepBack = async function () {
         page--; p = Infinity; before = Infinity;
       }
     }
-    const paras = reader.pageParas && reader.pageParas[at.page] || (at.page === S.page ? S.paras : await getParas(at.page));
-    if (reader.run === undefined || !reader.active) return;
+    const paras = await parasOfPage(at.page, same);
+    if (!same() || !reader.active) return;
     if (at.page !== S.page) showPage(at.page, paras, true);
     readFrom(at.p, at.start, { reason: `برگشت ${fa(step)} ثانیه به عقب…`, readAhead: "now" });
-  } catch (e) { toast(e.message); }
+  } catch (e) { jumpFailed(e); }
   finally { skipping = false; }
 };
 // «forward N seconds»: what is ahead is not heard yet, so its length is reckoned from how fast this book has been
@@ -4818,6 +4885,7 @@ window.stepBack = async function () {
 window.stepFwd = async function () {
   if (!S.doc || !reader.active || skipping) return;
   skipping = true;
+  const doc = S.doc, same = sameReading();
   try {
     if (skipUnit() < 0) { await skipBlock(1); return; }
     const piece = pieceNow();
@@ -4830,7 +4898,7 @@ window.stepFwd = async function () {
     let left = step - Math.max(0, (piece.t1 || now) - now);
     let page = piece.page, p = piece.p, start = piece.start, found = null;
     for (let guard = 0; guard < 400 && !found; guard++) {
-      const paras = await parasOfPage(page);
+      const paras = await parasOfPage(page, same);
       for (; p < paras.length && !found; p++, start = -1) {
         for (const s of spokenSentences(paras[p]).filter(speakable)) {
           if (s.start <= start) continue;
@@ -4839,12 +4907,12 @@ window.stepFwd = async function () {
         }
       }
       if (found) break;
-      if (page >= S.doc.pages) return toast("به پایان کتاب رسیده‌اید.");
+      if (page >= doc.pages) return toast("به پایان کتاب رسیده‌اید.");
       page++; p = 0; start = -1;
     }
     if (!found) return;
     await readAt(found.page, found.p, found.start, `رفتن ${fa(step)} ثانیه به جلو…`);
-  } catch (e) { toast(e.message); }
+  } catch (e) { jumpFailed(e); }
   finally { skipping = false; }
 };
 $("stepFwd").onclick = () => window.stepFwd();
@@ -4855,10 +4923,10 @@ window.replayParagraph = async function () {
   if (!piece || piece.p < 0) return;
   skipping = true;
   try {
-    const paras = reader.pageParas && reader.pageParas[piece.page] || (piece.page === S.page ? S.paras : await getParas(piece.page));
+    const paras = await parasOfPage(piece.page, sameReading());
     if (piece.page !== S.page) showPage(piece.page, paras, true);
     readFrom(piece.p, 0, { reason: "خواندن دوباره‌ی این بند…", readAhead: "now" });
-  } catch (e) { toast(e.message); }
+  } catch (e) { jumpFailed(e); }
   finally { skipping = false; }
 };
 $("stepBack").onclick = () => window.stepBack();
@@ -5148,7 +5216,7 @@ function setSleep(choice) {
   sleepTimer.setAt = Date.now();
   if (choice === "chapter") sleepTimer.untilPage = nextChapterPage();
   else if (+choice > 0) sleepTimer.end = Date.now() + +choice * 60000;
-  if (nativeSleep()) jpost("/api/read_sleep", { seconds: sleepTimer.end ? +choice * 60 : 0, untilPage: sleepTimer.untilPage }).catch(e => toast(e.message));
+  if (nativeSleep()) jpost("/api/read_sleep", { seconds: sleepTimer.end ? +choice * 60 : 0, untilPage: sleepTimer.untilPage }).catch(e => toast(errorText(e)));
   if (sleepTimer.end || sleepTimer.untilPage) {
     sleepTimer.tick = setInterval(() => {
       if (sleepTimer.end) {
@@ -5261,7 +5329,7 @@ async function loadChapters() {
   let list = [], fromOutline = false;
   if (S.doc.engine === "pdfjs") {
     try {
-      const { bookmarks } = await pdfCall({ op: "outline" });
+      const { bookmarks } = await pdfCall({ op: "outline", pdf: S.doc.pdf });
       const top = (bookmarks || []).filter(b => (b.level || 0) === 0);
       const use = top.length >= 2 ? top : (bookmarks || []);
       list = use.map(b => ({ page: b.page | 0, title: String(b.title || "").trim() })).filter(c => c.page >= 1 && c.title);
@@ -5307,52 +5375,54 @@ $("mp3Start").onclick = async () => {
     stopReading(false);
     toast("خواندن متوقف شد تا فایل زودتر ساخته شود؛ دکمه‌ی خواندن از همان‌جا ادامه می‌دهد.");
   }
-  const scope = document.querySelector("input[name=scope]:checked").value;
+  const scope = document.querySelector("input[name=scope]:checked").value, doc = S.doc;
+  if (!doc) return;
   let first = S.page, last = S.page;
-  if (scope === "all") { first = 1; last = S.doc.pages; }
+  if (scope === "all") { first = 1; last = doc.pages; }
   if (scope === "range") { first = numOf($("from").value); last = numOf($("to").value); }
   // (1.29 deep check: an empty or reversed range is put right instead of being sent as it is)
   if (!(first >= 1)) first = 1;
   if (!(last >= 1)) last = first;
   if (last < first) [first, last] = [last, first];
-  first = Math.min(first, S.doc.pages); last = Math.min(last, S.doc.pages);
+  first = Math.min(first, doc.pages); last = Math.min(last, doc.pages);
   exportStarting = true;
   syncExportControls();
   try {
-    if (S.doc.engine === "pdfjs") {
+    if (doc.engine === "pdfjs") {
       // Stream scanned pages just ahead of export instead of OCRing the entire book before starting.
       let scansOnly = null;
       try {
-        const lens = await jget(`/api/lengths?doc=${S.doc.id}&scans=1`);
+        const lens = await jget(`/api/lengths?doc=${doc.id}&scans=1`);
         if (lens && Array.isArray(lens.letters)) scansOnly = lens.letters;
       } catch (_) {}
-      exportPrep = { docId: S.doc.id, scans: scansOnly, sent: new Set(), busy: false };
+      exportPrep = { docId: doc.id, scans: scansOnly, sent: new Set(), busy: false };
       let seeded = 0;
       for (let n = first; n <= last && seeded < 2; n++) {
         if (!scansOnly || scansOnly[n - 1] < 0) {
           $("mp3Status").hidden = false;
           $("mp3Text").textContent = `آماده کردن صفحه‌ی ${fa(n)}…`;
-          await givePicture(n, S.doc.id);
+          await givePicture(n, doc.id);
           exportPrep.sent.add(n);
           seeded++;
         }
       }
     }
-    job = saveKind === "pdf" ? await jpost("/api/pdf", { doc: S.doc.id, first, last })
-      : saveKind === "epub" ? await jpost("/api/epub", { doc: S.doc.id, first, last, reversed: S.settings.reversed, persianYeh: S.settings.persianYeh, translate: translating() })
-      : await jpost("/api/mp3", { doc: S.doc.id, first, last, voice: S.settings.voice,
+    if (S.doc !== doc) { $("mp3Status").hidden = true; return; }  // (the book was shut before its file was begun)
+    job = saveKind === "pdf" ? await jpost("/api/pdf", { doc: doc.id, first, last })
+      : saveKind === "epub" ? await jpost("/api/epub", { doc: doc.id, first, last, reversed: S.settings.reversed, persianYeh: S.settings.persianYeh, translate: translating() })
+      : await jpost("/api/mp3", { doc: doc.id, first, last, voice: S.settings.voice,
       voices: $("multiVoiceExport").checked ? exportVoiceIds() : [],
       speed: S.settings.speed,
       format: document.querySelector("input[name=afmt]:checked").value,
       endWord: $("endWordExport").checked, poetry: $("poetryExport").checked,
-      chapterMarks: $("chapterExport").checked, chapters: bookChapters.doc === S.doc.id && bookChapters.fromOutline ? bookChapters.list : [],
+      chapterMarks: $("chapterExport").checked, chapters: bookChapters.doc === doc.id && bookChapters.fromOutline ? bookChapters.list : [],
       bitrate: S.settings.bitrate, reversed: S.settings.reversed, persianYeh: S.settings.persianYeh, translate: translating() });
     $("mp3Status").hidden = false; $("mp3Reveal").hidden = true;
     $("mp3Pct").textContent = fa(0) + "%"; $("mp3Eta").textContent = "";
     // (a stop pressed on the last export left the button disabled: the new export would show "stopping" for ever)
     $("mp3Start").disabled = true; $("mp3Cancel").disabled = false; $("mp3Cancel").hidden = false;
     poll();
-  } catch (e) { toast(e.message); } finally {
+  } catch (e) { toast(errorText(e)); } finally {
     exportStarting = false;
     syncExportControls();
   }
@@ -5360,14 +5430,14 @@ $("mp3Start").onclick = async () => {
 $("mp3Reveal").onclick = () => {
   // (where sound files stay inside the app: its own list is shown)
   if (S.library && !isDocSave()) { $("mp3").hidden = true; openPanel("libPanel"); return libShow(); }
-  if (job) jpost("/api/reveal?id=" + job.id, {}).catch(e => toast(e.message));
+  if (job) jpost("/api/reveal?id=" + job.id, {}).catch(e => toast(errorText(e)));
 };
 $("mp3Cancel").onclick = async () => {
   if (!job || job.status !== "running") return;
   $("mp3Cancel").disabled = true;
   $("mp3Text").textContent = "در حال توقف و ذخیره‌ی بخش آماده…";
   try { await jpost("/api/cancel?id=" + job.id, {}); }
-  catch (e) { $("mp3Cancel").disabled = false; toast(e.message); }
+  catch (e) { $("mp3Cancel").disabled = false; toast(errorText(e)); }
 };
 // A file is still being made but this page is new (the system closed the old page to free memory, or the page was
 // opened again): show the work's progress again instead of the start page. The work itself never stopped.
@@ -5589,7 +5659,7 @@ async function libSetSpeed(v) {
 }
 document.querySelectorAll("#libSpeedChips button").forEach(b => {
   b.setAttribute("aria-label", "سرعت " + b.querySelector(".n").textContent + " برابر");
-  b.onclick = () => libSetSpeed(Number(b.dataset.speed)).catch(e => toast(e.message));
+  b.onclick = () => libSetSpeed(Number(b.dataset.speed)).catch(e => toast(errorText(e)));
 });
 syncLibSpeed();
 function libStop(keepNative = false) {
@@ -5666,13 +5736,13 @@ async function libSeekToMs(targetMs) {
   au.addEventListener("ended", () => { if (!isAndroidShell()) renderLibNowPlaying(libActiveName, 0, libDurationMs, true); });
 })();
 if ($("libPlayPause")) $("libPlayPause").onclick = () => {
-  libTogglePlayPause().catch(e => toast(e.message));
+  libTogglePlayPause().catch(e => toast(errorText(e)));
 };
 if ($("libBack15")) $("libBack15").onclick = () => {
-  libSeekToMs(libPositionMs - 15000).catch(e => toast(e.message));
+  libSeekToMs(libPositionMs - 15000).catch(e => toast(errorText(e)));
 };
 if ($("libFwd15")) $("libFwd15").onclick = () => {
-  libSeekToMs(libPositionMs + 15000).catch(e => toast(e.message));
+  libSeekToMs(libPositionMs + 15000).catch(e => toast(errorText(e)));
 };
 if ($("libStopBtn")) $("libStopBtn").onclick = () => libStop(false);
 if ($("libSeek")) {
@@ -5689,12 +5759,12 @@ if ($("libSeek")) {
     const val = Number($("libSeek").value) || 0;
     const ms = libDurationMs > 0 ? Math.round((val / 1000) * libDurationMs) : 0;
     libSeekBusy = false;
-    libSeekToMs(ms).catch(e => toast(e.message));
+    libSeekToMs(ms).catch(e => toast(errorText(e)));
   };
 }
 async function libShow() {
   let r;
-  try { r = await jget("/api/library"); } catch (e) { return toast(e.message); }
+  try { r = await jget("/api/library"); } catch (e) { return toast(errorText(e)); }
   const list = $("libList");
   list.textContent = "";
   $("libEmpty").hidden = r.files.length > 0;
@@ -5752,7 +5822,7 @@ async function libShow() {
     const q = "name=" + encodeURIComponent(f.name);
     const startOrToggle = async () => {
       if (libActiveName === f.name) {
-        try { await libTogglePlayPause(); } catch (e) { toast(e.message); }
+        try { await libTogglePlayPause(); } catch (e) { toast(errorText(e)); }
         return;
       }
       try {
@@ -5775,7 +5845,7 @@ async function libShow() {
           renderLibNowPlaying(f.name, 0, Math.round((f.seconds || 0) * 1000), false);
           await playSound(au);
         }
-      } catch (e) { libPendingUntil = 0; renderLibNowPlaying("", 0, 0, true); toast(e.message); } finally { play.disabled = false; }
+      } catch (e) { libPendingUntil = 0; renderLibNowPlaying("", 0, 0, true); toast(errorText(e)); } finally { play.disabled = false; }
     };
     play.onclick = startOrToggle;
     info.onclick = startOrToggle;
@@ -5790,7 +5860,7 @@ async function libShow() {
     out.setAttribute("aria-label", "ذخیره در دستگاه: " + libCleanTitle(f.name));
     out.onclick = e => {
       e.stopPropagation();
-      jpost("/api/library_export?" + q, {}).catch(err => toast(err.message));
+      jpost("/api/library_export?" + q, {}).catch(err => toast(errorText(err)));
     };
 
     const del = document.createElement("button");
@@ -5807,7 +5877,7 @@ async function libShow() {
         await jpost("/api/library_delete?" + q, {});
         toast("حذف شد.");
         libShow();
-      } catch (err) { toast(err.message); }
+      } catch (err) { toast(errorText(err)); }
     };
     acts.append(out, del);
     row.append(play, info, acts);
@@ -5828,6 +5898,14 @@ new MutationObserver(() => {
 let toastT;
 // (1.29) a message stays long enough to be read slowly or through a magnifier: at least 6 seconds and longer for a longer message,
 // twice as long with «نمایش درشت و پررنگ»; a touch closes it sooner (it used to vanish after 3.5 seconds, however long it was)
+/** An error, in words for the reader. The app's own messages are Persian; one of the browser's own («null is not an object…»)
+    tells a reader nothing, and a screen reader spells it out: it goes to the log, and a plain sentence is shown. */
+function errorText(e, otherwise = "این کار انجام نشد. دوباره امتحان کنید.") {
+  const said = String(e && e.message || "");
+  if (/[\u0621-\u06CC]/.test(said)) return said;
+  if (said) console.error(e);
+  return otherwise;
+}
 function toast(msg, onTap = null) {
   sayUi(String(msg), { after: true });
   const t = $("toast");
@@ -5885,7 +5963,7 @@ async function init() {
     offerSpokenButtons();
     opened.started = true;
     takeOpened();
-  } catch (e) { note("برنامه درست اجرا نشد: " + e.message, true); toast("برنامه درست اجرا نشد: " + e.message); }
+  } catch (e) { const why = "برنامه درست اجرا نشد: " + errorText(e, "آن را ببندید و دوباره باز کنید."); note(why, true); toast(why); }
 }
 // (after every script has run: web/lock.js comes after this one)
 if (document.readyState === "loading") addEventListener("DOMContentLoaded", init); else init();
@@ -5917,7 +5995,7 @@ async function sendEdit(body, keep) {
     $("edInfo").textContent = r.edits ? `${fa(r.edits)} ویرایش در این کتاب` : "";
     $("edUndo").disabled = !r.canUndo;
     return true;
-  } catch (e) { toast(e.message); return false; }
+  } catch (e) { toast(errorText(e)); return false; }
 }
 // Before another book takes this one's place: the paragraph being edited is saved, and the save is waited for.
 // (A press of «باز کردن» leaves the paragraph, which saves it; a file dropped on the window, or one from another app, does not.)
@@ -6110,35 +6188,37 @@ async function openTyped(stayInPanel = false) {
   const t = $("typeText").value.trim();
   if (!t) { toast("اول متنی بنویسید."); return false; }
   const fg = $("typeFinglish") && $("typeFinglish").checked ? "1" : "0";
-  if (stayInPanel) syncTypeControls("در حال آماده‌سازی صدا…");
-  else stopReading();
-  await closing;
-  const d = await (await api("/api/open?source=typed&finglish=" + fg + "&name=" + encodeURIComponent("متن من.txt"), { method: "POST", body: new TextEncoder().encode(t).buffer })).json();
-  if (d.error) { syncTypeControls(""); toast(d.error); return false; }
-  resetPdfFrame();
-  lastTypedKey = t + "|" + fg;
-  S.doc = d; S.page = 1; S.view = "text"; S.letters = null;
-  pageCache.clear();
-  $("fileName").textContent = bookName(d.name);
-  $("from").value = fa(1); $("to").value = fa(d.pages);
-  $("welcome").hidden = true;
-  note("متن شما آماده است. با «خواندن» بشنوید، با «نوشتن متن» ویرایش کنید، یا با دکمه‌ی روبه‌رو آن را پاک کنید.", false, {
-    id: "clearTypedBannerBtn",
-    label: "پاک کردن متن",
-    onClick: () => closeCurrentDoc(true, "متن پاک شد."),
+  return openingAlone(async () => {
+    if (stayInPanel) syncTypeControls("در حال آماده‌سازی صدا…");
+    else stopReading();
+    await closing;
+    const d = await (await api("/api/open?source=typed&finglish=" + fg + "&name=" + encodeURIComponent("متن من.txt"), { method: "POST", body: new TextEncoder().encode(t).buffer })).json();
+    if (d.error) { syncTypeControls(""); toast(d.error); return false; }
+    resetPdfFrame();
+    lastTypedKey = t + "|" + fg;
+    S.doc = d; S.page = 1; S.view = "text"; S.letters = null;
+    pageCache.clear();
+    $("fileName").textContent = bookName(d.name);
+    $("from").value = fa(1); $("to").value = fa(d.pages);
+    $("welcome").hidden = true;
+    note("متن شما آماده است. با «خواندن» بشنوید، با «نوشتن متن» ویرایش کنید، یا با دکمه‌ی روبه‌رو آن را پاک کنید.", false, {
+      id: "clearTypedBannerBtn",
+      label: "پاک کردن متن",
+      onClick: () => closeCurrentDoc(true, "متن پاک شد."),
+    });
+    if (stayInPanel) {
+      const r = await jget(`/api/page?doc=${d.id}&n=1&rev=${!!S.settings.reversed}&yeh=${!!S.settings.persianYeh}&tr=false`);
+      S.paras = r.paragraphs || [];
+      S.pageDone = true;
+      renderText();
+      syncChrome();
+      return true;
+    }
+    loadLengths();
+    $("typePanel").hidden = true;
+    await loadPage(1);
+    return S.doc === d;
   });
-  if (stayInPanel) {
-    const r = await jget(`/api/page?doc=${d.id}&n=1&rev=${!!S.settings.reversed}&yeh=${!!S.settings.persianYeh}&tr=false`);
-    S.paras = r.paragraphs || [];
-    S.pageDone = true;
-    renderText();
-    syncChrome();
-    return true;
-  }
-  loadLengths();
-  $("typePanel").hidden = true;
-  await loadPage(1);
-  return true;
 }
 
 // ---- speech to text: a sound file or a live recording written down in Farsi
@@ -6162,7 +6242,7 @@ async function sttRun(path, body) {
     const box = $("typeText");
     box.value = (box.value.trim() ? box.value.replace(/\s+$/, "") + "\n\n" : "") + r.text;
     sttSay("نوشتن تمام شد. متن را بخوانید و در صورت لزوم ویرایش کنید.");
-  } catch (e) { sttSay("خطا: " + e.message); }
+  } catch (e) { sttSay("خطا: " + errorText(e)); }
   finally { sttBusy = false; $("sttFile").disabled = $("sttLive").disabled = false; $("sttCancel").hidden = true; }
 }
 $("sttFile").onclick = () => { if (!sttBusy) $("sttInput").click(); };
@@ -6241,7 +6321,7 @@ $("typeRead").onclick = async () => {
     }
   } catch (e) {
     syncTypeControls("");
-    toast(e.message || "خواندن متن شروع نشد.");
+    toast(errorText(e, "خواندن متن شروع نشد."));
   } finally {
     typeBusy = false;
     $("typeRead").disabled = false;
@@ -6262,7 +6342,7 @@ if ($("typePanel")) {
     if (!$("typeText").value.trim() && S.doc && S.doc.isTyped) closeCurrentDoc(true);
   }).observe($("typePanel"), { attributes: true, attributeFilter: ["hidden"] });
 }
-$("typeSave").onclick = async () => { if (await openTyped(false)) openSave("mp3"); };
+$("typeSave").onclick = async () => { try { if (await openTyped(false)) openSave("mp3"); } catch (e) { toast(errorText(e)); } };
 
 /* ---------------- editing the text by voice: for people who cannot see the screen well ---------------- */
 // The user says a command; the app repeats what it understood, in a spoken sentence, and asks «درست است؟»; only «بله» changes the text.
@@ -6493,20 +6573,13 @@ async function voiceEdit() {
     }
   } catch (e) {
     const denied = e && (e.name === "NotAllowedError" || e.name === "SecurityError");
-    vstatus(over() ? "" : denied ? "برنامه به میکروفون دسترسی ندارد. در تنظیمات دستگاه اجازه‌ی میکروفون را بدهید." : "خطا: " + (e && e.message || e));
+    vstatus(over() ? "" : denied ? "برنامه به میکروفون دسترسی ندارد. در تنظیمات دستگاه اجازه‌ی میکروفون را بدهید." : "خطا: " + errorText(e));
   } finally {
     voiceBusy = false; voiceTalk = null;
     setTimeout(() => { if (!voiceBusy) vstatus(""); }, 5000);
   }
 }
 $("voiceBtn").onclick = voiceEdit;
-
-/* ---------------- figures: go to the next or the previous one and read its caption ---------------- */
-let figList = null, figDoc = null;
-async function figures() {
-  if (figDoc !== S.doc.id) { figList = (await (await api(`/api/figures?doc=${S.doc.id}`)).json()).figures || []; figDoc = S.doc.id; }
-  return figList;
-}
 
 // ---- the writing window can be made wider or narrower (the width is remembered)
 (function () {
@@ -6681,6 +6754,10 @@ function askConfirm(message) {
   if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(() => { window.fitDock(); syncDockHeight(); })).observe(dock);
   addEventListener("resize", syncDockHeight);
   syncDockHeight();
+  // (and the height of the bar at the top, so that a menu under it ends on the screen)
+  const bar = document.querySelector("header.bar"), syncBar = () => document.documentElement.style.setProperty("--bar-height", Math.ceil(bar.getBoundingClientRect().height) + "px");
+  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(syncBar)).observe(bar);
+  syncBar();
 })();
 
 // Large letters can make a window's heading so tall that it covers what is under it. Then only the row with «بستن» stays
@@ -6707,13 +6784,18 @@ window.khanaOnLock = () => {
   if ($("zoomMenu")) $("zoomMenu").hidden = true;
   if ($("moreTools")) $("moreTools").open = false;
   if ($("bookTools")) $("bookTools").open = false;
-  if ($("textView")) $("textView").innerHTML = "";
-  if ($("fileName")) $("fileName").textContent = "";
-  if ($("note")) { $("note").textContent = ""; $("note").hidden = true; }
-  if ($("sourceText")) $("sourceText").textContent = "";
-  if ($("bookmarkList")) $("bookmarkList").innerHTML = "";
-  if ($("libList")) $("libList").innerHTML = "";
-  if ($("lexList")) $("lexList").innerHTML = "";
+  // nothing of the book, and none of the reader's lists, stays in the page under the lock screen: each is drawn again when it is opened
+  // (what the reader is writing in «نوشتن متن» stays: it is kept nowhere else)
+  bookSearch.run++; clearTimeout(chipTimer); clearTimeout(pageWords.timer);
+  for (const id of ["textView", "fileName", "note", "sourceText", "caption", "pageLiveCaption", "marksList", "bookmarkList", "bsList", "bsStatus", "tocList", "tocStatus", "hardList", "doubtList", "misList", "misWords",
+    "recentList", "continueName", "continueWhere", "libList", "libNow", "lexList", "wordContext", "pronTitle", "pronLetters", "pronPreview", "pronLookup", "chapterHint", "meanChip", "toast", "srLive"]) $(id).textContent = "";
+  for (const id of ["note", "caption", "pageLiveCaption", "recentBooks", "continueCard", "meanChip", "markChip", "toast"]) $(id).hidden = true;
+  for (const id of ["q", "bsQ", "tocPage", "lexWord", "lexSay", "pronText", "edFrom", "edTo"]) $(id).value = "";
+  $("fileName").removeAttribute("title");
+  for (const b of $("continueCard").querySelectorAll("[aria-label], .recent-del")) if (b.classList.contains("recent-del")) b.remove(); else b.removeAttribute("aria-label");
+  Object.assign(pageWords, { key: "", hard: [], doubt: [] });
+  Object.assign(misread, { list: [], pick: null, resume: false });
+  Object.assign(marks, { key: "", list: [], picked: null });
   clearPageImgCache();
   pageBoxesMap.clear();
   pdfBoxes.clear();
@@ -6729,7 +6811,7 @@ window.khanaOnUnlock = () => {
   if (S.doc) {
     if ($("fileName")) $("fileName").textContent = bookName(S.doc.name);
     loadPage(S.page).catch(() => {});
-  }
+  } else showRecent();
   takeOpened();
 };
 

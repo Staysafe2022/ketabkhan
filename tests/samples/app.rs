@@ -26,7 +26,6 @@ fn read(d: &Arc<Document>) {
     }
     if d.n_pages <= 40 {
         khana::chapters::from_contents(d.n_pages, &|n| d.page_text_base(n, o));
-        d.figures();
     }
 }
 

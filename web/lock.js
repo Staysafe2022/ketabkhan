@@ -69,7 +69,7 @@
         $("lockUpgradePw").focus();
       } else hide();
     } catch (e) {
-      $("lockErr").textContent = e.message;
+      $("lockErr").textContent = errorText(e);
       $("lockPw").value = "";
       $("lockPw").focus();
     } finally {
@@ -84,7 +84,7 @@
       st = await jpost("/api/lock_upgrade", { current: cur, password: nw });
       hide();
     } catch (e) {
-      $("lockErr").textContent = e.message;
+      $("lockErr").textContent = errorText(e);
       $("lockUpgradeCurrent").value = "";
       $("lockUpgradePw").value = "";
       $("lockUpgradeRep").value = "";
@@ -107,7 +107,7 @@
       await jpost("/api/forget", {});
       try { localStorage.clear(); } catch (e) {}
       location.reload();
-    } catch (e) { $("lockErr").textContent = e.message; }
+    } catch (e) { $("lockErr").textContent = errorText(e); }
   };
 
   // app.js asks for this before it starts (the lock screen comes up and the start waits for the password), and calls khanaLockHit
@@ -152,7 +152,7 @@
       renderCard();
       toast(mode === "off" ? "قفل خاموش شد." : mode === "change" ? "رمز عوض شد." : "قفل روشن شد.");
     } catch (e) {
-      fail(e.message);
+      fail(errorText(e));
     } finally {
       $("lockFormOk").disabled = false;
     }
@@ -167,9 +167,9 @@
     }).observe($("lockForm"), { attributes: true, attributeFilter: ["hidden"] });
   }
   for (const id of ["lockCur", "lockNew", "lockRep"]) $(id).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitForm(); } });
-  $("lockNow").onclick = async () => { try { st = await jpost("/api/lock_now", {}); show(); } catch (e) { toast(e.message); } };
+  $("lockNow").onclick = async () => { try { st = await jpost("/api/lock_now", {}); show(); } catch (e) { toast(errorText(e)); } };
   $("lockTimeout").onchange = async () => {
-    try { st = await jpost("/api/lock_timeout", { timeout: +$("lockTimeout").value }); toast("ذخیره شد."); } catch (e) { toast(e.message); renderCard(); }
+    try { st = await jpost("/api/lock_timeout", { timeout: +$("lockTimeout").value }); toast("ذخیره شد."); } catch (e) { toast(errorText(e)); renderCard(); }
   };
   $("settingsBtn").addEventListener("click", () => { readStatus().then(renderCard); });
 
