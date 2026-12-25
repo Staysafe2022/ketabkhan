@@ -12,10 +12,13 @@ guard args.count >= 3, let given = URL(string: args[1]), let text = try? String(
 let url: URL = given, script: String = text
 let width = args.count > 4 ? Double(args[3]) ?? 1100 : 1100, height = args.count > 4 ? Double(args[4]) ?? 800 : 800
 let only = args.count > 5 ? args[5] : ""
+// The Mac app draws PDFs in a web view of their own (src/mac_main.rs); on the other systems it is a frame of the page.
+// KHANA_TEST_PDF_VIEW=1: the Mac's way
+let ownView = ProcessInfo.processInfo.environment["KHANA_TEST_PDF_VIEW"] == "1", pdfPage = URLRequest(url: URL(string: "khanapdf://pdf/pdfjs/frame.html")!)
 
-// khana://reader/PATH, answered by the core at URL
+// khana://reader/PATH and khanapdf://pdf/PATH, answered by the core at URL
 final class Core: NSObject, WKURLSchemeHandler {
-    var running = Set<ObjectIdentifier>()
+    var running = Set<ObjectIdentifier>(), closed = {}
     let session = URLSession(configuration: { let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 600; c.httpMaximumConnectionsPerHost = 32; return c }())
     func webView(_ w: WKWebView, start t: any WKURLSchemeTask) {
         let id = ObjectIdentifier(t)
@@ -30,6 +33,9 @@ final class Core: NSObject, WKURLSchemeHandler {
                 guard let h = answer as? HTTPURLResponse else { t.didFailWithError(error ?? URLError(.badServerResponse)); return }
                 var fields: [String: String] = [:]
                 for (k, v) in h.allHeaderFields { if let k = k as? String, let v = v as? String { fields[k] = v } }
+                if t.request.url!.scheme == "khanapdf" {
+                    fields["Content-Security-Policy"] = fields["Content-Security-Policy"]?.replacingOccurrences(of: "khana:", with: "khanapdf:").replacingOccurrences(of: "frame-ancestors khanapdf:", with: "frame-ancestors 'none'")
+                } else if t.request.httpMethod == "POST", h.statusCode == 200, ["/api/close", "/api/forget"].contains(t.request.url!.path) { self.closed() }
                 t.didReceive(HTTPURLResponse(url: t.request.url!, statusCode: h.statusCode, httpVersion: "HTTP/1.1", headerFields: fields)!)
                 t.didReceive(data ?? Data())
                 t.didFinish()
@@ -41,7 +47,7 @@ final class Core: NSObject, WKURLSchemeHandler {
 
 final class Runner: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     let core = Core()
-    var web: WKWebView!, window: NSWindow!, started = false, failed = 0, passed = 0
+    var web: WKWebView!, pdf: WKWebView!, window: NSWindow!, started = false, failed = 0, passed = 0
 
     func start() {
         let c = WKWebViewConfiguration()
@@ -53,6 +59,7 @@ final class Runner: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithRe
         window.__errors = [];
         addEventListener("error", e => __errors.push(String(e.message) + " (" + String(e.filename).split("/").pop() + ":" + e.lineno + ")"));
         addEventListener("unhandledrejection", e => __errors.push("unhandled: " + String(e.reason && e.reason.message || e.reason)));
+        console.error = (...a) => __errors.push("kept from the reader: " + a.map(x => String(x && x.message || x)).join(" "));
         """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let frame = NSRect(x: 0, y: 0, width: width, height: height)
         web = WKWebView(frame: frame, configuration: c)
@@ -65,6 +72,16 @@ final class Runner: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithRe
         }
         window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = web
+        if ownView {
+            c.userContentController.addUserScript(WKUserScript(source: "window.KHANA_PDF_VIEW = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            let p = WKWebViewConfiguration()
+            p.websiteDataStore = .nonPersistent()
+            p.setURLSchemeHandler(core, forURLScheme: "khanapdf")
+            pdf = WKWebView(frame: NSRect(x: -1, y: -1, width: 1, height: 1), configuration: p)
+            web.addSubview(pdf)
+            core.closed = { [unowned self] in pdf.load(pdfPage) }
+            pdf.load(pdfPage)
+        }
         window.orderBack(nil)
         web.load(URLRequest(url: URL(string: "khana://reader/")!))
     }

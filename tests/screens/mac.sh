@@ -1,5 +1,6 @@
 #!/bin/bash
 # The screen tests on this Mac: the real page, the real core, at three sizes at the same time (a window, a phone, a phone held sideways).
+# The first one draws PDFs as the Mac app does, in a web view of their own; the others in a frame of the page, as on Windows and Android.
 # The last one has scroll bars that always show, as on a Mac with a mouse (and as on GitHub): they take room from the page.
 #   tests/screens/mac.sh [only]     (a part of a test's name)
 # KHANA_TEST_SHOTS=folder: a picture of each screen that failed. KHANA_TEST_LOG=file: every test's line, with its time.
@@ -20,7 +21,7 @@ for size in "1100 800" "390 844" "844 390"; do
   bars=(); [ "$w" = 844 ] && bars=(-AppleShowScrollBars Always)
   HOME="$W/$w" KHANA_LIBRARY_DIR="$W/$w/Downloads" ./target/release/khana-cli serve $port 2> "$W/$w.serve" & pids+=($!)
   (for _ in $(seq 100); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.1; done
-   "$W/run" "http://127.0.0.1:$port/" tests/screens/screens.js "$w" "$h" "${1:-}" ${bars[@]+"${bars[@]}"}) > "$W/$w.out" 2>&1 & runs+=($!)
+   KHANA_TEST_PDF_VIEW=$((w > 1000)) "$W/run" "http://127.0.0.1:$port/" tests/screens/screens.js "$w" "$h" "${1:-}" ${bars[@]+"${bars[@]}"}) > "$W/$w.out" 2>&1 & runs+=($!)
   port=$((port + 1))
 done
 bad=0

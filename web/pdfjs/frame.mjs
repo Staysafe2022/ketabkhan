@@ -14,7 +14,16 @@ import * as pdfjsLib from "./pdf.mjs";
 
 const BASE = new URL("./", import.meta.url).href;
 pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + "pdf.worker.mjs";
-let doc = null;
+// The reader page gives each PDF a number: here are the open one and, for a moment, the one being opened. (The open one stays until
+// the new one is there: when that cannot be opened, the reader goes on with the book that is on the screen.)
+const docs = new Map();
+let doc = null; // (the one the present request is about)
+async function letGo(pdf) {
+  const old = docs.get(pdf);
+  docs.delete(pdf);
+  // (pdf.js 6: a document is closed through its loading task; the document itself has no destroy)
+  if (old) await old.loadingTask.destroy().catch(() => {});
+}
 
 const IMAGE_OPS = new Set([pdfjsLib.OPS.paintImageXObject, pdfjsLib.OPS.paintInlineImageXObject,
   pdfjsLib.OPS.paintImageMaskXObject, pdfjsLib.OPS.paintImageXObjectRepeat]);
@@ -29,9 +38,8 @@ const MAX_OPS_FOR_RULES = 200000;
 // (a phone has less memory)
 const MAX_IMAGE_PIXELS = (/Android|iPhone|iPad/.test(navigator.userAgent) ? 64 : 160) * 1024 * 1024;
 
-async function open(bytes, requestId) {
-  // (pdf.js 6: a document is closed through its loading task; the document itself has no destroy)
-  if (doc) { const old = doc; doc = null; await old.loadingTask.destroy().catch(() => {}); }
+async function open(bytes, requestId, pdf, keep) {
+  for (const k of [...docs.keys()]) if (k !== keep) await letGo(k);
   const task = pdfjsLib.getDocument({
     data: new Uint8Array(bytes),
     isEvalSupported: false, enableXfa: false, enableScripting: false, enablePermissions: false,
@@ -51,18 +59,20 @@ async function open(bytes, requestId) {
       if (value == null) { cancelled = true; task.destroy().catch(() => {}); } else update(value);
     });
   };
+  let next;
   try {
-    doc = await task.promise;
+    next = await task.promise;
   } catch (err) {
+    await task.destroy().catch(() => {});
     throw new Error(cancelled ? "password cancelled" : String((err && err.message) || err));
   }
-  if (doc.numPages > MAX_PDF_PAGES) {
-    const tooMany = doc.numPages;
-    const old = doc; doc = null;
-    await old.loadingTask.destroy().catch(() => {});
+  docs.set(pdf, next);
+  if (next.numPages > MAX_PDF_PAGES) {
+    const tooMany = next.numPages;
+    await letGo(pdf);
     throw new Error(`این PDF خیلی بزرگ است (${tooMany} صفحه؛ حداکثر ${MAX_PDF_PAGES} صفحه).`);
   }
-  return { pages: doc.numPages };
+  return { pages: next.numPages };
 }
 
 // a page's text: [text, x0, top, x1, bottom, size, rtl, end of line] per piece, in the page's
@@ -310,7 +320,9 @@ function handle(m) {
   work = work.catch(() => {}).then(async () => {
     const reply = (data, transfer) => send({ id: m.id, ok: true, data }, transfer);
     try {
-      if (m.op === "open") reply(await open(m.data, m.id));
+      doc = docs.get(m.pdf) || null;
+      if (m.op === "open") reply(await open(m.data, m.id, m.pdf, m.keep));
+      else if (m.op === "close") { await letGo(m.pdf); reply({}); }
       else if (!doc) throw new Error("no document");
       else if (m.op === "text") reply(await text(m.n));
       else if (m.op === "render") reply(await render(m.n, m.width));
@@ -329,7 +341,7 @@ if (BRIDGE) {
       try {
         const m = await (await fetch(`${VIEW}next?s=${session}`)).json();
         if (!m.op) continue;
-        if (m.op === "open") m.data = await (await fetch(`${VIEW}bytes`)).arrayBuffer();
+        if (m.op === "open") m.data = await (await fetch(`${VIEW}bytes?s=${session}`)).arrayBuffer();
         handle(m); // (not awaited: the password for a PDF being opened comes as the next job)
       } catch (e) {
         await new Promise(r => setTimeout(r, 500));

@@ -301,7 +301,7 @@ pub fn run() {
                 let _ = pdfview.load_url(PDF_URL);
             }
             Event::UserEvent(UserEvent::ResetPdf) => {
-                bridge.reset();
+                bridge.renew();
                 let _ = pdfview.load_url(PDF_URL);
             }
             // (Finder's «Open With», a file dropped on the Dock icon, `open -a`: only a file of this Mac, never a web address)

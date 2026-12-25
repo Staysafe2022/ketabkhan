@@ -585,10 +585,12 @@ fn serve(port: u16) {
     use std::io::{BufRead, BufReader, Read, Write};
     let app = std::sync::Arc::new(khana::app::App::new(khana::engines::engines()));
     let web = std::path::PathBuf::from(".").join("web");
+    // (the Mac app's own way to pdf.js, a web view of its own that asks for its jobs: src/mac_main.rs)
+    let bridge = std::sync::Arc::new(khana::pdfview::Bridge::default());
     let l = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
     eprintln!("serving on http://127.0.0.1:{port}/");
     for c in l.incoming().flatten() {
-        let (app, web) = (app.clone(), web.clone());
+        let (app, web, bridge) = (app.clone(), web.clone(), bridge.clone());
         std::thread::spawn(move || {
             let mut r = BufReader::new(c.try_clone().unwrap());
             let mut line = String::new();
@@ -615,8 +617,14 @@ fn serve(port: u16) {
                     Some(b) => khana::app::Reply { status: 200, ctype: "application/octet-stream", body: b, headers: Vec::new() },
                     None => khana::app::Reply { status: 404, ctype: "text/plain", body: Vec::new(), headers: Vec::new() },
                 },
+                None if path.starts_with("/view/") || path == "/api/pdfview" && khana::app::token_ok(token.as_deref(), &app.token) && !app.locked() => {
+                    let q = khana::app::query(&qs);
+                    let (status, ctype, headers, body) = if path == "/api/pdfview" { bridge.call(&q, &body) } else { bridge.view(&method, &path, &q, &body) };
+                    khana::app::Reply { status, ctype, body, headers }
+                }
                 None => app.handle(&method, &path, &qs, token.as_deref(), &body, &web),
             };
+            if method == "POST" && rep.status == 200 && matches!(path.as_str(), "/api/close" | "/api/forget") { bridge.reset(); }
             let mut c = c;
             let mut head = format!("HTTP/1.1 {} X\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n", rep.status, rep.ctype, rep.body.len());
             for (k, v) in &rep.headers { head += &format!("{k}: {v}\r\n"); }

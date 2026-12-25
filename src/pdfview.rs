@@ -21,6 +21,8 @@ struct Inner {
     waiters: HashMap<u64, Sender<Answer>>,
     next_id: u64,
     session: String,
+    /// The page from before the last `reset`, on its way out: it is given no more work.
+    gone: String,
 }
 
 #[derive(Default)]
@@ -49,6 +51,8 @@ impl Bridge {
         let (tx, rx) = channel();
         let id;
         {
+            // (the page's number for the PDF it asks about, and for the open one that stays while another is being opened)
+            let (pdf, keep) = (number(q, "pdf", 1, u32::MAX as u64), number(q, "keep", 1, u32::MAX as u64));
             let mut g = self.lock();
             let job = match op {
                 "open" => {
@@ -59,20 +63,24 @@ impl Bridge {
                         crate::ffi::wipe::vec_u8(&mut old);
                     }
                     g.next_id += 1;
-                    serde_json::json!({"op": "open", "id": g.next_id})
+                    serde_json::json!({"op": "open", "id": g.next_id, "pdf": pdf, "keep": keep})
+                }
+                "outline" | "close" => {
+                    g.next_id += 1;
+                    serde_json::json!({"op": op, "id": g.next_id, "pdf": pdf})
                 }
                 "text" | "render" | "gray" => {
                     let Some(n) = number(q, "n", 1, 1_000_000) else { return plain(400, "bad page") };
                     g.next_id += 1;
                     match op {
-                        "text" => serde_json::json!({"op": "text", "id": g.next_id, "n": n}),
+                        "text" => serde_json::json!({"op": "text", "id": g.next_id, "pdf": pdf, "n": n}),
                         "render" => {
                             let Some(w) = number(q, "width", 1, 20_000) else { return plain(400, "bad width") };
-                            serde_json::json!({"op": "render", "id": g.next_id, "n": n, "width": w})
+                            serde_json::json!({"op": "render", "id": g.next_id, "pdf": pdf, "n": n, "width": w})
                         }
                         _ => {
                             let Some(dpi) = number(q, "dpi", 36, 600) else { return plain(400, "bad dpi") };
-                            serde_json::json!({"op": "gray", "id": g.next_id, "n": n, "dpi": dpi})
+                            serde_json::json!({"op": "gray", "id": g.next_id, "pdf": pdf, "n": n, "dpi": dpi})
                         }
                     }
                 }
@@ -135,15 +143,17 @@ impl Bridge {
                 }
                 let until = Instant::now() + POLL;
                 let mut g = self.lock();
-                if g.session != s {
+                if g.session != s && g.gone != s {
                     g.session = s.clone();
                     self.wake.notify_all();
                 }
                 loop {
                     if g.session != s {
-                        return (200, "application/json", Vec::new(), b"{}".to_vec());
-                    }
-                    if let Some(job) = g.jobs.pop_front() {
+                        // (the page on its way out waits here until the new one has come; it would never answer)
+                        if g.gone != s || !g.session.is_empty() {
+                            return (200, "application/json", Vec::new(), b"{}".to_vec());
+                        }
+                    } else if let Some(job) = g.jobs.pop_front() {
                         return (200, "application/json", Vec::new(), job.into_bytes());
                     }
                     let left = until.saturating_duration_since(Instant::now());
@@ -153,10 +163,13 @@ impl Bridge {
                     g = self.wake.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0;
                 }
             }
-            ("GET", "/view/bytes") => match self.lock().bytes.take() {
-                Some(b) => (200, "application/octet-stream", Vec::new(), b),
-                None => plain(404, ""),
-            },
+            ("GET", "/view/bytes") => {
+                let mut g = self.lock();
+                match if q.get("s").is_some_and(|s| *s == g.session) { g.bytes.take() } else { None } {
+                    Some(b) => (200, "application/octet-stream", Vec::new(), b),
+                    None => plain(404, ""),
+                }
+            }
             ("POST", "/view/reply") => {
                 let kind = match q.get("kind").map(String::as_str) {
                     Some("json") => "json",
@@ -181,8 +194,13 @@ impl Bridge {
         }
     }
 
+    /// «بستن»: nothing of the book stays here, and whoever waits for an answer is told. The page is then loaded anew
+    /// (`renew`); until it has come, a book opened at once waits for it, and is not given to the page from before.
     pub fn reset(&self) {
         let mut g = self.lock();
+        if !g.session.is_empty() {
+            g.gone = std::mem::take(&mut g.session);
+        }
         for (_, tx) in g.waiters.drain() {
             let _ = tx.send(Answer { kind: "error", again: false, body: b"pdf.js stopped".to_vec() });
         }
@@ -192,6 +210,73 @@ impl Bridge {
         if let Some(mut b) = g.bytes.take() {
             crate::ffi::wipe::vec_u8(&mut b);
         }
+    }
+
+    /// Just before the page is loaded anew. A page that has come since the `reset` goes too, with all it was given.
+    pub fn renew(&self) {
+        if !self.lock().session.is_empty() {
+            self.reset();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn q(text: &str) -> HashMap<String, String> {
+        crate::app::query(text)
+    }
+    fn asks(b: &Arc<Bridge>, session: &str) -> std::thread::JoinHandle<Out> {
+        let (b, q) = (b.clone(), q(&format!("s={session}")));
+        std::thread::spawn(move || b.view("GET", "/view/next", &q, b""))
+    }
+    fn opens(b: &Arc<Bridge>, book: &'static [u8]) -> std::thread::JoinHandle<Out> {
+        let b = b.clone();
+        std::thread::spawn(move || b.call(&q("op=open&pdf=7&keep=6"), book))
+    }
+    fn until(b: &Bridge, what: impl Fn(&Inner) -> bool) {
+        for _ in 0..500 {
+            if what(&b.lock()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("it does not come to that");
+    }
+
+    #[test]
+    fn a_book_opened_right_after_closing_waits_for_the_new_page() {
+        let b = Arc::new(Bridge::default());
+        let old = asks(&b, "old");
+        until(&b, |g| g.session == "old");
+        b.reset();
+        let reader = opens(&b, b"%PDF- the second");
+        until(&b, |g| g.jobs.len() == 1);
+        b.renew();
+        assert_eq!(b.lock().jobs.len(), 1, "the book opened between closing and the new page is forgotten");
+        assert_eq!(b.view("GET", "/view/bytes", &q("s=old"), b"").0, 404);
+        let new = asks(&b, "new").join().unwrap();
+        assert_eq!(String::from_utf8(new.3).unwrap(), r#"{"id":1,"keep":6,"op":"open","pdf":7}"#);
+        assert_eq!(old.join().unwrap().3, b"{}", "the page on its way out got the book");
+        assert_eq!(b.view("GET", "/view/bytes", &q("s=new"), b"").3, b"%PDF- the second");
+        assert_eq!(b.view("POST", "/view/reply", &q("id=1&kind=json"), br#"{"pages":3}"#).0, 200);
+        assert_eq!(reader.join().unwrap().3, br#"{"pages":3}"#);
+    }
+
+    #[test]
+    fn nobody_waits_for_a_page_that_is_gone() {
+        let b = Arc::new(Bridge::default());
+        let reader = opens(&b, b"%PDF-");
+        assert!(!asks(&b, "one").join().unwrap().3.is_empty());
+        b.renew(); // (loaded anew while it works)
+        let told = reader.join().unwrap();
+        assert_eq!((told.2[0].1.as_str(), told.3.as_slice()), ("error", &b"pdf.js stopped"[..]));
+        let outline = { let b = b.clone(); std::thread::spawn(move || b.call(&q("op=outline&pdf=7"), b"")) };
+        assert_eq!(asks(&b, "two").join().unwrap().3, br#"{"id":2,"op":"outline","pdf":7}"#);
+        b.reset();
+        assert_eq!(outline.join().unwrap().2[0].1, "error");
     }
 }
 
