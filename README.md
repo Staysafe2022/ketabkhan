@@ -39,6 +39,9 @@ From the **[Releases page](../../releases/latest)**. If your connection is slow 
 - **Android:** an arm64 phone with Android 8 or newer and Android System WebView 133 or newer. Allow installing when Android asks.
   Reading and saving sound go on with the screen off.
   This app (`org.khana.reader.next`) does not take over books or settings from the older `org.khana.reader`.
+- **"File might be harmful" on Android?** This is Chrome's general warning for app files (APK). It does not mean a virus was found.
+  Google may also say that Play Protect "hasn't seen this app before". Download the app only from this GitHub page. If a message
+  names a virus or calls the file dangerous, do not install it, and tell us in [Issues](../../issues).
 - **Windows:** 10 or 11, 64-bit. Unzip the whole folder and start `KetabKhan.exe`. It saves WAV, not MP3.
 
 > **Honestly:** only the Mac app is used every day by a person. The Android app has been tried on one tablet, not yet on a phone;
@@ -104,7 +107,7 @@ to give, give to [GrapheneOS](https://grapheneos.org/donate).
 
 ## راهنمای فارسی
 
-**نسخه‌ی کنونی: ۲٫۰۲** (دسامبر ۲۰۲۶)
+**نسخه‌ی کنونی: ۲٫۰۳** (دسامبر ۲۰۲۶)
 
 ### برنامه چه می‌کند؟
 
@@ -132,6 +135,7 @@ to give, give to [GrapheneOS](https://grapheneos.org/donate).
 
 - **مک:** تراشه‌ی اپل (M1 یا جدیدتر) و macOS 13.4 یا جدیدتر. در نسخه‌ی کامل هر دو فایل را در یک پوشه بگذارید و `.dmg` را باز کنید. بار اول برنامه را باز کنید، بعد **System Settings → Privacy & Security → Open Anyway**.
 - **اندروید:** گوشی arm64 با اندروید ۸ یا بالاتر و Android System WebView نسخه‌ی ۱۳۳ یا جدیدتر. خواندن و ساخت صدا با صفحه‌ی خاموش هم ادامه دارد. کتاب‌ها و تنظیمات برنامه‌ی قدیمی (`org.khana.reader`) خودکار منتقل نمی‌شوند.
+- **اگر هنگام دانلود در اندروید پیام «این فایل ممکن است مضر باشد» را دیدید:** این هشدار عمومی کروم برای فایل‌های برنامه (APK) است و به معنای پیدا شدن ویروس نیست. شاید گوگل هم بگوید که Play Protect این برنامه را پیش از این ندیده است. برنامه را فقط از همین صفحه‌ی گیت‌هاب بگیرید. اگر پیامی نام یک ویروس را آورد یا فایل را خطرناک خواند، آن را نصب نکنید و در [Issues](../../issues) به ما خبر دهید.
 - **ویندوز:** ۱۰ یا ۱۱ (۶۴ بیتی). پوشه را کامل از حالت فشرده درآورید و `KetabKhan.exe` را باز کنید.
 
 > **صادقانه:** فقط نسخه‌ی مک هر روز به دست یک انسان استفاده می‌شود. اندروید روی یک تبلت آزموده شده و نه هنوز روی گوشی؛ ویندوز فقط روی رایانه‌های GitHub اجرا شده است.
