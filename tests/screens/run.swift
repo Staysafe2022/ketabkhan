@@ -12,6 +12,8 @@ guard args.count >= 3, let given = URL(string: args[1]), let text = try? String(
 let url: URL = given, script: String = text
 let width = args.count > 4 ? Double(args[3]) ?? 1100 : 1100, height = args.count > 4 ? Double(args[4]) ?? 800 : 800
 let only = args.count > 5 ? args[5] : ""
+// KHANA_TEST_LETTERS=2: letters twice their size and nothing else, as Android's own setting makes them
+let letters = Double(ProcessInfo.processInfo.environment["KHANA_TEST_LETTERS"] ?? "") ?? 1
 // The Mac app draws PDFs in a web view of their own (src/mac_main.rs); on the other systems it is a frame of the page.
 // KHANA_TEST_PDF_VIEW=1: the Mac's way
 let ownView = ProcessInfo.processInfo.environment["KHANA_TEST_PDF_VIEW"] == "1", pdfPage = URLRequest(url: URL(string: "khanapdf://pdf/pdfjs/frame.html")!)
@@ -70,6 +72,12 @@ final class Runner: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithRe
             typealias F = @convention(c) (AnyObject, Selector, Bool) -> Void
             unsafeBitCast(m, to: F.self)(web, sel, false)
         }
+        if letters != 1 {
+            let zoom = NSSelectorFromString("_setTextZoomFactor:")
+            guard web.responds(to: zoom), let m = web.method(for: zoom) else { print("this system's web view cannot enlarge the letters alone"); exit(2) }
+            typealias F = @convention(c) (AnyObject, Selector, Double) -> Void
+            unsafeBitCast(m, to: F.self)(web, zoom, letters)
+        }
         window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = web
         if ownView {
@@ -96,7 +104,7 @@ final class Runner: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithRe
         guard !ok, let dir = ProcessInfo.processInfo.environment["KHANA_TEST_SHOTS"] else { return done(0, nil) }
         web.takeSnapshot(with: nil) { picture, _ in
             if let t = picture?.tiffRepresentation, let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) {
-                try? png.write(to: URL(fileURLWithPath: "\(dir)/\(Int(width))-\(self.passed + self.failed).png"))
+                try? png.write(to: URL(fileURLWithPath: "\(dir)/\(Int(width))\(letters == 1 ? "" : "-large")-\(self.passed + self.failed).png"))
             }
             done(0, nil)
         }

@@ -30,8 +30,10 @@
         </summary>
         <div class="book-menu">
           <div class="search needs-text">
-            <svg class="search-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.2 4.2"/></g></svg>
-            <input id="q" type="search" placeholder="جست‌وجو در این صفحه…" title="Enter: مورد بعدی" aria-label="جست‌وجو" autocomplete="off" autocorrect="off" spellcheck="false">
+            <span class="search-field">
+              <svg class="search-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.2 4.2"/></g></svg>
+              <input id="q" type="search" placeholder="جست‌وجو در این صفحه…" title="Enter: مورد بعدی" aria-label="جست‌وجو" autocomplete="off" autocorrect="off" spellcheck="false">
+            </span>
             <span class="count" id="count"></span>
             <button type="button" id="bookSearchBtn" class="book-search-btn" aria-haspopup="dialog" aria-controls="bookSearchPanel" title="جست‌وجو در همه‌ی صفحه‌های کتاب (⌘⇧F)">در کل کتاب</button><button type="button" id="tocBtn" class="book-search-btn" aria-haspopup="dialog" aria-controls="tocPanel" title="فهرست فصل‌ها و رفتن به یک صفحه (⌘L، ⌘G)">فهرست</button>
           </div>
@@ -338,9 +340,6 @@
     <div id="bookmarkList" class="bookmark-list" aria-busy="false"></div>
   </div>
 </div>
-
-<button type="button" id="markChip" hidden>نشانه‌گذاری</button>
-<button type="button" id="meanChip" hidden></button>
 
 <!-- a word heard wrong: the last sentences as buttons, one for each word -->
 <div class="panel" id="misPanel" hidden>
@@ -1283,7 +1282,12 @@
 <div class="voicebox" id="voiceStatus" role="status" aria-live="assertive" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
 <div class="sr-only" id="srLive" role="status" aria-live="polite" aria-atomic="true"></div>
-<button type="button" class="primary fixbtn" id="fixWord" hidden></button>
+<!-- what can be done with the word that is chosen: one under the other, or side by side on a low screen -->
+<div class="word-chips">
+  <button type="button" id="meanChip" hidden></button>
+  <button type="button" id="markChip" hidden>نشانه‌گذاری</button>
+  <button type="button" class="primary fixbtn" id="fixWord" hidden></button>
+</div>
 <audio id="audio" preload="auto"></audio>
 
 <!-- the lock screen: over everything while the app is locked (web/lock.js); the app refuses every request meanwhile -->

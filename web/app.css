@@ -85,7 +85,8 @@
   }
   .skip-link {
     position: fixed;
-    top: -100px;
+    top: -60px;
+    transform: translateY(-100%); /* (by its own height: in the largest letters it is taller than any fixed distance, and hung over the settings button) */
     inset-inline-start: 16px;
     z-index: 200;
     padding: 10px 18px;
@@ -96,7 +97,7 @@
     text-decoration: none;
     box-shadow: var(--elev);
   }
-  .skip-link:focus { top: 14px; }
+  .skip-link:focus { top: 14px; transform: none; }
 }
 
 /* --------------------------------------------------------------------------
@@ -1015,11 +1016,13 @@
     gap: 10px;
   }
   .book-menu { width: min(410px, calc(100vw - 20px)); }
-  .book-menu .search {
+  .book-menu .search { flex-wrap: wrap; } /* (large letters: what does not fit beside the field goes under it) */
+  .book-menu .search-field {
     position: relative;
     display: flex;
     align-items: center;
-    width: 100%;
+    flex: 1 1 120px;
+    min-width: 0;
   }
   .book-menu .search .search-ic {
     position: absolute;
@@ -1730,12 +1733,14 @@
   /* Floating PDF zoom menu */
   #zoomMenu {
     position: fixed;
-    z-index: 45;
+    z-index: 60; /* (above the bar at the top, which a small phone's large letters can bring it up to) */
     inset-inline: 0;
     margin-inline: auto;
     width: max-content;
     max-width: calc(100% - 24px);
     bottom: calc(var(--dock-height, 110px) + 26px);
+    max-height: calc(100dvh - var(--dock-height, 110px) - 38px);
+    overflow-y: auto;
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
@@ -1783,10 +1788,14 @@
     margin: 0 auto;
     width: max-content;
     max-width: min(520px, calc(100% - 32px));
+    /* (very large letters: a long message begins on the screen, and a finger brings the rest) */
+    max-height: calc(100dvh - var(--dock-height, 24px) - 36px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: var(--ink);
     color: var(--paper);
     padding: 10px 20px;
-    border-radius: var(--r-pill);
+    border-radius: 26px;
     font-size: calc(14.5px * var(--ui-scale));
     font-weight: 500;
     box-shadow: var(--elev);
@@ -1817,12 +1826,6 @@
   }
 
   .fixbtn {
-    position: fixed;
-    z-index: 55;
-    inset-inline: 0;
-    bottom: calc(var(--dock-height, 24px) + 22px);
-    margin: 0 auto;
-    width: max-content;
     border-radius: var(--r-pill);
     box-shadow: var(--elev);
   }
@@ -3044,7 +3047,7 @@
     z-index: 12000;
     display: grid;
     place-items: center;
-    padding: 20px;
+    padding: 12px 20px;
     background: var(--shade);
     -webkit-backdrop-filter: blur(6px);
     backdrop-filter: blur(6px);
@@ -3056,11 +3059,14 @@
     border-radius: var(--r-l);
     box-shadow: var(--elev);
     padding: 22px;
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 16px;
+    max-block-size: calc(var(--visual-height, 100dvh) - 24px);
   }
-  .confirm-box p { margin: 0; font-size: calc(15.5px * var(--ui-scale)); line-height: 1.85; }
-  .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
+  /* (large letters on a phone on its side: the question scrolls, and its two buttons stay in sight) */
+  .confirm-box p { flex: 0 1 auto; margin: 0; font-size: calc(15.5px * var(--ui-scale)); line-height: 1.85; overflow-y: auto; }
+  .confirm-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 
   /* Full-Screen App Lock */
   #lockScreen {
@@ -3068,12 +3074,14 @@
     inset: 0;
     z-index: 10000;
     display: flex;
-    align-items: center;
-    justify-content: center;
+    overflow-y: auto; /* (a phone on its side, large letters, an open keyboard: every part of it can be reached) */
+    overscroll-behavior: contain;
     padding: 20px;
     background: var(--canvas-bg, var(--paper));
   }
   #lockScreen .lockbox {
+    margin: auto;
+    flex: none;
     width: min(400px, 100%);
     background: var(--surface);
     border: var(--bw) solid var(--line);
@@ -3112,6 +3120,19 @@
   }
   #lockScreen summary { font-weight: 600; font-size: calc(14px * var(--ui-scale)); }
   #lockScreen details p { margin: 8px 0 10px; }
+  /* a phone on its side: the password and its button in one row, so both are seen at once */
+  @media (max-height: 520px) {
+    #lockScreen { padding: 10px 20px; }
+    #lockScreen .lockbox { width: min(600px, 100%); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; padding: 12px 18px; }
+    #lockScreen .lockbox > * { grid-column: 1 / -1; }
+    #lockScreen .lockmark { display: none; }
+    #lockScreen h2 { line-height: 1.5; }
+    #lockScreen #lockPw { grid-column: 1; }
+    #lockScreen #lockGo { grid-column: 2; }
+    #lockScreen #lockErr { order: 1; min-height: 0; }
+    #lockScreen #lockUpgrade { order: 2; }
+    #lockScreen #lockForgot { order: 3; }
+  }
   body.locked > :not(#lockScreen):not(script):not(.confirm-back) {
     visibility: hidden !important;
   }
@@ -3957,7 +3978,8 @@ body:not(.has-doc) #moreTools > summary { padding: 0 !important; width: 44px !im
 :root:not([data-lowvision="1"]):not([data-theme="black"]):not([data-theme="blackyellow"]) .bar .top #lowVisionTop .lowvision-glyph {
   display: grid;
   place-items: center;
-  inline-size: 37px;
+  min-inline-size: 37px; /* (as wide as its letters when Android's own letters are very large) */
+  padding-inline: 4px;
   block-size: 37px;
   border-radius: 9px;
   background: var(--tile-face);
@@ -4001,7 +4023,7 @@ html:not([data-lowvision="1"]):root[data-theme="glassdark"] :is(.more-menu, .boo
 
 #sleepMenu {
   position: fixed;
-  z-index: 45;
+  z-index: 60;
   inset-inline: 0;
   margin-inline: auto;
   width: max-content;
@@ -4080,9 +4102,11 @@ html:not([data-lowvision="1"]):root[data-theme="glassdark"] :is(.more-menu, .boo
 .marks-list .mark-go { text-align: start; }
 .marks-list .mark-del { min-width: 48px; font-size: calc(20px * var(--ui-scale, 1)); }
 .marks-list textarea { grid-column: 1 / -1; width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
-#markChip { position: fixed; inset-inline-start: 50%; transform: translateX(50%); bottom: 180px; z-index: 40; min-height: 44px; padding-inline: 20px; }
-#markChip[hidden], #meanChip[hidden] { display: none; }
-#meanChip { position: fixed; inset-inline-start: 50%; transform: translateX(50%); bottom: 236px; z-index: 40; min-height: 44px; max-width: calc(100vw - 24px); padding-inline: 20px; }
+/* the buttons over a chosen word, above the player: they never lie on each other, whatever the size of the letters */
+.word-chips { position: fixed; z-index: 55; inset-inline: 12px; bottom: calc(var(--dock-height, 24px) + 22px); display: flex; flex-direction: column; align-items: center; gap: 12px; pointer-events: none; }
+.word-chips > button { pointer-events: auto; min-height: 44px; max-width: 100%; padding-inline: 20px; }
+.word-chips > button[hidden] { display: none; }
+@media (max-height: 480px) { .word-chips { flex-flow: row wrap-reverse; justify-content: center; gap: 8px; bottom: calc(var(--dock-height, 24px) + 14px); } }
 /* ---- the words of the page: a line of dots under one with a meaning, a wave under a doubtful one of a scan ---- */
 .text .w.hard { text-decoration: underline dotted var(--lapis); text-decoration-thickness: 2px; text-underline-offset: .32em; }
 .text .w.doubt { text-decoration: underline wavy #C2410C; text-decoration-thickness: 1.5px; text-underline-offset: .32em; }
@@ -4400,6 +4424,11 @@ body.has-doc .bar .top #bookTools > summary { display: flex; min-height: 48px; }
   bottom: calc(8px + env(safe-area-inset-bottom, 0px));
   margin-inline: auto;
   max-width: 560px;
+  /* (very large letters, or a phone on its side: it ends under the bar above, and its panel gives way and scrolls) */
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-block-size: calc(var(--visual-height, 100dvh) - var(--bar-height, 76px) - 16px - env(safe-area-inset-bottom, 0px));
   padding: 6px;
   background: var(--dock-bg);
   -webkit-backdrop-filter: var(--blur);
@@ -4410,6 +4439,7 @@ body.has-doc .bar .top #bookTools > summary { display: flex; min-height: 48px; }
 }
 body:not(.has-doc) .dock { display: none !important; }
 .dock .dock-main {
+  flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) 48px minmax(0, 1.4fr) 48px minmax(0, 1.15fr);
   align-items: stretch;
@@ -4448,12 +4478,15 @@ body:not(.is-reading) .dock .when-reading, body.is-reading .dock .when-still { d
 .dock.dock-tall #play { grid-row: 1; grid-column: 1 / -1; flex-direction: row; gap: 8px; }
 
 .dock-panel {
+  flex: 0 1 auto;
+  min-block-size: 90px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content; /* (a row is never lower than what is in it) */
   gap: 4px;
   padding: 6px 8px 10px;
   margin-block-end: 6px;
   border-block-end: 1px solid var(--line);
-  max-block-size: max(120px, calc(var(--visual-height, 100dvh) - 190px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -4469,9 +4502,9 @@ body:not(.is-reading) .dp-reading { display: none; }
 .dock-panel button:disabled { opacity: .45; }
 .dock-panel #pageInput { inline-size: calc(5ch + 14px); min-inline-size: 54px; min-block-size: 48px; padding-inline: 5px; text-align: center; font-weight: 700; }
 .dock-panel .pg-of { font-size: calc(14px * var(--ui-scale)); color: var(--muted); padding-inline: 4px; white-space: nowrap; }
-.dock-panel .speedctl { display: inline-flex; direction: ltr; gap: 4px; }
+.dock-panel .speedctl { display: inline-flex; direction: ltr; gap: 4px; min-inline-size: 0; max-inline-size: 100%; }
 .dock-panel .speedctl button { font-size: calc(17px * var(--ui-scale)); font-weight: 700; border-radius: 14px; background: var(--tone); border-color: transparent; box-shadow: none; font-variant-numeric: tabular-nums; }
-.dock-panel #speedChip { min-inline-size: 4.6em; }
+.dock-panel #speedChip { min-inline-size: min(4.6em, 40vw); }
 .dock-panel #speedChip.changed { color: var(--lapis); }
 .dock-panel .quick-voice { flex: 1 1 0; min-inline-size: min(100%, calc(210px * var(--ui-scale))); justify-content: flex-end; }
 .dock-panel :is(#dockVoiceBtn, #sleepBtn, #stop) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 6px 12px; border-radius: 14px; background: var(--tone); border-color: transparent; box-shadow: none; font-size: calc(14px * var(--ui-scale)); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -4485,13 +4518,13 @@ html:is([data-lowvision="1"], [data-theme="black"], [data-theme="blackyellow"]) 
 @media (orientation: landscape) and (max-height: 520px) {
   .dock { max-width: 780px; border-radius: 18px; padding: 4px; }
   .dock .dock-main > button { flex-direction: row; gap: 6px; min-block-size: 46px; border-radius: 14px; }
-  .dock-panel { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 24px; max-block-size: max(110px, calc(var(--visual-height, 100dvh) - 130px)); }
+  .dock:not(.dock-tall) .dock-panel { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 24px; }
   .dock-panel .book-time { grid-column: 1 / -1; }
 }
 
 /* ---- the top of an open book: its name, and three buttons of one kind, each with its word ---- */
 body.has-doc .bar .top { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; }
-body.has-doc .bar .brand { flex: 1 1 0; min-inline-size: 0; margin: 0; gap: 8px; }
+body.has-doc .bar .brand { flex: 1 1 0; min-inline-size: 0; margin: 0; gap: 8px; clip-path: inset(-12px -12px -12px 0); } /* (very large letters: the icon gives way, it does not lie under the buttons) */
 body.has-doc .bar .brand-copy { display: block; min-inline-size: 0; }
 body.has-doc .bar .brand-copy .logo { display: none; }
 body.has-doc .bar .brand-copy .file:not(:empty) { display: block; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(16px * var(--ui-scale)); font-weight: 700; color: var(--ink); }
@@ -4512,8 +4545,8 @@ html:root[data-icons] body.has-doc .bar .top :is(#closeDocBtn, #lowVisionTop:not
   overflow: visible;
   border-radius: 14px;
 }
-html:root[data-icons] body.has-doc .bar .top :is(.top-mini-label, .lowvision-top-label) { display: block; font-size: calc(13px * var(--ui-scale)); font-weight: 600; line-height: 1.35; white-space: nowrap; }
-html:root[data-icons] body.has-doc .bar .top #lowVisionTop .lowvision-glyph { display: grid; place-items: center; inline-size: 37px; block-size: 37px; }
+html:root[data-icons] body.has-doc .bar .top :is(.top-mini-label, .lowvision-top-label) { display: block; font-size: min(calc(13px * var(--ui-scale)), 4.9vw); font-weight: 600; line-height: 1.35; white-space: nowrap; }
+html:root[data-icons] body.has-doc .bar .top #lowVisionTop .lowvision-glyph { display: grid; place-items: center; min-inline-size: 37px; block-size: 37px; }
 body.has-doc .bar .top > details { flex: none; }
 /* a phone on its side has little height: the words beside the pictures */
 @media (orientation: landscape) and (max-height: 520px) {

@@ -354,7 +354,7 @@ window.runScreenTests = async function (options = {}) {
     const bar = [...el("dockMain").children], row = () => bar.filter(shown), cut = () => row().filter(b => b.scrollWidth > b.clientWidth + 1).map(nameOf).join(", ");
     same(row().map(b => b.id).join(), "quickPage,barPrev,play,barNext,dockMore", "the buttons");
     row().forEach(b => { const r = b.getBoundingClientRect(); check(r.width >= 44 && r.height >= 44, nameOf(b) + " is small"); check((b.getAttribute("aria-label") || "").length > 3, b.id + " has no name for a screen reader"); });
-    check(el("docTools").getBoundingClientRect().height < 80 * Math.max(1, S.settings.uiScale || 1) || phone, "the bar is tall"); same(cut(), "", "cut words");
+    check(el("docTools").getBoundingClientRect().height < 80 * Math.max(1, S.settings.uiScale || 1) * letters() || phone, "the bar is tall"); same(cut(), "", "cut words");
     await tap("barNext"); await until(() => S.page === 2, "page 2"); await tap("barPrev"); await until(() => S.page === 1, "page 1");
     for (const [id, close] of [["quickPage", () => khanaBack()], ["dockMore", () => { key("Escape"); return true; }]]) {
       await tap(id); await until(() => shown(el("dockPanel")), "the panel"); same(el(id).getAttribute("aria-expanded"), "true", id);
@@ -373,11 +373,16 @@ window.runScreenTests = async function (options = {}) {
     tops.forEach(b => { check(!reach(b), reach(b)); check(shown(b.querySelector(".top-mini-label")), nameOf(b) + " has no word"); });
     const y = tops.map(b => Math.round(b.querySelector(".top-mini-label").getBoundingClientRect().top)); check(Math.max(...y) - Math.min(...y) <= 1, "the words are not in one line: " + y);
     check(shown(el("fileName")) && !/\.txt/.test(el("fileName").textContent), "the name: " + el("fileName").textContent);
-    await menu("moreTools"); check(!reach(el("openFileBtn")), "another book: " + reach(el("openFileBtn")));
+    await menu("moreTools"); el("toast").hidden = true; check(!reach(el("openFileBtn")), "another book: " + reach(el("openFileBtn")));
     khanaBack();
   });
   // a menu or a panel that is open: as wide as its buttons need, all of it on the screen, no button cut off or lying on another
-  function wholeMenu(box, what) {
+  async function wholeMenu(box, what) {
+    let bad = [];
+    for (let k = 0; k < 20; k++) { bad = notWhole(box, what); if (!bad.length) return; await wait(60); } // (the bar above it may just have grown)
+    check(false, what + ": " + bad.slice(0, 5).join("; "));
+  }
+  function notWhole(box, what) {
     const r = box.getBoundingClientRect(), bad = [];
     if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1) bad.push(`it goes off the screen: ${[r.left, r.top, r.right, r.bottom].map(Math.round)} of ${innerWidth}×${innerHeight}`);
     if (box.scrollWidth > box.clientWidth + 2) bad.push(`it is ${box.scrollWidth} wide in ${box.clientWidth}`);
@@ -387,28 +392,56 @@ window.runScreenTests = async function (options = {}) {
       const q = b.getBoundingClientRect();
       if (q.left < r.left - 1 || q.right > r.right + 1) bad.push(nameOf(b) + " is cut at the side");
       if (b.tagName === "BUTTON" && b.scrollWidth > b.clientWidth + 3) bad.push(nameOf(b) + " is too narrow for its words");
-      for (const c of all.slice(i + 1)) { const p = c.getBoundingClientRect(); if (!b.contains(c) && Math.min(q.right, p.right) - Math.max(q.left, p.left) > 3 && Math.min(q.bottom, p.bottom) - Math.max(q.top, p.top) > 3 && !b.closest(".search") && !c.closest(".search")) bad.push(nameOf(b) + " lies on " + nameOf(c)); }
+      for (const c of all.slice(i + 1)) { const p = c.getBoundingClientRect(); if (!b.contains(c) && Math.min(q.right, p.right) - Math.max(q.left, p.left) > 3 && Math.min(q.bottom, p.bottom) - Math.max(q.top, p.top) > 3) bad.push(nameOf(b) + " lies on " + nameOf(c)); }
     });
-    check(!bad.length, what + ": " + bad.slice(0, 5).join("; "));
+    return bad;
   }
+  const letterSizes = [["usual letters", async () => {}], ["large letters", on => setSetting("uiScale", on ? 1.5 : 1)], ["poor sight", async on => { if (on !== !!S.settings.lowVision) toggleLowVision(); }]];
   test("each menu opens whole on the screen: without a book and with one, in letters of every size", async () => {
-    const sizes = [["usual letters", async () => {}], ["large letters", on => setSetting("uiScale", on ? 1.5 : 1)], ["poor sight", async on => { if (on !== !!S.settings.lowVision) toggleLowVision(); }]];
     for (const withBook of [false, true]) {
       if (withBook) await book(3); else await home();
-      for (const [size, turn] of sizes) {
+      for (const [size, turn] of letterSizes) {
         await turn(true); applySettings(); await wait(80); const where = `${size}, ${withBook ? "a book open" : "no book"}`;
         try {
           for (const id of ["moreTools", "bookTools"]) {
             if (!shown(el(id).querySelector("summary"))) continue;
-            await menu(id); await wait(60); wholeMenu(el(id).querySelector(".more-menu, .book-menu"), `${id} (${where})`); khanaBack(); await until(() => !el(id).open, id + " shuts");
+            await menu(id); await wait(60); await wholeMenu(el(id).querySelector(".more-menu, .book-menu"), `${id} (${where})`); khanaBack(); await until(() => !el(id).open, id + " shuts");
           }
+          const answer = askConfirm("همه‌ی ویرایش‌ها، صدای شما، تنظیمات، اصلاح‌های تلفظ و کتاب‌های اخیر از این دستگاه پاک شود؟ اگر قفل برنامه روشن باشد، خاموش هم می‌شود. این کار برگشت ندارد.");
+          await wait(60); await wholeMenu(document.querySelector(".confirm-box"), `a question (${where})`); await tap(document.querySelector(".confirm-no")); same(await answer, false, "the answer «انصراف»");
           if (withBook) {
-            await tap("dockMore"); await until(() => shown(el("dockPanel")), "the panel"); await wait(60); wholeMenu(el("dockPanel"), `the reading bar's panel (${where})`);
-            await tap("sleepBtn"); await until(() => shown(el("sleepMenu")), "the sleep menu"); await wait(60); wholeMenu(el("sleepMenu"), `the sleep timer's menu (${where})`); khanaBack(); await until(() => !shown(el("sleepMenu")), "the sleep menu shuts");
+            await tap("dockMore"); await until(() => shown(el("dockPanel")), "the panel"); await wait(60); await wholeMenu(el("dockPanel"), `the reading bar's panel (${where})`);
+            await tap("sleepBtn"); await until(() => shown(el("sleepMenu")), "the sleep menu"); await wait(60); await wholeMenu(el("sleepMenu"), `the sleep timer's menu (${where})`); khanaBack(); await until(() => !shown(el("sleepMenu")), "the sleep menu shuts");
           }
         } finally { for (let k = 0; k < 4 && khanaBack(); k++) await wait(20); await turn(false); applySettings(); }
       }
     }
+  });
+  test("the buttons over a chosen word lie beside each other, and the keyboard's link stays out of sight, in letters of every size", async () => {
+    await book(3); await until(() => document.querySelector("#textView .w") && pageWords.key === wordsKey(), "its words"); const known = pageWords.hard;
+    for (const [size, turn] of letterSizes) {
+      await turn(true); applySettings(); await wait(80);
+      try {
+        const link = el("skipContent").getBoundingClientRect(); check(link.height > 20 && link.bottom < -10, `the link hangs into the screen (${size}): ${Math.round(link.top)} to ${Math.round(link.bottom)}`);
+        // (a page whose window is not in front, as on the Mac here, has no keyboard to come to it)
+        el("skipContent").focus(); if (el("skipContent").matches(":focus")) await until(() => { const r = el("skipContent").getBoundingClientRect(); return r.top >= 0 && r.bottom < innerHeight && r.left >= 0 && r.right <= innerWidth; }, `the link shows itself when the keyboard comes to it (${size})`, 3000); el("skipContent").blur();
+        const word = [...document.querySelectorAll("#textView .w")].find(w => stripWordPunct(w.textContent).length > 3), bare = stripWordPunct(word.textContent); pageWords.hard = [...known, { p: -1, s: -1, word: bare, shown: bare }];
+        getSelection().removeAllRanges(); await wait(300); const all = document.createRange(); all.selectNodeContents(word); getSelection().addRange(all);
+        await until(() => ["meanChip", "markChip", "fixWord"].every(id => shown(el(id))), `the three buttons (${size})`); await wholeMenu(document.querySelector(".word-chips"), `the buttons over a word (${size})`);
+      } finally { pageWords.hard = known; getSelection().removeAllRanges(); await turn(false); applySettings(); }
+    }
+  });
+  test("the sentence in large letters at the top follows the word being read, however long the sentence is", async () => {
+    await book(3); await setSetting("captionOn", true); applySettings(); const c = el("caption");
+    try {
+      const words = [...document.querySelectorAll("#textView .w")].slice(0, 120); check(words.length > 60, "too few words: " + words.length);
+      showCaption(words); await wait(60); check(shown(c) && c.scrollHeight > c.clientHeight + 20, "the sentence fits its box: nothing to follow");
+      const box = c.getBoundingClientRect(), bar = document.querySelector("header.bar").getBoundingClientRect(); check(box.top >= bar.bottom - 2, "it is under the top bar");
+      for (const k of [0, 25, 60, words.length - 1, 3]) {
+        followCaption(k); const w = c.children[k].getBoundingClientRect(); same(c.children[k].textContent, words[k].textContent, "word " + k);
+        check(w.top >= box.top - 1 && w.bottom <= box.bottom + 1, `word ${k} is out of sight: ${Math.round(w.top)}–${Math.round(w.bottom)} in ${Math.round(box.top)}–${Math.round(box.bottom)}`);
+      }
+    } finally { c.hidden = true; await setSetting("captionOn", false); applySettings(); }
   });
   test("the last line of a page is not under the player", async () => {
     await book(3);
@@ -843,6 +876,10 @@ window.runScreenTests = async function (options = {}) {
     await tap("lockNow"); await until(() => document.body.classList.contains("locked") && shown(el("lockPw")), "the lock screen");
     let refused = false; try { const r = await fetch("/api/init", { headers: { "X-Khana-Token": TOKEN } }); refused = r.status === 423; } catch (e) {} check(refused, "the app still answers while locked");
     check(!reach(el("lockGo")), "the unlock button: " + reach(el("lockGo")));
+    // (each part of the lock can be reached, with «forgot» open too, on a phone held sideways and in large letters)
+    el("lockForgot").open = true;
+    for (const id of ["lockReset", "lockTitle", "lockPw", "lockGo"]) { el(id).scrollIntoView({ block: "center" }); await wait(30); check(!reach(el(id)), "the lock's " + id + " cannot be reached: " + reach(el(id))); }
+    el("lockForgot").open = false;
     await wait(400); same(left(SECRET).join("; "), "", "what is left of the book under the lock");
     el("lockPw").value = "wrong"; await tap("lockGo"); await until(() => el("lockErr").textContent, "«wrong»", 30000); check(document.body.classList.contains("locked"), "a wrong password opens it");
     await until(async () => { el("lockPw").value = "test-only-123"; if (!el("lockGo").disabled) el("lockGo").click(); await wait(700); return !document.body.classList.contains("locked"); }, "the right password", 40000);

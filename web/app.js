@@ -4973,7 +4973,7 @@ function tick(run) {
     if (reader.shownWord) reader.shownWord.classList.remove("now");
     cur.classList.add("now");
     reader.shownWord = cur;
-    placeLineFocus(cur);
+    placeLineFocus(cur); followCaption(curIdx);
     if (S.view === "text") {
       const r = cur.getBoundingClientRect(), top = $("textView").closest("main").getBoundingClientRect().top;
       // (the floating player sits over the bottom of the window: the word is followed before it goes under the player, not 80% down)
@@ -4993,10 +4993,17 @@ function tick(run) {
 function showCaption(words) {
   if (!S.settings.captionOn) return;
   const c = $("caption"), t = words.map(w => w.textContent).join(" ");
-  if (c.textContent !== t) c.textContent = t;
-  c.hidden = false;
+  if (c.textContent !== t) c.replaceChildren(...words.flatMap((w, k) => [k ? " " : "", Object.assign(document.createElement("span"), { textContent: w.textContent })]));
+  c.hidden = false; c.scrollTop = 0;
   const bar = document.querySelector(".bar");
   c.style.top = (bar ? Math.round(bar.getBoundingClientRect().bottom) : 0) + "px"; // under the top bar, never behind it
+}
+// (a sentence longer than its box: the line being read comes to the top of it)
+function followCaption(k) {
+  const c = $("caption"), w = !c.hidden && c.children[k];
+  if (!w) return;
+  const at = w.getBoundingClientRect(), box = c.getBoundingClientRect(), pad = 14;
+  if (at.bottom > box.bottom - 4 || at.top < box.top) c.scrollTop += at.top - box.top - pad;
 }
 function clearReadingMarks() {
   document.querySelectorAll(".text .sent, .text .now").forEach(w => w.classList.remove("sent", "now"));
@@ -5912,7 +5919,7 @@ function toast(msg, onTap = null) {
   t.textContent = msg;
   t.dataset.at = performance.now();
   t.classList.toggle("clickable", typeof onTap === "function");
-  t.hidden = false;
+  t.hidden = false; t.scrollTop = 0;
   clearTimeout(toastT);
   const ms = Math.max(6000, 2500 + String(msg).length * 70) * (S.settings && S.settings.lowVision ? 2 : 1);
   t.onclick = () => {
