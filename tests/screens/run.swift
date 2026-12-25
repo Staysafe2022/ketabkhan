@@ -119,7 +119,8 @@ final class Runner: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithRe
         w.evaluateJavaScript(script + "\n;0") { _, e in
             if let e { print("the tests do not load: \(e)"); exit(2) }
             w.callAsyncJavaScript("""
-            for (let k = 0; k < 200 && !document.getElementById("aboutVersion").textContent; k++) await new Promise(r => setTimeout(r, 50));
+            // (the page has started, and knows whether another app has handed it a file: until then it opens no other)
+            for (let k = 0; k < 2400 && !(document.getElementById("aboutVersion").textContent && opened.started && !opened.busy); k++) await new Promise(r => setTimeout(r, 50));
             await runScreenTests({ only, log: r => webkit.messageHandlers.told.postMessage(r) });
             return 1;
             """, arguments: ["only": only], in: nil, in: .page) { r in
