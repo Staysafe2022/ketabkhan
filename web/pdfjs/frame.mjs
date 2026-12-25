@@ -13,7 +13,11 @@ try { if (navigator.sendBeacon) Object.defineProperty(navigator, "sendBeacon", {
 import * as pdfjsLib from "./pdf.mjs";
 
 const BASE = new URL("./", import.meta.url).href;
-pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + "pdf.worker.mjs";
+// A sandboxed frame has no origin, and the browser refuses it a worker by address: pdf.js then worked in the page's own thread, and
+// the whole page stood still while a picture was decoded (a second for a JPEG 2000 scan). A worker from the frame's own words is
+// allowed. (On the Mac pdf.js has a web view with an origin.) «export»: what pdf.js looks for should the worker not start after all.
+pdfjsLib.GlobalWorkerOptions.workerSrc = self.origin !== "null" ? BASE + "pdf.worker.mjs"
+  : URL.createObjectURL(new Blob([`export * from ${JSON.stringify(BASE + "pdf.worker.mjs")};`], { type: "text/javascript" }));
 // The reader page gives each PDF a number: here are the open one and, for a moment, the one being opened. (The open one stays until
 // the new one is there: when that cannot be opened, the reader goes on with the book that is on the screen.)
 const docs = new Map();

@@ -835,10 +835,28 @@ internal class ReadService : Service() {
         }
     }
 
-    /** Waits until what is written has been heard, at most two seconds longer than that takes. */
-    private fun hearOut(r: Run, frames: Long) {
-        val deadline = SystemClock.elapsedRealtime() + (r.trackSecondsAhead() * 1000).toLong() + 2000L
-        while (!r.cancelled && !r.paused && SystemClock.elapsedRealtime() < deadline && (r.head() ?: frames) < frames) Thread.sleep(30)
+    /** Waits until what is written has been heard, a pause meanwhile included; a speaker that stands still for two seconds is not
+     *  waited for. last: nothing more comes. (A speaker told to stop can no longer be paused: a pause in a book's last three seconds
+     *  ended the reading. So it is told only when it does not begin, because so little was written.) */
+    private fun hearOut(r: Run, frames: Long, last: AudioTrack? = null) {
+        var heard = -1L
+        var moved = SystemClock.elapsedRealtime()
+        var told = false
+        while (!r.cancelled) {
+            val head = r.head() ?: return
+            if (head >= frames) return
+            val now = SystemClock.elapsedRealtime()
+            if (r.paused || head != heard) {
+                heard = head
+                moved = now
+            } else if (now - moved > 2000) return
+            else if (last != null && !told && now - moved > 500) {
+                told = true
+                try { r.stopTrack(last) } catch (_: RuntimeException) { return }
+            }
+            r.resumeTrackWithBuffer(true)
+            Thread.sleep(30)
+        }
     }
 
     private fun play(r: Run) {
@@ -928,14 +946,10 @@ internal class ReadService : Service() {
                     if (sound.endOfBook) {
                         while (r.paused && !r.cancelled) Thread.sleep(50)
                         if (r.cancelled) break
-                        r.resumeTrackWithBuffer(true)
-                        if (frames > 0 && !r.paused) {
-                            try {
-                                if (!trackStarted) track.play()
-                                r.stopTrack(track)
-                            } catch (_: RuntimeException) { }
-                            hearOut(r, frames)
-                            if (!r.cancelled && !r.paused) Thread.sleep(700) // (the way to the headphones)
+                        if (frames > 0) {
+                            if (!trackStarted) try { track.play() } catch (_: RuntimeException) { }
+                            hearOut(r, frames, track)
+                            if (!r.cancelled) Thread.sleep(700) // (the way to the headphones)
                         }
                         val goesOn = r.request.optBoolean("autoNext", true)
                         if (goesOn) lastRequest = null
@@ -947,10 +961,7 @@ internal class ReadService : Service() {
                     if (until > 0 && sound.page >= until && sound.para >= 0 && !r.paused) {
                         // the sleep timer's «پایان این فصل»: what is already written is heard to its end, then the reading
                         // pauses where the next chapter begins (and goes on from there)
-                        if (trackStarted && frames > 0) {
-                            r.resumeTrackWithBuffer(true)
-                            hearOut(r, frames)
-                        }
+                        if (trackStarted && frames > 0) hearOut(r, frames)
                         if (r.cancelled) break
                         if (sleepUntilPage == until && !r.paused) {
                             sleepUntilPage = 0

@@ -108,6 +108,9 @@ pub struct Document {
     mt_prefetch: std::sync::atomic::AtomicBool,
     engines: Arc<Engines>,
     pub pdfjs: bool,
+    /// A text, Word or web file: its lines are the writer's own. (In a PDF or a picture a line without a Persian letter is mostly a
+    /// running header, a note in the margin or what OCR made of a picture.)
+    own_lines: bool,
     given: Mutex<HashMap<usize, (Vec<u8>, usize, usize)>>,
     /// The page whose picture OCR is reading now (0: none). Its picture has been given, and is not asked for again.
     being_read: std::sync::atomic::AtomicUsize,
@@ -273,6 +276,7 @@ impl Document {
             mt_prefetch: std::sync::atomic::AtomicBool::new(false),
             engines,
             pdfjs,
+            own_lines: false,
             given: Mutex::new(HashMap::new()),
             being_read: std::sync::atomic::AtomicUsize::new(0),
             picture_cv: std::sync::Condvar::new(),
@@ -686,7 +690,7 @@ impl Document {
         paras.retain(|p| !crate::text::archive_path(p));
         if self.lang() == "fa" {
             paras.retain(|p| rtl(p) || !search(CITATION_LINE, p));
-            if self.lang.lock().unwrap().is_some() {
+            if !self.own_lines && self.lang.lock().unwrap().is_some() {
                 paras.retain(|p| !latin_only_paragraph(p));
             }
             paras.retain(|p| rtl(p) || !(split_ws(p).len() >= 25 || search(r"^\s*(?:Title|Abstract|Keywords|Key words)\s*:", p)));
@@ -1476,7 +1480,11 @@ pub fn open_document(name: &str, data: &[u8], engines: Arc<Engines>) -> Result<A
     if !pages.iter().flatten().any(|p| p.chars().any(char::is_alphanumeric)) {
         return Err("در این فایل متنی پیدا نشد.".into());
     }
-    Ok(Document::new(name, pages, Vec::new(), Vec::new(), engines, None))
+    let mut doc = Document::new(name, pages, Vec::new(), Vec::new(), engines, None);
+    if let Some(d) = Arc::get_mut(&mut doc) {
+        d.own_lines = true;
+    }
+    Ok(doc)
 }
 
 /// Opens user-typed text from "نوشتن متن" verbatim (preserving every line and Finglish text
@@ -1511,6 +1519,7 @@ pub fn open_typed(name: &str, text: &str, finglish: bool, engines: Arc<Engines>)
         mt_prefetch: std::sync::atomic::AtomicBool::new(false),
         engines,
         pdfjs: false,
+        own_lines: true,
         given: Mutex::new(HashMap::new()),
         being_read: std::sync::atomic::AtomicUsize::new(0),
         picture_cv: std::sync::Condvar::new(),
@@ -1604,6 +1613,19 @@ mod picture_tests {
         d.give_picture(4, vec![2; 16], 4, 4);
         assert!(d.page_text(3, Opts::default()).is_empty() && !d.needs_picture(3));
         assert!(!d.page_text(4, Opts::default()).is_empty() && d.needs_picture(5));
+    }
+
+    #[test]
+    fn an_english_line_of_a_persian_text_is_read_and_one_of_a_scan_is_not() {
+        let persian = "این کتاب درباره‌ی تاریخ جنبش کارگری است و در آن از زندگی مردم و از کار و کوشش آنها گفته می‌شود.";
+        let text = format!("{persian}\n\nKnowledge is power.\n\n{persian}");
+        let engines = || Arc::new(Engines { ocr: None, translate: None });
+        let d = open_document("کتاب.txt", text.as_bytes(), engines()).unwrap();
+        assert_eq!(d.lang(), "fa");
+        assert_eq!(d.page_text(1, Opts::default()), [persian, "Knowledge is power.", persian]);
+        // (what recognition makes of a picture's edge is still left out)
+        let d = open_pages("عکس.png", vec![vec![persian.into(), "Knowledge is power.".into(), persian.into()]], engines());
+        assert_eq!(d.page_text(1, Opts::default()), [persian, persian]);
     }
 
     #[test]

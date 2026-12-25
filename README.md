@@ -1,7 +1,7 @@
 # Ketab Khan (کتاب‌خوان)
 
 Reads books aloud in Farsi and translates foreign books into Farsi, entirely on your own device. Free: no account, no ads, no
-tracking and no internet connection. For **Mac, Android and Windows** (Windows is experimental). Current version: **2.03**
+tracking and no internet connection. For **Mac, Android and Windows** (Windows is experimental). Current version: **2.04**
 (December 2026).
 
 <div dir="rtl">
@@ -108,7 +108,7 @@ to give, give to [GrapheneOS](https://grapheneos.org/donate).
 
 ## راهنمای فارسی
 
-**نسخه‌ی کنونی: ۲٫۰۳** (دسامبر ۲۰۲۶)
+**نسخه‌ی کنونی: ۲٫۰۴** (دسامبر ۲۰۲۶)
 
 ### برنامه چه می‌کند؟
 

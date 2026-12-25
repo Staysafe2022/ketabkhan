@@ -232,6 +232,19 @@ def the_end_of_a_book():
 
 
 @test
+def a_pause_in_the_last_words():
+    """a pause in the closing words of a book holds them: they go on afterwards, and only then the reading ends"""
+    page.js("await setSetting('autoPlay',false);await openFile(new File(['باران بند آمد.'],'پایان.txt',{type:'text/plain'}));"
+            "for(let i=0;i<100&&!S.paras.length;i++)await new Promise(r=>setTimeout(r,50));readFrom(0);return 1")
+    until(lambda: (lambda s: s if s.get("phase") == "playing" and s.get("elapsed", 0) > 0.2 else None)(status()), "the voice", 120, 0.1)
+    time.sleep(0.6); page.js("await jpost('/api/read_pause',{paused:true});return 1"); time.sleep(5); s = status()
+    assert s["active"] and s["paused"], "a pause in the last seconds ended the reading"
+    page.js("await jpost('/api/read_pause',{paused:false});return 1"); t = time.time()
+    until(lambda: (lambda x: x["active"] and not x["paused"])(status()), "it goes on", 5, 0.05)
+    until(lambda: not status()["active"], "the end", 15, 0.1); return f"ended {time.time() - t:.1f} s after it went on"
+
+
+@test
 def reading_goes_on_after_a_stop():
     """play on the headphone continues the open book from where it stopped"""
     start_reading(); key("87"); until(lambda: status().get("para", 0) >= 1 and status().get("phase") == "playing", "the second paragraph", 60)

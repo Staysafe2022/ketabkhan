@@ -739,6 +739,29 @@ window.runScreenTests = async function (options = {}) {
     } finally { window.fetch = real; }
   });
 
+  test("a file that takes long to open from the start page can be given up, and another opens after it", async () => {
+    await setSetting("autoPlay", false);
+    const pdf = new File([await (await api("/books/samad-05.pdf")).blob()], "کند.pdf", { type: "application/pdf" }), text = name => new File(["باران بند آمد."], name, { type: "text/plain" }), real = window.fetch;
+    for (const [file, path] of [[pdf, /\/api\/open_layout/], [text("کند.txt"), /\/api\/open\?/]]) {
+      await home(); let go = null; check(!shown(el("openCancel")), "it stands there with nothing being opened");
+      window.fetch = (u, x) => !go && path.test(u) ? new Promise(ok => { go = () => ok(real(u, x)); }) : real(u, x);
+      try {
+        const opening = openFile(file); await until(() => go && shown(el("openCancel")), "the button to give up " + file.name, 30000);
+        el("openCancel").scrollIntoView({ block: "center" }); fits(el("openCancel"), "the button to give up"); await tap("openCancel"); await opening;
+        check(!S.doc && !S.opening && shown(el("welcome")) && !shown(el("openCancel")) && !el("welcomeOpen").disabled, file.name + " is not given up"); check(/لغو/.test(el("toast").textContent), "it says: " + el("toast").textContent);
+        // (the core still makes the first one: the next waits for it, and is the one that stays)
+        const next = openFile(text("بعدی.txt")); await wait(150); go(); await next; await closing; await wait(300);
+        check(S.doc && S.doc.name === "بعدی.txt" && S.paras.length, "the next file is not open"); pageCache.clear(); await loadPage(1); check(/باران/.test(S.paras.join(" ")), "the core has let the next file go: " + el("textView").textContent.slice(0, 90));
+      } finally { window.fetch = real; }
+    }
+  });
+  test("the page goes on while the picture of a JPEG 2000 scan is made", async () => {
+    await home(); await setSetting("autoPlay", false); await openFile(new File([await (await api("/books/samad-34.pdf")).blob()], "اسکن.pdf", { type: "application/pdf" }));
+    let last = performance.now(), longest = 0; const clock = setInterval(() => { const t = performance.now(); longest = Math.max(longest, t - last); last = t; }, 10);
+    try { for (const n of [1, 2, 3, 4]) check((await pdfCall({ op: "render", pdf: S.doc.pdf, n, width: 900 })) instanceof Blob, "page " + n + " is not drawn"); } finally { clearInterval(clock); }
+    check(longest < (document.documentElement.classList.contains("android-reader") ? 900 : 300), `the page stood still for ${Math.round(longest)} ms`);
+  });
+
   /* ---------------- reading aloud ---------------- */
   if (options.reading !== false) test("reading starts, pauses, goes on, moves a sentence and stops", async () => {
     await book(3); setSetting("readAhead", "now"); setSetting("eachPage", false);

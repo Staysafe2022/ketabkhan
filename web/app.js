@@ -2084,12 +2084,13 @@ async function checkImageHeaderPixels(file) {
     if (e && /ناامن/.test(e.message)) throw e;
   }
 }
-async function openImages(files) {
+async function openImages(files, going) {
   // (limits: the pictures are decoded in the page; a huge one is refused before anything is drawn)
   if (files.length > 50) throw new Error("حداکثر ۵۰ تصویر را می‌توان با هم باز کرد.");
   if (files.some(f => f.size > 80 * 1024 * 1024)) throw new Error("یکی از تصویرها خیلی بزرگ است (بیشتر از ۸۰ مگابایت).");
   const pages = [];
   for (let i = 0; i < files.length; i++) {
+    if (!going()) throw new Error(GIVEN_UP);
     note(`در حال خواندن تصویر ${fa(i + 1)} از ${fa(files.length)}…`);
     await checkImageHeaderPixels(files[i]);
     let bmp;
@@ -2124,6 +2125,11 @@ function setOpening(busy) {
   for (const id of ["openFileBtn", "welcomeOpen", "fileInput", "typeBtn", "typeBtn2"]) $(id).disabled = busy;
   $("openFileLabel").textContent = busy ? "در حال باز کردن…" : "باز کردن فایل دیگر";
   $("welcomeOpen").textContent = busy ? "در حال آماده کردن متن…" : "انتخاب متن برای خواندن";
+  if (!busy) {
+    const cancel = $("openCancel"), here = document.activeElement === cancel;
+    cancel.hidden = true; cancel.onclick = null;
+    if (here && !S.doc) $("welcomeOpen").focus();
+  }
   syncWelcomeMedia();
 }
 // One file or text is opened at a time. Two at once took each other's pages away: a help card listened to while a book was still
@@ -2133,6 +2139,24 @@ async function openingAlone(work) {
   if (S.opening) { toast(WAIT_FOR_FILE); return false; }
   setOpening(true);
   try { return await work(); } finally { setOpening(false); }
+}
+// A file that takes long to open from the start page can be given up (with a book open, «بستن» ends it). The core holds one book: one
+// it still makes then is shut as soon as it is there, and the next file waits for that.
+const GIVEN_UP = "باز کردن فایل لغو شد.";
+function openingOrGivenUp(work, stop) {
+  if (S.doc) return work;
+  let timer;
+  return Promise.race([work, new Promise((_, no) => {
+    timer = setTimeout(() => {
+      const cancel = $("openCancel");
+      cancel.onclick = () => {
+        stop();
+        closing = closing.then(() => work).then(d => jpost("/api/close?doc=" + d.id, {})).catch(() => {});
+        no(new Error(GIVEN_UP));
+      };
+      cancel.hidden = false;
+    }, 1000);
+  })]).finally(() => clearTimeout(timer));
 }
 async function verifyFileMagic(file) {
   if (file.size > MAX_UPLOAD_BYTES) throw new Error("فایل خیلی بزرگ است (بیشتر از ۳۰۰ مگابایت).");
@@ -2335,9 +2359,12 @@ async function openFile(file, images) {
     note(`در حال باز کردن «${file.name}»…`);
     if (!images) await verifyFileMagic(file);
     // (a PDF is read by pdf.js in its sandboxed frame; other files by the app)
-    const d = /\.pdf$/i.test(file.name) ? await openWithPdfjs(file)
-      : isImage(file) ? await openImages(images || [file])
-      : await (await api("/api/open?name=" + encodeURIComponent(file.name), { method: "POST", body: await file.arrayBuffer() })).json();
+    const pdf = /\.pdf$/i.test(file.name);
+    let going = true;
+    const d = await openingOrGivenUp(pdf ? openWithPdfjs(file)
+      : isImage(file) ? openImages(images || [file], () => going)
+      : file.arrayBuffer().then(body => api("/api/open?name=" + encodeURIComponent(file.name), { method: "POST", body })).then(r => r.json()),
+    () => { going = false; if (pdf) resetPdfFrame(); });
     if (d.engine !== "pdfjs") resetPdfFrame();
     else if (S.doc) dropPdf(S.doc.pdf);
     if (!images && d.pages > 0) d.placeKey = placeKey(file, d);
