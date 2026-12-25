@@ -654,7 +654,7 @@ window.runScreenTests = async function (options = {}) {
     await home(); await setSetting("autoPlay", false); await setSetting("translate", false);
     const lines = PARA.split(". ").flatMap(s => s.replace(/(.{28}\S*) /g, "$1\n").split("\n")), text = () => S.paras.join(" "), shows = () => el("textView").textContent.slice(0, 90);
     await openFile(await scan(`اسکن ${Date.now()}.pdf`, [1, 2, 3, 4].map(() => [...lines, ...lines, ...lines])));
-    // (a Mac makes its text recognizer ready the first time a new build of the program asks for it: that alone took 50 to 95 seconds)
+    // (a Mac makes its text recognizer ready the first time a new build of the program asks for it: that alone took 50 to 140 seconds)
     await until(() => S.doc && S.doc.pages === 4 && text().includes("پیرمرد"), "the text of its first page", 240000);
     const id = S.doc.id; await givePicture(2); const ahead = jget(`/api/page?doc=${id}&n=2&tr=false`); await wait(40);
     await loadPage(2); check(text().includes("پیرمرد"), "page 2 while it is read ahead: " + shows()); check((await ahead).paragraphs.join(" ").includes("پیرمرد"), "the page read ahead has no text");

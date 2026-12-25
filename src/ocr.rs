@@ -18,9 +18,10 @@ pub struct Line {
     pub bot: f64,
 }
 
+/// The lines Apple's recognizer finds; None when it did not work at all (not: a page without lines)
 #[cfg(target_os = "macos")]
-pub fn vision_lines(gray: &[u8], w: usize, h: usize) -> Vec<Line> {
-    let Some(s) = crate::ffi::vision::recognize(gray, w, h) else { return Vec::new() };
+pub fn vision_lines(gray: &[u8], w: usize, h: usize) -> Option<Vec<Line>> {
+    let s = crate::ffi::vision::recognize(gray, w, h)?;
     let mut out = Vec::new();
     for l in s.lines() {
         let f: Vec<&str> = l.splitn(5, '\t').collect();
@@ -34,7 +35,7 @@ pub fn vision_lines(gray: &[u8], w: usize, h: usize) -> Vec<Line> {
             out.push(Line { t: text, x0: x, x1: x + bw, top: 1.0 - y - bh, bot: 1.0 - y });
         }
     }
-    out
+    Some(out)
 }
 
 
@@ -1118,7 +1119,9 @@ fn read_box_with_margin(gray: &[u8], w: usize, h: usize, l: &Line, include_neigh
 
 #[cfg(target_os = "macos")]
 pub fn ocr_gray_traced(gray: &[u8], w: usize, h: usize, tr: &mut Trace) -> Vec<String> {
-    let mut lines = vision_lines(gray, w, h);
+    // (Apple's recognizer can fail, for one at the first scan after an update of the app, and then for as long as the app runs: the
+    // page is read as on a phone, not shown as one without text)
+    let Some(mut lines) = vision_lines(gray, w, h) else { return ocr_found_lines(gray, w, h, tr) };
     for l in lines.iter_mut() {
         if rtl(&l.t) {
             let read = read_box(gray, w, h, l);
