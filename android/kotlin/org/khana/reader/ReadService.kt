@@ -1101,9 +1101,11 @@ internal class ReadService : Service() {
     private fun begin(q: JSONObject?) {
         duckScale = 1f
         resumeOnFocusGain = false
-        val finishing = cancel(q != null && q.optBoolean("exact"))
-        lastError = ""
+        // (between two readings there is none: the page, which may ask just then, is told that the next one is on its way)
+        changing = true
         try {
+            val finishing = cancel(q != null && q.optBoolean("exact"))
+            lastError = ""
             if (q == null || q.getString("doc").length > 128 || q.getInt("page") < 1 || q.getInt("page") > q.getInt("pages") || q.getInt("pages") > 1000000 ||
                 q.optInt("para") < 0 || q.optInt("start") < 0 || q.getDouble("speed") !in 0.5..2.0) throw Exception("Invalid reading request")
             val r = Run(q)
@@ -1122,6 +1124,8 @@ internal class ReadService : Service() {
             Log.w("KhanaRead", "start error: " + e.javaClass.simpleName)
             lastError = "خواندن شروع نشد. دوباره تلاش کنید."
             end()
+        } finally {
+            changing = false
         }
     }
 
@@ -1160,6 +1164,7 @@ internal class ReadService : Service() {
         private const val SLEEP_REASON = "تایمر خواب: خواندن مکث شد."
 
         @Volatile private var live: ReadService? = null
+        @Volatile private var changing = false
         // (goes up with each stop: a start asked for before it is void)
         private val turn = AtomicInteger()
         @Volatile private var lastError = ""
@@ -1331,7 +1336,7 @@ internal class ReadService : Service() {
             val out = JSONObject()
             try {
                 val active = r != null && !r.cancelled
-                out.put("active", active).put("error", lastError).put("stopReason", lastStopReason)
+                out.put("active", active).put("changing", changing).put("error", lastError).put("stopReason", lastStopReason)
                 val sleepLeft = if (sleepAt > 0) max(0, sleepAt - SystemClock.elapsedRealtime()) else 0
                 out.put("sleepLeft", sleepLeft / 1000.0).put("sleepUntilPage", sleepUntilPage)
                 if (r != null && active) {

@@ -236,7 +236,7 @@ if (window.KHANA_NO_MIC) {
     }
   }
   window.refreshPageLiveHighlight = () => { if (lastPosition && S.view === 'page') highlight(lastPosition); };
-  async function poll(run, waiting = 0) {
+  async function poll(run, waiting = 0, gone = 0) {
     if (reader.run !== run || !reader.active || document.hidden || polling) return;
     polling = true;
     try {
@@ -245,6 +245,8 @@ if (window.KHANA_NO_MIC) {
       if (!pos || !pos.active) {
         if (waiting < 15 && !lastPosition && (!pos || (!pos.error && !pos.stopReason))) { timer = setTimeout(() => poll(run, waiting + 1), 200); return; }
         const error = pos && pos.error, stopReason = pos && pos.stopReason;
+        // (a sentence on or back: for a moment one reading has ended and the next has not begun. So it is asked again before it is believed)
+        if (!error && !stopReason && gone < (pos && pos.changing ? 50 : 1)) { timer = setTimeout(() => poll(run, waiting, gone + 1), 150); return; }
         stopReading(false);
         if (error) toast(error);
         else if (stopReason) {

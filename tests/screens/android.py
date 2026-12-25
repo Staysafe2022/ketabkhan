@@ -251,6 +251,21 @@ def stopped_as_it_starts():
 
 
 @test
+def between_two_sentences():
+    """asked between two sentences, when one reading has ended and the next has not begun, the page goes on; a reading that did end, ends"""
+    start_reading()
+    r = page.js("""const real=window.jget,wait=ms=>new Promise(r=>setTimeout(r,ms));
+        const say=async(n,more)=>{let k=n;window.jget=async u=>u==='/api/read_status'&&k-->0?{active:false,error:'',stopReason:'',sleepLeft:0,sleepUntilPage:0,...more}:real(u);
+          for(let i=0;i<100&&k>0;i++)await wait(50);await wait(600);window.jget=real;return reader.active};
+        try{if(!await say(1,{}))return 'one empty answer stopped it';
+            if(!await say(6,{changing:true}))return 'it did not wait for the next sentence';
+            for(let k=0;k<20;k++){window.skipSentence(1);await wait(130+k*11);if(!reader.active)return 'it stopped by itself after '+(k+1)}
+            await jpost('/api/read_stop',{});await wait(1500);return reader.active?'a reading that ended seems to go on':''}
+        finally{window.jget=real;stopReading()}""")
+    assert not r, r
+
+
+@test
 def open_with():
     """a file from another app: refused while the switch is off, opened when it is on"""
     (TMP / "from another app.txt").write_text("این متن از یک برنامه‌ی دیگر آمده است.", encoding="utf-8")
