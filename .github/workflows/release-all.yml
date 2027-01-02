@@ -1,0 +1,323 @@
+# Builds Ketab Khan packages on GitHub Actions:
+#   - Android native core (libkhana.so) + Kotlin compile check
+#   - macOS   (lite, full)
+#   - Windows (lite, full) with llama.cpp, CFG/CET check, and WebView2 smoke test
+# Run manually from Actions -> Release All Editions -> Run workflow.
+name: Release All Editions
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Upload built packages to an existing release tag"
+        type: boolean
+        default: false
+      tag:
+        description: "Existing GitHub release tag (e.g. v2.05) when release=true"
+        type: string
+        required: false
+        default: ""
+      models_release:
+        description: "Release tag containing bootstrap models/APKs/DMGs (defaults to tag)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  ORT_VERSION: "1.28.0"
+  ORT_SHA512: "2X2D0DH6dEzWfath6I3uzItsPBGxqYlRsPz3OFK7S9Tfk10McWdKGegNjT8KmOAtkSno3yTF9eo43mDvn9salw=="
+  LLAMA_VERSION: "1.2.0"
+  LLAMA_COMMIT: "7b923e60af99239b876f33c192b736623ab573cf"
+
+jobs:
+  android:
+    name: Android Core (${{ matrix.edition }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust Android target
+        run: rustup target add aarch64-linux-android
+
+      - name: Build Android Rust core (libkhana.so)
+        run: |
+          NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang"
+          export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang++"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android26-clang"
+          export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$PWD=/khana"$'\x1f'"--remap-path-prefix=$HOME/.cargo=/cargo"$'\x1f'"--remap-path-prefix=$HOME/.rustup=/rustup"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,relro"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,now"
+          mkdir -p android/build/jniLibs/arm64-v8a
+          # Generate a link-time ELF stub for libvosk.so (ABI-identical DT_NEEDED + PLT entries;
+          # the real zero-telemetry libvosk.so is packaged into the APK at packaging time).
+          cat > /tmp/vosk_stub.c <<'EOF'
+          void vosk_set_log_level(int l) {}
+          void* vosk_model_new(const char* p) { return 0; }
+          void vosk_model_free(void* m) {}
+          int vosk_model_find_word(void* m, const char* w) { return 0; }
+          void* vosk_spk_model_new(const char* p) { return 0; }
+          void vosk_spk_model_free(void* m) {}
+          void* vosk_recognizer_new(void* m, float r) { return 0; }
+          void* vosk_recognizer_new_spk(void* m, float r, void* s) { return 0; }
+          void* vosk_recognizer_new_grm(void* m, float r, const char* g) { return 0; }
+          void vosk_recognizer_set_spk_model(void* rec, void* s) {}
+          void vosk_recognizer_set_grm(void* rec, const char* g) {}
+          void vosk_recognizer_set_max_alternatives(void* rec, int n) {}
+          void vosk_recognizer_set_words(void* rec, int w) {}
+          void vosk_recognizer_set_partial_words(void* rec, int w) {}
+          void vosk_recognizer_set_nlsml(void* rec, int n) {}
+          void vosk_recognizer_set_endpointer_mode(void* rec, int m) {}
+          void vosk_recognizer_set_endpointer_delays(void* rec, float a, float b, float c) {}
+          int vosk_recognizer_accept_waveform(void* rec, const char* d, int l) { return 0; }
+          int vosk_recognizer_accept_waveform_s(void* rec, const short* d, int l) { return 0; }
+          int vosk_recognizer_accept_waveform_f(void* rec, const float* d, int l) { return 0; }
+          const char* vosk_recognizer_result(void* rec) { return ""; }
+          const char* vosk_recognizer_partial_result(void* rec) { return ""; }
+          const char* vosk_recognizer_final_result(void* rec) { return ""; }
+          void vosk_recognizer_reset(void* rec) {}
+          void vosk_recognizer_free(void* rec) {}
+          void vosk_gpu_init(void) {}
+          void vosk_gpu_thread_init(void) {}
+          EOF
+          "$CC_aarch64_linux_android" -shared -Wl,-soname,libvosk.so /tmp/vosk_stub.c -o android/build/jniLibs/arm64-v8a/libvosk.so
+          cargo rustc --locked --release --lib --target aarch64-linux-android --crate-type cdylib
+          mkdir -p dist/android-arm64/jniLibs/arm64-v8a
+          "$NDK_BIN/llvm-strip" --strip-unneeded -o dist/android-arm64/jniLibs/arm64-v8a/libkhana.so target/aarch64-linux-android/release/libkhana.so
+          if LC_ALL=C grep -q -a "$HOME" dist/android-arm64/jniLibs/arm64-v8a/libkhana.so; then
+            echo "Build host path leaked into libkhana.so" >&2
+            exit 1
+          fi
+
+      - name: Compile Kotlin shell (-Werror)
+        run: |
+          mkdir -p dist/android-arm64/classes
+          PLATFORM_JAR=$(ls -1 "$ANDROID_SDK_ROOT"/platforms/android-*/android.jar | tail -n 1)
+          kotlinc -Werror -jvm-target 11 -cp "$PLATFORM_JAR" -d dist/android-arm64/classes android/kotlin
+          zip -rq dist/KetabKhan-Android-arm64-core.zip dist/android-arm64
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-arm64-core
+          path: dist/KetabKhan-Android-arm64-core.zip
+
+  windows:
+    name: Windows (${{ matrix.edition }})
+    runs-on: windows-latest
+    if: inputs.models_release != '' || inputs.tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [lite, full]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: ONNX Runtime for Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ortpkg, ort | Out-Null
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/$env:ORT_VERSION" -OutFile "ortpkg/ort.nupkg.zip"
+          $hash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash "ortpkg/ort.nupkg.zip" -Algorithm SHA512).Hash))
+          if ($hash -cne $env:ORT_SHA512) { throw "ONNX Runtime package checksum mismatch: $hash" }
+          Expand-Archive ortpkg/ort.nupkg.zip -DestinationPath ortpkg/x
+          Get-ChildItem -Path "ortpkg/x/runtimes/win-x64/native" -Filter "onnxruntime*.dll" | Copy-Item -Destination ort/
+          Remove-Item -Recurse -Force ortpkg
+
+      - name: Verify no reporting code in engine
+        shell: bash
+        run: bash tools/check_engines.sh ort/*.dll
+
+      - name: Download models (${{ matrix.edition }})
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODELS_TAG: ${{ inputs.models_release || inputs.tag }}
+        run: |
+          $apk = if ("${{ matrix.edition }}" -eq "full") { "KetabKhan-Android.apk" } else { "KetabKhan-Android-lite.apk" }
+          gh release download $env:MODELS_TAG --repo $env:GITHUB_REPOSITORY -p $apk -D apk
+          if ($LASTEXITCODE -ne 0) { throw "Model package download failed from $env:MODELS_TAG" }
+          Move-Item "apk/$apk" apk/models.zip
+          Expand-Archive apk/models.zip -DestinationPath apk/x
+          New-Item -ItemType Directory -Force pack/models | Out-Null
+          foreach ($d in "parsigo", "ocr", "asr") { Copy-Item "apk/x/assets/app/models/$d" "pack/models/$d" -Recurse }
+          Copy-Item "apk/x/assets/app/models/cmudict.dict" "pack/models/"
+          Copy-Item "apk/x/assets/app/models/LICENSE" "pack/models/" -ErrorAction SilentlyContinue
+          if ("${{ matrix.edition }}" -eq "full" -and (Test-Path "apk/x/assets/app/models/translate")) {
+            Copy-Item "apk/x/assets/app/models/translate" "pack/models/translate" -Recurse
+            if (Test-Path "pack/models/translate/hy-mt3-1.8b/model.gguf.so") {
+              Move-Item "pack/models/translate/hy-mt3-1.8b/model.gguf.so" "pack/models/translate/hy-mt3-1.8b/model.gguf"
+            }
+          }
+          Remove-Item -Recurse -Force apk
+          New-Item -ItemType Directory -Force pack/models/parsigo/voices, pack/models/ocr/parisaocr-fa | Out-Null
+          Remove-Item pack/models/parsigo/voices/seda5.wav -ErrorAction SilentlyContinue
+          Copy-Item voices/*.wav pack/models/parsigo/voices/
+          Copy-Item ocr-models/parisaocr-fa/* pack/models/ocr/parisaocr-fa/
+          Copy-Item g2p-model/g2p_decoder_memory.onnx pack/models/parsigo/model/onnx/
+
+      - name: Build translation engine (llama.cpp)
+        if: matrix.edition == 'full'
+        shell: bash
+        run: |
+          git clone -q --depth 1 --branch "v$LLAMA_VERSION" https://github.com/ggml-org/llama.cpp.git vendor/llama.cpp
+          if [ "$(git -C vendor/llama.cpp rev-parse HEAD)" != "$LLAMA_COMMIT" ]; then
+            echo "llama.cpp: v$LLAMA_VERSION commit mismatch" >&2
+            exit 1
+          fi
+          bash tools/build_llm.sh windows
+
+      - name: Build Rust binary
+        shell: pwsh
+        run: cargo build --locked --release --bin khana --bin khana-cli
+
+      - name: Verify MSVC binary protections (ASLR, NX, CFG, CET)
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $db = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1).FullName
+          $files = @("target/release/khana.exe", "target/release/khana-cli.exe")
+          if ("${{ matrix.edition }}" -eq "full") { $files += (Get-ChildItem target/llm/windows/khana_llm_*.dll).FullName }
+          foreach ($f in $files) {
+            $h = (& $db /nologo /headers $f) -join "`n"
+            foreach ($need in "Dynamic base", "NX compatible", "Control Flow Guard", "CET compatible") {
+              if ($h -notmatch $need) { throw "$f lacks: $need" }
+            }
+          }
+
+      - name: Package Windows ${{ matrix.edition }}
+        shell: pwsh
+        run: |
+          $out = "KetabKhan-Windows"
+          New-Item -ItemType Directory -Force $out, dist | Out-Null
+          Copy-Item target/release/khana.exe "$out/KetabKhan.exe"
+          Copy-Item ort/*.dll $out
+          if ("${{ matrix.edition }}" -eq "full") { Copy-Item target/llm/windows/khana_llm_*.dll $out }
+          foreach ($n in "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll") {
+            if (Test-Path "C:\Windows\System32\$n") { Copy-Item "C:\Windows\System32\$n" $out }
+          }
+          Copy-Item web "$out/web" -Recurse
+          Copy-Item pack/models "$out/models" -Recurse
+          Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, windows/README-Windows.txt $out
+          $zip = "dist/KetabKhan-Windows-${{ matrix.edition }}.zip"
+          Compress-Archive -Path $out -DestinationPath $zip -CompressionLevel Optimal
+
+      - name: Window smoke test
+        shell: pwsh
+        run: |
+          $env:KHANA_SMOKE = "1"
+          $p = Start-Process -FilePath ".\KetabKhan-Windows\KetabKhan.exe" -PassThru -RedirectStandardError err.txt -RedirectStandardOutput out.txt
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep 2
+            if ((Test-Path err.txt) -and (Select-String -Path err.txt -Pattern "SMOKE page loaded 200" -Quiet)) { $ok = $true; break }
+          }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (-not $ok) {
+            Get-Content err.txt -ErrorAction SilentlyContinue | Select-Object -First 20
+            throw "Windows WebView2 smoke test failed"
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.edition }}
+          path: dist/KetabKhan-Windows-${{ matrix.edition }}.zip
+          compression-level: 0
+
+  macos:
+    name: macOS (${{ matrix.edition }})
+    runs-on: macos-15
+    if: inputs.models_release != '' || inputs.tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [lite, full]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download engines and models (${{ matrix.edition }})
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODELS_TAG: ${{ inputs.models_release || inputs.tag }}
+        run: |
+          DMG=$([ "${{ matrix.edition }}" = "full" ] && echo "KetabKhan-Mac-full.dmg" || echo "KetabKhan-Mac-lite.dmg")
+          gh release download "$MODELS_TAG" --repo "$GITHUB_REPOSITORY" -p "$DMG" -D dmg
+          AT="$RUNNER_TEMP/mac_models"
+          hdiutil attach "dmg/$DMG" -readonly -nobrowse -noautoopen -mountpoint "$AT" > /dev/null
+          mkdir -p vendor/lib models/parsigo/voices models/ocr/parisaocr-fa
+          cp "$AT"/*.app/Contents/Frameworks/*.dylib vendor/lib/
+          cp -R "$AT"/*.app/Contents/Resources/models/* models/
+          hdiutil detach "$AT" > /dev/null
+          rm -rf dmg
+          rm -f models/parsigo/voices/seda5.wav
+          cp voices/*.wav models/parsigo/voices/
+          cp ocr-models/parisaocr-fa/* models/ocr/parisaocr-fa/
+          cp g2p-model/g2p_decoder_memory.onnx models/parsigo/model/onnx/
+
+      - name: Build Rust binary
+        run: |
+          export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$PWD=/khana"$'\x1f'"--remap-path-prefix=$HOME/.cargo=/cargo"$'\x1f'"--remap-path-prefix=$HOME/.rustup=/rustup"
+          cargo build --locked --release --bin khana --bin khana-ocr
+
+      - name: Package macOS ${{ matrix.edition }} DMG
+        run: |
+          APP="Ketab Khan.app"
+          rm -rf "$APP" dist
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks" "$APP/Contents/XPCServices/local.khana.reader.rust.ocr.xpc/Contents/MacOS" dist/stage
+          cp target/release/khana "$APP/Contents/MacOS/KhanaReaderRust"
+          cp target/release/khana-ocr "$APP/Contents/XPCServices/local.khana.reader.rust.ocr.xpc/Contents/MacOS/khana-ocr"
+          cp packaging/OcrXpc-Info.plist "$APP/Contents/XPCServices/local.khana.reader.rust.ocr.xpc/Contents/Info.plist"
+          cp packaging/Info.plist "$APP/Contents/"
+          cp packaging/AppIcon.icns "$APP/Contents/Resources/"
+          cp vendor/lib/*.dylib "$APP/Contents/Frameworks/"
+          cp -R web "$APP/Contents/Resources/web"
+          cp -R models "$APP/Contents/Resources/models"
+          if [ "${{ matrix.edition }}" = "lite" ]; then
+            rm -rf "$APP/Contents/Resources/models/translate" "$APP/Contents/Frameworks/libkhana_llm.dylib"
+          fi
+          source tools/macos_signing.sh
+          macos_sign_bundle "$APP"
+          for signed in "$APP" "$APP/Contents/XPCServices/local.khana.reader.rust.ocr.xpc"; do
+            codesign -d --entitlements - --xml "$signed" 2>/dev/null | grep -c "com.apple.security.app-sandbox" > /dev/null || { echo "NO SANDBOX: $signed"; exit 1; }
+          done
+          cp -R "$APP" LICENSE THIRD_PARTY_NOTICES.md dist/stage/
+          hdiutil create -quiet -volname "Ketab Khan" -srcfolder dist/stage -format ULMO -ov "dist/KetabKhan-Mac-${{ matrix.edition }}.dmg"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-${{ matrix.edition }}
+          path: dist/KetabKhan-Mac-${{ matrix.edition }}.dmg
+          compression-level: 0
+
+  publish:
+    name: Publish Windows and macOS packages to Release
+    needs: [windows, macos]
+    if: inputs.release && inputs.tag != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Upload built archives to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+(\.[0-9]+)?$'; then echo "Invalid tag format: $TAG" >&2; exit 1; fi
+          ls -lh release-files
+          gh release upload "$TAG" release-files/* --repo "$GITHUB_REPOSITORY" --clobber

@@ -1,0 +1,1390 @@
+<!doctype html>
+<html lang="fa" dir="rtl" class="boot-dark">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src 'self' https://khana-pdf.invalid; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="khana-token" content="__KHANA_TOKEN__">
+<title>کتاب‌خوان</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip-link" id="skipContent" href="#mainContent">رفتن به محتوای صفحه</a>
+<header class="bar">
+  <div class="read-progress" aria-hidden="true"><div class="read-progress-fill" id="readProgressFill"></div></div>
+  <div class="bar-inner">
+    <!-- the app's own row: its name, the open book, and what is always at hand -->
+    <div class="row top">
+      <div class="brand">
+        <button type="button" class="brand-about" id="aboutBtn" aria-label="درباره‌ی کتاب‌خوان" title="درباره‌ی کتاب‌خوان"><span class="brand-mark" aria-hidden="true"><img class="brand-icon-img" src="./brand-icon.png" alt="" width="36" height="36"></span></button>
+        <div class="brand-copy">
+          <span class="logo">کتاب‌خوان</span>
+          <span class="file" id="fileName"></span>
+        </div>
+      </div>
+
+      <details id="bookTools" class="needs-doc top-book-tools">
+        <summary aria-label="ابزارهای متن" title="ابزارهای متن، ویرایش، جست‌وجو و ذخیره">
+          <svg class="ui-icon ic-blue" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.75h8.5L19 8.25v11.5A1.75 1.75 0 0 1 17.25 21.5H6.75A1.75 1.75 0 0 1 5 19.75V5.5A1.75 1.75 0 0 1 6.75 3.75Z"/><path d="M14.25 3.75v4.5h4.5M8.5 12h7M8.5 15.75h4.5"/></g></svg>
+          <span class="top-mini-label" aria-hidden="true">ابزارها</span>
+        </summary>
+        <div class="book-menu">
+          <div class="search needs-text">
+            <span class="search-field">
+              <svg class="search-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.2 4.2"/></g></svg>
+              <input id="q" type="search" placeholder="جست‌وجو در این صفحه…" title="Enter: مورد بعدی" aria-label="جست‌وجو" autocomplete="off" autocorrect="off" spellcheck="false">
+            </span>
+            <span class="count" id="count"></span>
+            <button type="button" id="bookSearchBtn" class="book-search-btn" aria-haspopup="dialog" aria-controls="bookSearchPanel" title="جست‌وجو در همه‌ی صفحه‌های کتاب (⌘⇧F)">در کل کتاب</button><button type="button" id="tocBtn" class="book-search-btn" aria-haspopup="dialog" aria-controls="tocPanel" title="فهرست فصل‌ها و رفتن به یک صفحه (⌘L، ⌘G)">فهرست</button>
+          </div>
+          <div class="row tools needs-doc">
+            <div class="tools-section">
+              <span class="tools-sec-lbl">نمایش و اندازه</span>
+              <div class="group" role="group" aria-label="نمایش">
+                <div class="seg" role="group" aria-label="نما">
+                  <button id="viewText" class="on" type="button"><svg class="seg-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 6.5h14M5 12h14M5 17.5h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>متن</button>
+                  <button id="viewPage" type="button"><svg class="seg-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="3.5" width="14" height="17" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="9.5" cy="9" r="1.4" fill="currentColor"/><path d="m6.5 17 4-4 3 2.8 2.5-2.3 1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>صفحه</button>
+                </div>
+                <div class="group text-size" role="group" aria-label="اندازه‌ی متن">
+                  <button type="button" id="fontDown" aria-label="کوچک‌تر کردن متن" title="متن کوچک‌تر">A−</button>
+                  <button type="button" id="fontChip" aria-label="اندازه‌ی متن؛ بازگشت به اندازه‌ی معمولی" title="بازگشت به اندازه‌ی معمولی">۲۱</button>
+                  <button type="button" id="fontUp" aria-label="بزرگ‌تر کردن متن" title="متن بزرگ‌تر">A+</button>
+                </div>
+              </div>
+              <div class="group" role="group" aria-label="ترجمه و بزرگ‌نمایی">
+                <button id="zoomBtn" type="button" hidden title="بزرگ‌نمایی و چرخش PDF" aria-haspopup="menu" aria-controls="zoomMenu"><svg class="ui-icon ic-blue" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M11 8.5v5M8.5 11h5M16 16l4 4"/></g></svg>بزرگ‌نمایی و چرخش</button>
+                <button id="trBtn" type="button" hidden title="ترجمه‌ی ماشینی و آفلاین (انگلیسی، هلندی، آلمانی، فرانسوی، اسپانیایی، ایتالیایی، پرتغالی، ترکی، لهستانی)"><svg class="ui-icon ic-blue" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.8 12h16.4M12 3.5c2.4 2.4 3.7 5.4 3.7 8.5s-1.3 6.1-3.7 8.5c-2.4-2.4-3.7-5.4-3.7-8.5S9.6 5.9 12 3.5Z"/></g></svg>ترجمه به فارسی</button>
+                <button id="sourceBtn" type="button" hidden aria-haspopup="dialog" aria-controls="sourcePanel"><svg class="ui-icon ic-teal" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.4"/><path d="M12 4.5v15"/></g></svg>مقایسه با اصل</button>
+              </div>
+            </div>
+            <div class="tools-section" id="searchRow">
+              <span class="tools-sec-lbl">ویرایش و کار روی متن</span>
+              <div class="group" role="group" aria-label="کار روی متن">
+                <button id="editBtn" type="button" title="تغییر یا حذف یک بند یا کلمه‌ی متن؛ در خواندن، ذخیره‌ی MP3 و PDF هم اثر می‌گذارد"><svg class="ui-icon ic-orange" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V13"/><path d="m16.5 3.8 3.7 3.7L12 15.7l-4.2.8.8-4.2Z"/></g></svg>ویرایش متن</button>
+                <button id="voiceBtn" type="button" hidden title="با صدای خودتان یک کلمه را عوض یا حذف کنید، یا بندی را که می‌شنوید حذف کنید"><svg class="ui-icon ic-red" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></g></svg>ویرایش با صدا</button>
+                <button id="wordsBtn" type="button" aria-haspopup="dialog" title="معنی کلمه‌های سخت این صفحه، کلمه‌های مشکوک صفحه‌ی اسکن‌شده، و کلمه‌هایی که گفته‌اید غلط خوانده شد"><svg class="ui-icon ic-orange" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h11.5A2.5 2.5 0 0 1 19 7v12.5H7.5A2.5 2.5 0 0 1 5 17V4.5Z"/><path d="M5 17a2.5 2.5 0 0 1 2.5-2.5H19"/><path d="M9 8.5h6"/></g></svg>کلمه‌ها و معنی‌ها</button>
+                <button id="copy" type="button"><svg class="ui-icon ic-teal" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11.5" rx="2.2"/><path d="M15.5 8.5V6.2A2.2 2.2 0 0 0 13.3 4H6.7A2.2 2.2 0 0 0 4.5 6.2v8.6A2.2 2.2 0 0 0 6.7 17h1.8"/></g></svg>کپی متن</button>
+              </div>
+            </div>
+            <div class="tools-section">
+              <span class="tools-sec-lbl">ذخیره و نشانه‌ها</span>
+              <div class="group" role="group" aria-label="ذخیره">
+                <button id="mp3Btn" type="button"><svg class="ui-icon ic-green" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 13.5v-3M8 16.5v-9M12 19.5v-15M16 16.5v-9M20 13.5v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>ذخیره‌ی صدا (MP3)</button>
+                <button id="pdfBtn" type="button" hidden title="ترجمه‌ی فارسی سند را به صورت PDF ذخیره می‌کند (⇧⌘S)"><svg class="ui-icon ic-blue" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.75h7.5L18.5 8.25v11.5a1.75 1.75 0 0 1-1.75 1.75h-10.25A1.75 1.75 0 0 1 4.75 19.75v-14.25A1.75 1.75 0 0 1 6.5 3.75Z"/><path d="M12 10.5v6m-2.5-2.5L12 16.5l2.5-2.5"/></g></svg>ذخیره‌ی PDF</button>
+                <button id="epubBtn" type="button" title="متن کتاب یا ترجمه‌ی آن را به صورت EPUB قابل تنظیم برای صفحه‌خوان و کم‌بینایان ذخیره می‌کند"><svg class="ui-icon ic-teal" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 5.5A2.5 2.5 0 0 1 7 3h11.5v16H7a2.5 2.5 0 0 0-2.5 2.5z"/><path d="M7 19h11.5M9.5 7.5h6M9.5 11h4.5"/></g></svg>ذخیره‌ی EPUB</button>
+                <button id="playlistPut" type="button" hidden title="این کتاب پس از کتاب‌های دیگرِ فهرست، خودش خوانده می‌شود"><svg class="ui-icon ic-blue" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 6h-10M20.5 12h-10M20.5 18h-6"/><path d="M6.5 5v11.5"/><path d="M6.5 5c0 2-2.8 1.8-2.8 4"/><circle cx="4.7" cy="17" r="1.9"/></g></svg>افزودن به فهرست شنیدن</button>
+                <button id="bookmarkBtn" type="button" hidden title="نشانه‌ها و فهرست فایل PDF" aria-haspopup="dialog" aria-controls="bookmarkPanel"><svg class="ui-icon ic-purple" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 4.25h11A1.5 1.5 0 0 1 19 5.75v14.5l-7-4.2-7 4.2V5.75a1.5 1.5 0 0 1 1.5-1.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>نشانه‌ها</button>
+                <button id="focusBtn" hidden class="needs-doc" type="button" aria-pressed="false"><svg class="ui-icon ic-teal" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>نمای خلوت</button>
+                <button id="closeTextBtn" type="button"><svg class="ui-icon ic-red" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="m9.2 9.2 5.6 5.6m0-5.6-5.6 5.6"/></g></svg><span id="closeTextLabel">بستن متن</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </details>
+      <button type="button" class="needs-doc top-save" id="closeDocBtn" aria-label="بستن متن و بازگشت به صفحه‌ی آغاز" title="بستن متن و بازگشت به صفحه‌ی آغاز"><svg class="ui-icon ic-red" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg><span class="top-mini-label" aria-hidden="true">بستن</span></button>
+      <button type="button" id="lowVisionTop" class="lowvision-top" aria-pressed="false" aria-label="روشن یا خاموش کردن خواندن راحت برای دید کم" title="خواندن راحت برای دید کم: متن درشت‌تر و پررنگ‌تر، با تضاد بیشتر"><span class="lowvision-glyph" aria-hidden="true">Aa</span><span class="lowvision-top-label" aria-hidden="true">درشت</span></button>
+      <details class="more-tools" id="moreTools">
+        <summary aria-label="تنظیمات و برنامه" title="تنظیمات، نوشتن متن، فایل‌های من و راهنما">
+          <svg class="ui-icon gear-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.3 3.3a1.8 1.8 0 0 1 3.4 0l.2.7a1.8 1.8 0 0 0 2.6 1l.6-.3a1.8 1.8 0 0 1 2.4 2.4l-.3.6a1.8 1.8 0 0 0 1 2.6l.7.2a1.8 1.8 0 0 1 0 3.4l-.7.2a1.8 1.8 0 0 0-1 2.6l.3.6a1.8 1.8 0 0 1-2.4 2.4l-.6-.3a1.8 1.8 0 0 0-2.6 1l-.2.7a1.8 1.8 0 0 1-3.4 0l-.2-.7a1.8 1.8 0 0 0-2.6-1l-.6.3a1.8 1.8 0 0 1-2.4-2.4l.3-.6a1.8 1.8 0 0 0-1-2.6l-.7-.2a1.8 1.8 0 0 1 0-3.4l.7-.2a1.8 1.8 0 0 0 1-2.6l-.3-.6A1.8 1.8 0 0 1 6.9 4.7l.6.3a1.8 1.8 0 0 0 2.6-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          <span class="top-mini-label" aria-hidden="true">تنظیمات</span>
+        </summary>
+        <div class="more-menu">
+          <div class="more-quick">
+            <button id="settingsBtn" type="button" aria-label="تنظیمات"><svg class="ui-icon gear-icon top-action-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.3 3.3a1.8 1.8 0 0 1 3.4 0l.2.7a1.8 1.8 0 0 0 2.6 1l.6-.3a1.8 1.8 0 0 1 2.4 2.4l-.3.6a1.8 1.8 0 0 0 1 2.6l.7.2a1.8 1.8 0 0 1 0 3.4l-.7.2a1.8 1.8 0 0 0-1 2.6l.3.6a1.8 1.8 0 0 1-2.4 2.4l-.6-.3a1.8 1.8 0 0 0-2.6 1l-.2.7a1.8 1.8 0 0 1-3.4 0l-.2-.7a1.8 1.8 0 0 0-2.6-1l-.6.3a1.8 1.8 0 0 1-2.4-2.4l.3-.6a1.8 1.8 0 0 0-1-2.6l-.7-.2a1.8 1.8 0 0 1 0-3.4l.7-.2a1.8 1.8 0 0 0 1-2.6l-.3-.6A1.8 1.8 0 0 1 6.9 4.7l.6.3a1.8 1.8 0 0 0 2.6-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>تنظیمات</button>
+            <button type="button" id="helpBtn" aria-haspopup="dialog" aria-controls="helpPanel"><svg class="ui-icon ic-purple" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.8"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1.1.9-1.1 1.7"/><path d="M12 16.8h.01"/></g></svg>راهنما</button>
+          </div>
+          <button type="button" class="needs-doc" id="openFileBtn" title="باز کردن یک کتاب یا نوشته‌ی دیگر (⌘O / Ctrl+O)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.25 8.5V7A2.25 2.25 0 0 1 5.5 4.75h4l2 2h7A2.25 2.25 0 0 1 20.75 9v1.5" fill="currentColor" fill-opacity=".2"/><path d="M3.25 9.5V7A2.25 2.25 0 0 1 5.5 4.75h4l2 2h7A2.25 2.25 0 0 1 20.75 9v1M5.3 19.25h13.25a1.8 1.8 0 0 0 1.77-1.47l1.1-5.7a1.7 1.7 0 0 0-1.67-2.03H4.65a1.7 1.7 0 0 0-1.68 1.98l.65 5.7a1.7 1.7 0 0 0 1.68 1.52Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="openFileLabel">باز کردن فایل دیگر</span></button>
+          <button type="button" id="typeBtn" title="متن را بنویسید یا بچسبانید تا خوانده شود و به صورت فایل صدا ذخیره شود"><svg class="ui-icon ic-orange" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V13"/><path d="m16.5 3.8 3.7 3.7L12 15.7l-4.2.8.8-4.2Z"/></g></svg>نوشتن متن</button>
+          <button type="button" id="playlistBtn" aria-haspopup="dialog" aria-controls="playlistPanel" title="چند کتاب یا قصه که پشت سر هم خوانده می‌شوند"><svg class="ui-icon ic-blue" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 6h-10M20.5 12h-10M20.5 18h-6"/><path d="M6.5 5v11.5"/><path d="M6.5 5c0 2-2.8 1.8-2.8 4"/><circle cx="4.7" cy="17" r="1.9"/></g></svg>فهرست شنیدن</button>
+          <button type="button" id="libBtn" hidden title="فایل‌های صدایی که ساخته‌اید، داخل خودِ برنامه"><svg class="ui-icon ic-green" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.6"/><rect x="17" y="14" width="4" height="6" rx="1.6"/></g></svg>فایل‌های من</button>
+          <button id="visionBtn" type="button" aria-haspopup="dialog" aria-label="تنظیمات خواندن برای دید کم" title="روشن یا خاموش کردن حالت دید کم، تمرکز روی خط، فاصله‌ی کلمه‌ها و رنگ"><svg class="ui-icon ic-teal" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s4-6.8 10-6.8S22 12 22 12s-4 6.8-10 6.8S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>دید کم</button>
+          <button id="voiceMeterBtn" type="button" hidden aria-haspopup="dialog" title="بلندی و زیر و بمیِ صدای خودتان را هنگام حرف زدن ببینید"><svg class="ui-icon ic-teal" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 14v-4M8 17V7M12 20V4M16 16V8M20 13v-2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>تمرین صدا</button>
+          <button id="togetherBtn" type="button" aria-haspopup="dialog" title="خودتان همراه با صدای آرامِ کتاب‌خوان بلند بخوانید"><svg class="ui-icon ic-teal" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3"/><circle cx="16.5" cy="9" r="2.5"/><path d="M3 19c.6-3 2.6-5 5-5s4.4 2 5 5M13 18.5c.5-2.3 1.9-3.8 3.5-3.8s3 1.5 3.5 3.8"/></g></svg>همخوانی</button>
+          <button id="pairsBtn" type="button" aria-haspopup="dialog" title="دو کلمه که فقط در یک صدا فرق دارند، مثل «سیر» و «شیر»: گوش کنید و بگویید"><svg class="ui-icon ic-teal" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="2.5" y="6" width="8" height="12" rx="2"/><rect x="13.5" y="6" width="8" height="12" rx="2"/><path d="M5 12h3M16 12h3" stroke-linecap="round"/></g></svg>جفت‌واژه‌ها</button>
+        </div>
+      </details>
+      <input id="fileInput" type="file" hidden multiple accept=".pdf,.doc,.docx,.pptx,.epub,.rtf,.odt,.txt,.md,.html,.htm,.fb2,.png,.jpg,.jpeg,.webp,.gif,.bmp,.heic,image/*">
+    </div>
+    <!-- the open book's tools, in three groups: how it is shown, working on its text, saving it -->
+    <div class="row" id="editBar" hidden>
+
+      <button id="edWordBtn" type="button"><svg class="ui-icon ic-orange" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 4.2-.8L19.5 7.9a2.1 2.1 0 0 0-3-3L5.2 16.2Z"/><path d="m14.5 6.5 3 3"/></g></svg>اصلاح کلمه</button>
+      <button id="edUndo" type="button" title="آخرین تغییر بند یا کلمه؛ تا زمانی که این کتاب باز است" disabled><svg class="ui-icon ic-blue" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></g></svg>برگرداندن آخرین تغییر</button>
+      <button id="edReset" type="button" title="همه‌ی ویرایش‌های این کتاب و کلمه‌های اصلاح‌شده‌ی همه‌ی کتاب‌ها را پاک می‌کند"><svg class="ui-icon ic-red" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 4h5M6.5 7l.8 12.2A1.8 1.8 0 0 0 9.1 21h5.8a1.8 1.8 0 0 0 1.8-1.8L17.5 7"/></g></svg>پاک کردن همه‌ی اصلاح‌ها</button>
+      <button id="edDone" type="button" class="primary"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>پایان ویرایش</button>
+      <span id="edInfo" class="editnote"></span>
+    </div>
+  </div>
+</header>
+
+<main id="mainContent" tabindex="-1">
+  <div class="sheet">
+    <section class="welcome" id="welcome">
+      <!-- (first on the page for a reader who comes back: the last book, and the page it was left on) -->
+      <section class="continue-card" id="continueCard" aria-label="ادامه‌ی خواندن" hidden>
+        <button type="button" class="continue-open" id="continueOpen">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6.3C10 4.7 7 4.2 3.8 4.6v13.6c3.2-.4 6.2.1 8.2 1.7 2-1.6 5-2.1 8.2-1.7V4.6C17 4.2 14 4.7 12 6.3zm0 0v13.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          <span class="continue-in">
+            <span class="continue-lbl">ادامه‌ی خواندن</span>
+            <span class="continue-name" id="continueName"></span>
+            <span class="continue-where" id="continueWhere"></span>
+            <span class="continue-bar" aria-hidden="true"><i id="continueBar"></i></span>
+          </span>
+        </button>
+      </section>
+      <div class="resume-hint" id="resumeHint" role="note" hidden>
+        <p>برای ادامه‌ی کتاب قبلی، همان را دوباره باز کنید؛ از همان صفحه می‌خواند.</p>
+        <p><button type="button" class="linklike" id="resumeOn">نگه داشتن ۵ کتاب آخر</button>: هر کسی که برنامه را باز کند نامشان را می‌بیند.</p>
+        <button type="button" class="resume-x" id="resumeHide" aria-label="بستن این راهنمایی برای همیشه" title="این راهنمایی دیگر نشان داده نشود"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 7l10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+      </div>
+      <svg class="hero" viewBox="0 0 108 96" width="108" height="96" aria-hidden="true" focusable="false">
+        <path d="M14 16a4 4 0 1 0 0.01 0 M22 8a3 3 0 1 0 0.01 0" fill="none" stroke="#8E8E93" stroke-width="2"/>
+        <defs><linearGradient id="heroBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3C3C40"/><stop offset=".5" stop-color="#141416"/><stop offset="1" stop-color="#050505"/></linearGradient></defs><g class="fish-all">
+        <g class="fish-tail"><path d="M82 50C90 42 96 34 104 28C102 40 100 46 98 50C100 56 102 62 104 72C96 66 90 58 82 50Z" fill="#1A1A1C" fill-opacity=".92" stroke="#8E8E93" stroke-width=".9" stroke-linejoin="round"/><path d="M84 50L101 31M85 50L100 40M85 50L99 50M85 50L100 60M84 50L101 69" fill="none" stroke="#6B6B71" stroke-width=".6" stroke-linecap="round" opacity=".75"/></g>
+        <g class="fish-dorsal"><path d="M40 27C44 10 60 8 72 24C62 26 52 27 40 27Z" fill="#161618" fill-opacity=".92" stroke="#8E8E93" stroke-width=".9" stroke-linejoin="round"/><path d="M46 26L49 14M52 26L54 12M58 26L60 12M64 26L66 17" fill="none" stroke="#6B6B71" stroke-width=".6" stroke-linecap="round" opacity=".75"/></g>
+        <g class="fish-pelvic"><path d="M54 71C58 80 68 82 76 76C70 74 62 73 54 71Z" fill="#161618" fill-opacity=".92" stroke="#8E8E93" stroke-width=".9" stroke-linejoin="round"/><path d="M58 72L61 79M63 72L67 80M68 73L72 78" fill="none" stroke="#6B6B71" stroke-width=".6" stroke-linecap="round" opacity=".75"/></g>
+        <path d="M16 50C18 34 38 24 58 26C74 28 84 40 84 50C84 60 74 70 58 72C38 74 18 66 16 50Z" fill="url(#heroBody)" stroke="#8E8E93" stroke-width="1.1"/>
+        <path d="M30 44C44 40 60 40 74 44" fill="none" stroke="#5A5A5E" stroke-width="2" stroke-linecap="round" opacity=".55"/>
+        <g fill="none" stroke="#4A4A4E" stroke-width=".8" opacity=".7"><path d="M44 48q3 4 6 0"/><path d="M54 46q3 4 6 0"/><path d="M64 48q3 4 6 0"/><path d="M48 56q3 4 6 0"/><path d="M58 56q3 4 6 0"/><path d="M68 56q3 4 6 0"/></g><path d="M24 42C34 33 52 31 68 34C54 33 38 36 24 44Z" fill="#FFFFFF" opacity=".12"/><path d="M22 57C34 67 62 71 80 56C70 68 40 73 22 61Z" fill="#6F8FB0" opacity=".22"/><path d="M38 50C52 48 66 48 80 50" fill="none" stroke="#6B6B71" stroke-width=".6" stroke-dasharray="2 2" opacity=".7"/>
+        <g class="fish-pec"><path d="M34 56C28 62 30 70 40 68C40 63 38 59 34 56Z" fill="#1C1C1E" fill-opacity=".85" stroke="#8E8E93" stroke-width=".9" stroke-linejoin="round"/><path d="M34 57L32 65M35 58L35 67M36 58L38 67" fill="none" stroke="#6B6B71" stroke-width=".6" stroke-linecap="round" opacity=".75"/></g>
+        <path d="M34 38C30 46 30 56 34 64" fill="none" stroke="#8E8E93" stroke-width="1.1" stroke-linecap="round"/>
+        <path d="M16 52Q18 53 20 52" fill="none" stroke="#8E8E93" stroke-width="1"/>
+        <circle cx="30" cy="44" r="6" fill="#2A2A2E"/><circle cx="30" cy="44" r="5.2" fill="#D9D9DE"/>
+        <circle cx="29.5" cy="44" r="2.7" fill="#0B0B0C"/>
+        <circle cx="28.4" cy="42.8" r=".9" fill="#FFFFFF"/>
+      </g></svg>
+      <div class="jump-art" id="jumpArt" role="button" tabindex="0" aria-expanded="false" aria-controls="waterQuote" aria-label="تصویر: کلاسی در یک خانه‌ی روستایی؛ معلم و بچه‌ها روی فرش نشسته‌اند، یکی از بچه‌ها عینک دارد، دمپایی چند بچه کنارشان روی فرش است، و روی تخته چند کلمه از «اولدوز» نوشته شده. از پنجره، دود و آتش جنگ روی روستا دیده می‌شود و از در، رودخانه‌ای که ماهی سیاهی از آن بیرون می‌پرد. در طاقچه عکس صمد بهرنگی و کتاب‌های داستان است. برای دیدن جمله‌ی ماهی سیاه کوچولو، روی تصویر بزنید">
+        <img class="welcome-artwork" src="./welcome-illustrated-clean.jpg" alt="" width="1774" height="887" decoding="async">
+        <button type="button" class="shelf-spot" id="shelfSpot" aria-haspopup="dialog" aria-controls="shelfView" aria-label="طاقچه: کتاب‌های داستان"></button>
+        <button type="button" class="board-bio" id="boardBio" aria-haspopup="dialog" aria-controls="bioPanel" aria-label="تخته‌سیاه: چند کلمه از «اولدوز»؛ برای خواندن با نوشته‌ی درشت و شنیدن آن بزنید">
+          <span class="bio-in">
+            <span class="bio-name">چند کلمه از «اولدوز»:</span>
+            <span class="bio-line">بچه‌ها، سلام! اسم من اولدوز است. فارسیش می‌شود: ستاره.</span>
+            <span class="bio-line">امسال ده سالم را تمام کردم.</span>
+            <span class="bio-line">قصه‌ای که می‌خوانید قسمتی از سرگذشت من است.</span>
+            <span class="bio-line">آقای «بهرنگ» یک وقتی معلم ده ما بود.</span>
+            <span class="bio-line">در خانه‌ی ما منزل داشت …</span>
+          </span>
+        </button>
+        <p class="water-quote" id="waterQuote" dir="rtl" lang="fa" aria-hidden="true" hidden>البته اگر یک وقتی ناچار با مرگ روبه‌رو شوم که می‌شوم، مهم نیست؛ مهم این است که زندگی یا مرگ من چه اثری در زندگی دیگران داشته باشد.</p>
+      </div>
+      <div class="shelf-view" id="shelfView" role="dialog" aria-modal="true" aria-labelledby="shelfTitle" dir="rtl" lang="fa" hidden>
+        <div class="shelf-card">
+          <div class="shelf-head">
+            <h2 id="shelfTitle">طاقچه‌ی کتاب‌های صمد بهرنگی</h2>
+            <p>به ترتیب زمانی که نوشته شده‌اند، از راست به چپ. برای خواندن، روی کتاب بزنید.</p>
+            <button type="button" class="btn" id="shelfAsList" aria-pressed="false">نمایش به صورت فهرست</button>
+            <button type="button" class="btn" id="shelfPlaylist" aria-haspopup="dialog" aria-controls="playlistPanel">شنیدن چند کتاب پشت سر هم</button>
+          </div>
+          <div class="shelf-niche">
+            <div id="shelfBooks">
+              <div class="shelf-photos" id="shelfPhotos">
+                <figure class="shelf-portrait"><img id="shelfImg" alt="عکس صمد بهرنگی" width="286" height="400"><figcaption>صمد بهرنگی<span>۱۳۱۸ – ۱۳۴۷</span></figcaption></figure>
+              </div>
+            </div>
+          </div>
+          <h3 class="shelf-friends">کتاب‌های دوستان صمد، و درباره‌ی او</h3>
+          <div class="shelf-niche">
+            <div id="friendBooks"></div>
+          </div>
+          <p class="shelf-about" id="shelfAbout" aria-hidden="true">نشانگر را روی هر کتاب ببرید تا سال، شمار صفحه‌ها و منبعش را ببینید.</p>
+          <button type="button" class="btn" id="shelfClose">بستن</button>
+        </div>
+      </div>
+      <h1 class="welcome-badge">وقت مطالعه ندارید یا تهیه‌ی کتاب برایتان دشوار است؟ <span class="welcome-sub">شما تنها نیستید.</span></h1>
+      <p>کتاب، نوشته یا عکسِ یک صفحه را انتخاب کنید. کتاب‌خوان متن فارسی را برایتان می‌خواند.</p>
+      <div class="actions welcome-actions">
+        <button type="button" class="primary big" id="welcomeOpen"><svg class="ui-icon home-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h4l2 2h6a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 10h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>انتخاب متن برای خواندن</button>
+        <button type="button" class="big" id="openCancel" hidden>انصراف از باز کردن</button>
+        <button type="button" class="big" id="typeBtn2"><svg class="ui-icon home-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4.5h9l4 4V14M14 4.5v4h4M8 12h4M8 16h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="m14 17.5 4.9-4.9a1.6 1.6 0 0 1 2.3 2.3l-4.9 4.9-3.4 1.1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>نوشتن متن</button>
+      </div>
+      <button type="button" class="shelf-open" id="shelfOpen2" aria-haspopup="dialog" aria-controls="shelfView" aria-label="کتاب‌های داستان و مقاله — ۴۷ کتاب آماده‌ی خواندن"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h4v14H5zM9 6h4v12H9zM14.2 6.6l3.7-1 3.2 11.6-3.7 1zM3 20.5h18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg><span>کتاب‌های داستان و مقاله</span></button>
+      <button type="button" class="shelf-open" id="playlistOpen2" aria-haspopup="dialog" aria-controls="playlistPanel" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 6h-10M20.5 12h-10M20.5 18h-6"/><path d="M6.5 5v11.5"/><path d="M6.5 5c0 2-2.8 1.8-2.8 4"/><circle cx="4.7" cy="17" r="1.9"/></g></svg><span></span></button>
+      <!-- (the picture is one button to a screen reader, which hides the blackboard inside it: this one is found) -->
+      <button type="button" class="sr-only bio-open" id="bioOpen2" aria-haspopup="dialog" aria-controls="bioPanel"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13M15.4 15.4 20 20M10.5 7.8v5.4M7.8 10.5h5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>چند کلمه از «اولدوز» (نوشته‌ی روی تخته‌سیاه)</span></button>
+      <p class="welcome-safe"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 10V8a5 5 0 0 1 10 0v2M6 10h12v10H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>بدون اینترنت؛ فقط روی همین دستگاه.</span></p>
+      <section class="recent-books" id="recentBooks" aria-labelledby="recentTitle" hidden>
+        <h2 id="recentTitle">کتاب‌های اخیر</h2>
+        <ul id="recentList"></ul>
+      </section>
+      <p class="hint speak-ui-hint" id="speakUiHint">نمی‌بینید؟ <span class="keys" dir="ltr"><kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>V</kbd></span> نام دکمه‌ها را می‌گوید؛ در ویندوز <span class="keys" dir="ltr"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd></span></p>
+      <p class="hint type-hint" id="typeHint">حرف زدن سخت است؟ بنویسید تا کتاب‌خوان بگوید.</p>
+      <p class="hint drop-hint"><span class="drop-part">فایل یا متن را اینجا رها کنید</span></p>
+
+      <div class="formats" aria-label="فایل‌های پشتیبانی‌شده"><span>PDF</span><span>Word</span><span>EPUB</span><span>TXT</span><span>عکس صفحه</span><span>و قالب‌های دیگر</span></div>
+      <button type="button" id="welcomeHelp" class="welcome-help" aria-haspopup="dialog" aria-controls="helpPanel"><svg class="ui-icon home-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.6 9a2.5 2.5 0 1 1 4.2 1.8c-1.1.8-1.8 1.2-1.8 2.8M12 17h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>اولین بار است؟ راهنما را ببینید</button>
+      
+    </section>
+    <div class="note" id="note" role="status" aria-live="polite" hidden></div>
+    <div class="prep-banner" id="prepBanner" role="status" aria-live="polite" hidden>
+      <div class="prep-row">
+        <span class="prep-dot" aria-hidden="true"></span>
+        <span class="prep-title" id="prepTitle">در حال آماده‌سازی…</span>
+        <span class="prep-timer" id="prepTimer"></span>
+      </div>
+      <div class="prep-track" aria-hidden="true"><div class="prep-fill" id="prepFill"></div></div>
+      <div class="prep-sub" id="prepSub"></div>
+    </div>
+    <p id="paragraphHelp" hidden>با کلیدهای بالا و پایین میان بندها حرکت کنید. برای خواندن از بند انتخاب‌شده، Enter را بزنید. با کلید فاصله، خواندن مکث می‌کند یا ادامه پیدا می‌کند.</p>
+    <div id="textView" class="text" tabindex="-1" aria-label="متن صفحه" aria-describedby="paragraphHelp" hidden></div>
+    <div id="pageView" class="page-view" hidden>
+      <div class="page-live-caption" id="pageLiveCaption" hidden aria-live="off"></div>
+      <div class="page-stage" id="pageStage">
+        <img id="pageImg" class="pageimg" alt="تصویر صفحه">
+        <div class="page-hl-layer" id="pageHlLayer" aria-hidden="true"></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div id="caption" aria-hidden="true" hidden></div>
+
+<!-- the reading bar: page, back, read, on, and «بیشتر» with everything else in a panel over it (the same on a phone, a tablet and a computer) -->
+<nav class="dock" id="docTools" aria-label="خواندن، صفحه و سرعت" hidden>
+  <div class="sr-only"><span id="readingState" role="status" aria-live="polite">آماده‌ی خواندن</span> <span id="readingTip">برای شروع از هر جا، روی یک جمله بزنید.</span></div>
+  <div class="dock-panel" id="dockPanel" role="group" aria-label="صفحه، سرعت، صدا و تایمر خواب" hidden>
+    <div class="dp-row">
+      <span class="dp-lbl" aria-hidden="true">صفحه</span>
+      <div id="pageControls" class="pager" role="group" aria-label="انتخاب صفحه">
+        <div class="pg-position">
+          <input id="pageInput" type="text" inputmode="numeric" enterkeyhint="go" dir="ltr" value="۱" aria-label="شماره‌ی صفحه">
+          <span class="pg-of">از <bdi id="pageCount">۰</bdi></span>
+        </div>
+        <div class="pg-arrows">
+          <button id="first" type="button" aria-label="صفحه‌ی اول" title="صفحه‌ی اول"><svg class="pg-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M17 5v14m-9-13 6 6-6 6"/></svg></button>
+          <button id="prev" type="button" aria-label="صفحه‌ی قبل" title="صفحه‌ی قبل"><svg class="pg-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 5 7 7-7 7"/></svg></button>
+          <button id="next" type="button" aria-label="صفحه‌ی بعد" title="صفحه‌ی بعد"><svg class="pg-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 5-7 7 7 7"/></svg></button>
+          <button id="last" type="button" aria-label="صفحه‌ی آخر" title="صفحه‌ی آخر"><svg class="pg-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 5v14m9-13-6 6 6 6"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div class="dp-row">
+      <span class="dp-lbl" aria-hidden="true">سرعت</span>
+      <div id="speedControls" class="speedctl" role="group" aria-label="سرعت خواندن">
+        <button id="slower" type="button" aria-label="آهسته‌تر" title="آهسته‌تر (⌘[)">−</button>
+        <button id="speedChip" type="button" aria-label="سرعت خواندن؛ با زدن به ۱۰۰٪ برمی‌گردد" title="برگرداندن سرعت به ۱۰۰٪ (⌘0)"></button>
+        <button id="faster" type="button" aria-label="تندتر" title="تندتر (⌘])">+</button>
+      </div>
+    </div>
+    <div class="dp-row">
+      <span class="dp-lbl" aria-hidden="true">صدا</span>
+      <div class="quick-voice">
+        <button type="button" id="dockVoiceBtn" aria-haspopup="dialog" aria-expanded="false" aria-label="انتخاب مدل صدا"><svg class="qv-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="dockVoiceName">مدل صدا</span><span id="dockVoiceTag" class="qv-tag"></span><svg class="qv-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button type="button" id="sleepBtn" class="sleep-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="sleepMenu" title="خواندن پس از مدتی که انتخاب می‌کنید، آرام قطع می‌شود"><svg class="qv-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span id="sleepLabel">تایمر خواب</span></button>
+      </div>
+    </div>
+    <div class="dp-row dp-reading">
+      <span class="dp-lbl" aria-hidden="true">جمله</span>
+      <div class="transport">
+        <div class="sent-nav" role="group" aria-label="رفتن میان جمله‌ها">
+          <button id="paraAgain" type="button" aria-label="خواندن دوباره‌ی این بند از اول" title="خواندن دوباره‌ی این بند از اول" disabled><svg class="sn-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.5 4h8M14.5 4v15M18.5 4v15M14.5 4H10a3.6 3.6 0 0 0 0 7.2h4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 15.5a4.5 4.5 0 0 0 8 2.6M3 15.5V12.6M3 15.5h2.9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button id="sentPrev" type="button" aria-label="جمله‌ی قبل" title="جمله‌ی قبل (Shift + →)" disabled><svg class="sn-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18.5 5v14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M16 12 6.5 5.8v12.4z" fill="currentColor"/></svg></button>
+          <button id="sentAgain" type="button" aria-label="تکرار این جمله" title="تکرار این جمله (Shift + ↓)" disabled><svg class="sn-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5V2L8 6l4 4V7c3.3 0 6 2.7 6 6s-2.7 6-6 6-6-2.7-6-6H4c0 4.4 3.6 8 8 8s8-3.6 8-8-3.6-8-8-8z" fill="currentColor"/></svg></button>
+          <button id="sentNext" type="button" aria-label="جمله‌ی بعد" title="جمله‌ی بعد (Shift + ←)" disabled><svg class="sn-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5.5 5v14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M8 12l9.5-6.2v12.4z" fill="currentColor"/></svg></button>
+        </div>
+        <button id="stop" type="button" aria-label="توقف خواندن" disabled>■ توقف</button>
+      </div>
+    </div>
+    <div class="dp-row dp-reading">
+      <span class="dp-lbl" aria-hidden="true">کلمه</span>
+      <button id="misreadBtn" type="button" aria-haspopup="dialog" title="کلمه‌ای را که غلط شنیدید نگه دارید یا تلفظش را درست کنید">غلط خوانده شد</button>
+    </div>
+    <p id="bookTime" class="book-time" hidden></p>
+  </div>
+  <div class="dock-main" id="dockMain">
+    <button id="quickPage" class="dock-btn" type="button" aria-expanded="false" aria-controls="dockPanel"><span class="db-top">صفحه</span><bdi id="quickPageNumber" class="db-main">۱</bdi></button>
+    <button id="barPrev" class="dock-step when-still" type="button" aria-label="صفحه‌ی قبل" title="صفحه‌ی قبل"><svg class="pg-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 5 7 7-7 7"/></svg></button>
+    <button class="dock-step when-reading" id="stepBack" type="button" aria-label="برگشت ۱۵ ثانیه به عقب" title="برگشت ۱۵ ثانیه به عقب (Shift + ↑)" disabled><svg class="sn-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4.5V1.8L7.6 5.6 12 9.4V6.6a6.4 6.4 0 1 1-6.3 7.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><text id="stepBackNum" x="12.4" y="16.6" text-anchor="middle" font-size="7.4" font-weight="700" fill="currentColor">۱۵</text></svg></button>
+    <button id="play" type="button" class="primary"><svg class="transport-ic play-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg><svg class="transport-ic pause-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></svg><span id="playLabel">خواندن</span></button>
+    <button id="barNext" class="dock-step when-still" type="button" aria-label="صفحه‌ی بعد" title="صفحه‌ی بعد"><svg class="pg-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 5-7 7 7 7"/></svg></button>
+    <button class="dock-step when-reading" id="stepFwd" type="button" aria-label="رفتن ۱۵ ثانیه به جلو" title="رفتن ۱۵ ثانیه به جلو (Option + ←)" disabled><svg class="sn-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4.5V1.8l4.4 3.8L12 9.4V6.6a6.4 6.4 0 1 0 6.3 7.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><text id="stepFwdNum" x="11.6" y="16.6" text-anchor="middle" font-size="7.4" font-weight="700" fill="currentColor">۱۵</text></svg></button>
+    <button id="dockMore" class="dock-btn" type="button" aria-expanded="false" aria-controls="dockPanel" aria-label="بیشتر: صدا، سرعت، صفحه و تایمر خواب" title="صدا، سرعت، صفحه و تایمر خواب"><svg class="db-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg><span id="dockMoreLabel" class="db-main">بیشتر</span></button>
+  </div>
+</nav>
+
+<!-- A photo of the shelf, large (its picture is set when one is touched) -->
+<div class="panel" id="photoPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="photoTitle">
+    <div class="panel-head"><h2 id="photoTitle">عکس طاقچه</h2><button type="button" data-close>بستن</button></div>
+    <figure class="photo-large"><img id="photoLarge" alt=""><figcaption id="photoWords"></figcaption></figure>
+  </div>
+</div>
+<!-- The words of «اولدوز» (from Samad Behrangi's story) in larger letters, from the blackboard of the start-page picture -->
+<div class="panel" id="bioPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="bioTitle">
+    <div class="panel-head"><h2 id="bioTitle">چند کلمه از «اولدوز»</h2><button type="button" data-close>بستن</button></div>
+    <section class="field bio-card">
+      <p>بچه‌ها، سلام!</p>
+      <p>اسم من اولدوز است.</p>
+      <p>فارسیش می‌شود: ستاره.</p>
+      <p>امسال ده سالم را تمام کردم.</p>
+      <p>قصه‌ای که می‌خوانید قسمتی از سرگذشت من است.</p>
+      <p>آقای «بهرنگ» یک وقتی معلم ده ما بود.</p>
+      <p>در خانه‌ی ما منزل داشت.</p>
+      <p>روزی من سرگذشتم را برایش گفتم.</p>
+      <p>آقای «بهرنگ» خوشش آمد و گفت: اگر اجازه بدهی، سرگذشت تو و کلاغها را قصه می‌کنم و تو کتاب می‌نویسم.</p>
+      <p>من قبول کردم به چند شرط: اولش این که قصه‌ی مرا فقط برای بچه‌ها بنویسد، چون آدمهای بزرگ حواسشان آنقدر پرت است که قصه‌ی مرا نمی‌فهمند و لذت نمی‌برند.</p>
+      <p>دومش این که قصه‌ی مرا برای بچه‌هایی بنویسد که یا فقیر باشند و یا خیلی هم نازپرورده نباشند.</p>
+      <p>پس، این بچه‌ها حق ندارند قصه‌های مرا بخوانند:</p>
+      <p>۱– بچه‌هایی که همراه نوکر به مدرسه می‌آیند.</p>
+      <p>۲– بچه‌هایی که با ماشین سواری گرانقیمت به مدرسه می‌آیند.</p>
+      <p>آقای «بهرنگ» می‌گفت که در شهرهای بزرگ بچه‌های ثروتمند این جوری می‌کنند و خیلی هم به خودشان می‌نازند.</p>
+    </section>
+    <div class="bio-zoom" role="group" aria-label="اندازه‌ی نوشته‌ی تخته"><button type="button" id="bioOut" aria-label="نوشته‌ی کوچک‌تر">−</button><output id="bioPct" aria-live="polite">۱۰۰٪</output><button type="button" id="bioIn" aria-label="نوشته‌ی بزرگ‌تر">+</button></div>
+  </div>
+</div>
+
+<div class="panel" id="sourcePanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="sourceTitle">
+    <div class="panel-head"><h2 id="sourceTitle">متن اصلی این صفحه</h2><button type="button" data-close>بستن</button></div>
+    <p class="hint">ترجمه‌ی ماشینی ممکن است اشتباه کند. این متنِ استخراج‌شده از سند است؛ اگر سند اسکن شده باشد، تشخیص حروف هم ممکن است اشتباه داشته باشد. نمای «صفحه» تصویر اصلی را نشان می‌دهد.</p>
+    <div id="sourceText" class="source-text" dir="auto" tabindex="0" role="region" aria-label="متن اصلی این صفحه" aria-busy="false"></div>
+  </div>
+</div>
+
+<div class="panel" id="bookmarkPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="bookmarkTitle">
+    <div class="panel-head"><h2 id="bookmarkTitle">نشانه‌ها و یادداشت‌ها</h2><button type="button" data-close>بستن</button></div>
+    <section id="myMarks" hidden>
+      <div class="marks-bar"><button type="button" id="markHere">نشانه برای همین جا</button><button type="button" id="marksExport" hidden>ذخیره‌ی فهرست</button></div>
+      <p class="hint">برای نشانه‌گذاری یک جمله، انگشت را روی آن نگه دارید (در رایانه انتخابش کنید) و «نشانه‌گذاری» را بزنید.</p>
+      <ul id="marksList" class="marks-list"></ul>
+    </section>
+    <h3 id="outlineTitle" hidden>فهرست خودِ فایل</h3>
+    <div id="bookmarkList" class="bookmark-list" aria-busy="false"></div>
+  </div>
+</div>
+
+<!-- a word heard wrong: the last sentences as buttons, one for each word -->
+<div class="panel" id="misPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="misTitle">
+    <div class="panel-head"><h2 id="misTitle">کدام کلمه غلط خوانده شد؟</h2><button type="button" data-close>بستن</button></div>
+    <div id="misWords" class="mis-words" role="group" aria-label="کلمه‌های جمله‌ی آخر" dir="rtl"></div>
+    <div class="inline">
+      <button type="button" class="primary" id="misSave" disabled>نگه داشتن در فهرست</button>
+      <button type="button" id="misFix" disabled>درست کردن تلفظ</button>
+    </div>
+    <p class="hint">کلمه با جمله‌اش فقط در همین دستگاه می‌ماند، بدون نام کتاب، و به جایی فرستاده نمی‌شود. فهرست در «ابزارها»، «کلمه‌ها و معنی‌ها» است.</p>
+  </div>
+</div>
+
+<!-- the words of the page: meanings, doubtful ones of a scan, and the ones heard wrong -->
+<div class="panel" id="wordsPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="wordsTitle">
+    <div class="panel-head"><h2 id="wordsTitle">کلمه‌ها و معنی‌ها</h2><button type="button" data-close>بستن</button></div>
+    <section class="field">
+      <h3>معنی کلمه‌های سخت این صفحه</h3>
+      <ul id="hardList" class="words-list"></ul>
+      <p id="hardNone" class="hint">در این صفحه کلمه‌ای از فهرست ما نیست. این فهرست بیشتر برای داستان‌های قدیمی و زندگی روستاست.</p>
+    </section>
+    <section class="field" id="doubtBox" hidden>
+      <h3>شاید درست خوانده نشده باشند</h3>
+      <p class="hint">این صفحه عکس است و متنش را برنامه استخراج کرده است. این کلمه‌ها در واژه‌نامه‌ی برنامه نیستند؛ با اصل صفحه مقایسه کنید. نام‌ها هم ممکن است اینجا باشند.</p>
+      <ul id="doubtList" class="words-list"></ul>
+    </section>
+    <section class="field">
+      <h3>کلمه‌هایی که غلط شنیده‌اید</h3>
+      <ul id="misList" class="words-list"></ul>
+      <p id="misNone" class="hint">هنگام خواندن، «بیشتر» و بعد «غلط خوانده شد» را بزنید تا کلمه اینجا بماند.</p>
+      <div class="inline" id="misTools" hidden><button type="button" id="misCopy">کپی فهرست</button><button type="button" id="misClear">پاک کردن فهرست</button></div>
+      <p class="hint">این فهرست جایی فرستاده نمی‌شود. اگر بخواهید، خودتان آن را کپی کنید و برای سازنده بفرستید.</p>
+    </section>
+    <label class="check"><input type="checkbox" id="wordMarks"><span>خط‌چین زیر این کلمه‌ها در متن</span></label>
+  </div>
+</div>
+
+<menu id="zoomMenu" hidden role="menu" aria-label="بزرگ‌نمایی PDF">
+  <button id="zoomOut" type="button" role="menuitem">کاهش 🔍−</button>
+  <button id="zoomReset" type="button" role="menuitem">تناسب صفحه</button>
+  <button id="zoomIn" type="button" role="menuitem">افزایش 🔍+</button>
+  <button id="rotLeft" type="button" role="menuitem" aria-label="چرخش به چپ">↺ چرخش چپ</button>
+  <button id="rotRight" type="button" role="menuitem" aria-label="چرخش به راست">↻ چرخش راست</button>
+</menu>
+
+<!-- the sleep timer: reading fades out and pauses after the time chosen, or where the next chapter begins -->
+<menu id="sleepMenu" hidden role="menu" aria-label="تایمر خواب">
+  <li class="sleep-head" role="presentation">خواندن کی آرام قطع شود؟</li>
+  <button type="button" role="menuitem" data-sleep="15">۱۵ دقیقه</button>
+  <button type="button" role="menuitem" data-sleep="30">۳۰ دقیقه</button>
+  <button type="button" role="menuitem" data-sleep="45">۴۵ دقیقه</button>
+  <button type="button" role="menuitem" data-sleep="60">۱ ساعت</button>
+  <button type="button" role="menuitem" data-sleep="90">۱ ساعت و نیم</button>
+  <button type="button" role="menuitem" data-sleep="chapter" id="sleepChapter" hidden>پایان این فصل</button>
+  <button type="button" role="menuitem" data-sleep="0" id="sleepOff" hidden>خاموش کردن تایمر</button>
+</menu>
+
+<!-- A short, local guide, available without leaving the document. -->
+<div class="panel" id="visionPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="visionTitle">
+    <div class="panel-head"><h2 id="visionTitle">دسترس‌پذیری و خواندن راحت‌تر</h2><button type="button" data-close>بستن</button></div>
+    <section class="field vision-switch"><label class="check"><input type="checkbox" id="lowVisionPanelSwitch"> <span>حالت دید کم<br><span class="hint">متن و دکمه‌ها درشت و پررنگ، با رنگ زرد یا سفید روی سیاه. با خاموش کردن، تنظیمات قبلی برمی‌گردد. دکمه‌ی «Aa» در بالای صفحه هم همین کار را می‌کند.</span></span></label></section>
+    <section class="field"><h3>گفتن دکمه‌ها با صدای فارسی</h3>
+      <label class="check"><input type="checkbox" id="speakUi"> <span>کتاب‌خوان نام دکمه‌ها، منوها و پیام‌ها را بلند بگوید<br><span class="hint">برای کسی که صفحه را نمی‌بیند: با کلید Tab میان دکمه‌ها بروید؛ کتاب‌خوان هر دکمه را با همان صدای فارسیِ کتاب می‌گوید. کلیدهای ⌘ و Shift و V با هم (در ویندوز Ctrl و Shift و V) آن را روشن یا خاموش می‌کنند؛ در منوی «دسترس‌پذیری» هم هست. وقتی کتاب‌خوان تازه باز می‌شود، خودش می‌گوید که با زدن Enter روشن می‌شود. اگر VoiceOver یا صفحه‌خوان دیگری روشن است، این را خاموش بگذارید تا هر چیز دو بار گفته نشود.</span></span></label>
+      <label class="check"><input type="checkbox" id="turnSounds"> <span>صدای کوتاه هنگام رفتن به صفحه یا فصل تازه<br><span class="hint">هنگام خواندن، شروع هر صفحه با یک صدای نرم و شروع هر فصل با صدای دیگری شنیده می‌شود، تا بدانید کجای کتاب هستید.</span></span></label>
+    </section>
+    <section class="field"><h3>صفحه‌ی ساده‌تر و خواندن آسان‌تر</h3>
+      <label class="check"><input type="checkbox" id="simpleMode"> <span>حالت ساده<br><span class="hint">فقط متن، دکمه‌ی خواندن، توقف و صفحه‌ی بعد و قبل را نشان می‌دهد؛ بقیه‌ی دکمه‌ها پنهان می‌شوند. برای برگشتن، همین پنجره را با دکمه‌ی بالای صفحه باز کنید.</span></span></label>
+      <label class="check"><input type="checkbox" id="captionOn"> <span>جمله‌ی در حال خواندن، درشت بالای صفحه<br><span class="hint">برای کسانی که به‌سختی می‌شنوند یا تمرکزشان کم است.</span></span></label>
+      <label class="check"><input type="checkbox" id="strongMark"> <span>نشانه‌ی پررنگ روی کلمه‌ی در حال خواندن</span></label>
+    </section>
+    <section class="field"><h3>اندازه‌ی نوشته‌ی کتاب</h3><div class="inline"><button type="button" id="visionFontDown">متن کوچک‌تر −</button><button type="button" id="visionFontUp">متن بزرگ‌تر +</button></div></section>
+    <section class="field"><h3>اندازه‌ی دکمه‌ها و منوها</h3><div class="vision-options" role="group" aria-label="اندازه‌ی ابزارها"><button type="button" data-ui-scale="1">معمولی</button><button type="button" data-ui-scale="1.15">بزرگ</button><button type="button" data-ui-scale="1.3">خیلی بزرگ</button><button type="button" data-ui-scale="1.5">بسیار بزرگ</button></div></section>
+    <section class="field"><h3>رنگ و تضاد</h3><div class="vision-options" role="group" aria-label="رنگ صفحه"><button type="button" class="theme-sample sample-light" data-vision-theme="light">روشن</button><button type="button" class="theme-sample sample-sepia" data-vision-theme="sepia">سپیا</button><button type="button" class="theme-sample sample-dark" data-vision-theme="dark">تیره</button><button type="button" class="theme-sample sample-yellow" data-vision-theme="blackyellow">زرد روی سیاه</button></div></section>
+    <section class="field"><h3>تمرکز روی خط</h3><p class="hint">هنگام خواندن، فقط خطی که صدا می‌خواند روشن می‌ماند.</p><div class="vision-options" role="group" aria-label="تمرکز روی خط"><button type="button" data-line-focus="0">خاموش</button><button type="button" data-line-focus="1">یک خط</button><button type="button" data-line-focus="3">سه خط</button></div></section>
+    <section class="field"><h3>فاصله‌ی کلمه‌ها</h3><div class="vision-options" role="group" aria-label="فاصله‌ی کلمه‌ها"><button type="button" data-word-gap="0">معمولی</button><button type="button" data-word-gap="0.3">بیشتر</button><button type="button" data-word-gap="0.6">خیلی بیشتر</button></div></section>
+    <p class="hint">صدا، سرعت، صفحه و تایمر خواب با دکمه‌ی «بیشتر»، کنار دکمه‌ی خواندن، باز می‌شوند. کار روی متن در «ابزارها»، بالای صفحه، است.</p>
+  </div>
+</div>
+
+<!-- read together: the reader reads aloud with a quieter voice, and may hear their own voice a moment late -->
+<div class="panel" id="togetherPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="togetherTitle">
+    <div class="panel-head"><h2 id="togetherTitle">همخوانی: همراه با صدا بلند بخوانید</h2><button type="button" data-close>بستن</button></div>
+    <p class="hint">خودتان متن را بلند بخوانید و صدای کتاب‌خوان آرام همراهتان بخواند. خواندنِ هم‌زمان با صدای دیگر، برای بسیاری از کسانی که لکنت دارند روان‌تر است. سرعت را از دکمه‌ی سرعت کنار پخش تنظیم کنید.</p>
+    <section class="field vision-switch"><label class="check"><input type="checkbox" id="togetherOn"> <span>همخوانی روشن</span></label></section>
+    <section class="field">
+      <label for="togetherVol"><h3>بلندیِ صدای راهنما: <output id="togetherVolOut">۳۵٪</output></h3></label>
+      <input type="range" id="togetherVol" min="5" max="100" step="5" value="35">
+      <label class="check"><input type="checkbox" id="togetherFade"> <span>صدای راهنما کم‌کم آرام‌تر شود (هر دقیقه کمی)، تا خودتان بیشتر بخوانید</span></label>
+    </section>
+    <section class="field">
+      <h3>شنیدن صدای خودم با کمی تأخیر</h3>
+      <p class="hint">صدای خودتان را با فاصله‌ای کوتاه در گوش می‌شنوید؛ این روش به برخی از کسانی که لکنت دارند کمک می‌کند آرام‌تر و روان‌تر بخوانند. <b>فقط با هدفون</b>؛ بدون هدفون صدا دوباره به میکروفون برمی‌گردد. چیزی ضبط یا ذخیره نمی‌شود.</p>
+      <div class="inline"><button type="button" id="dafBtn">🎧 شروع شنیدنِ صدای خودم</button></div>
+      <label for="dafDelay">تأخیر: <output id="dafDelayOut">۷۵ میلی‌ثانیه</output></label>
+      <input type="range" id="dafDelay" min="50" max="250" step="25" value="75">
+      <p class="hint" id="dafStatus" aria-live="polite"></p>
+    </section>
+    <p class="hint">این ابزار برای تمرین است و جای گفتاردرمانگر را نمی‌گیرد.</p>
+  </div>
+</div>
+
+<!-- minimal pairs: two words that differ in one sound («سیر / شیر»); hear which one, then say one -->
+<div class="panel" id="pairsPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="pairsTitle">
+    <div class="panel-head"><h2 id="pairsTitle">تمرین جفت‌واژه‌ها</h2><button type="button" data-close>بستن</button></div>
+    <p class="hint">دو کلمه که فقط در یک صدا با هم فرق دارند، مثل «سیر» و «شیر». اول گوش کنید و بگویید کدام را شنیدید؛ بعد خودتان بگویید تا کتاب‌خوان بشنود. میکروفون فقط روی همین دستگاه گوش می‌دهد و چیزی ذخیره نمی‌شود.</p>
+    <section class="field">
+      <h3 id="pairsSoundsTitle">کدام صداها؟</h3>
+      <div class="pairs-sounds" id="pairsSounds" role="radiogroup" aria-labelledby="pairsSoundsTitle"></div>
+    </section>
+    <div class="pairs-modes" role="group" aria-label="نوع تمرین">
+      <button type="button" id="pairsModeHear" aria-pressed="true">👂 گوش کنید</button>
+      <button type="button" id="pairsModeSay" aria-pressed="false">🎤 بگویید</button>
+    </div>
+    <section class="field pairs-card">
+      <p class="pairs-ask" id="pairsAsk"></p>
+      <div class="pairs-words"><button type="button" class="pairs-word" id="pairsA"></button><button type="button" class="pairs-word" id="pairsB"></button></div>
+      <div class="inline"><button type="button" class="primary" id="pairsGo">▶ پخش</button><button type="button" id="pairsNext">جفت بعدی</button></div>
+      <p class="pairs-result" id="pairsResult" aria-live="polite"></p>
+    </section>
+    <p class="hint" id="pairsScore"></p>
+    <p class="hint">این ابزار برای تمرین است و جای گفتاردرمانگر را نمی‌گیرد.</p>
+  </div>
+</div>
+
+<!-- voice practice: how loud and how high the reader's own voice is, live; nothing is recorded -->
+<div class="panel" id="voiceMeterPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="voiceMeterTitle">
+    <div class="panel-head"><h2 id="voiceMeterTitle">تمرین صدا: بلندی و زیر و بمی</h2><button type="button" data-close>بستن</button></div>
+    <p class="hint">با «شروع» حرف بزنید یا بلند بخوانید؛ بلندی و زیر و بمیِ صدایتان همان لحظه نشان داده می‌شود. میکروفون فقط روی همین دستگاه گوش می‌دهد و چیزی ضبط یا ذخیره نمی‌شود.</p>
+    <div class="inline"><button type="button" class="primary" id="vmStart">▶ شروع</button><button type="button" id="vmTarget" disabled>بلندیِ الانِ من، هدف باشد</button></div>
+    <section class="field vm-box">
+      <h3>بلندی</h3>
+      <div class="vm-loud" id="vmLoud" role="meter" aria-label="بلندی صدا" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="vm-loud-fill" id="vmLoudFill"></div><div class="vm-loud-goal" id="vmLoudGoal" title="هدف"></div>
+      </div>
+      <p class="vm-word" id="vmLoudWord" aria-live="off">—</p>
+    </section>
+    <section class="field vm-box">
+      <h3>زیر و بمی</h3>
+      <p class="vm-big" id="vmPitch" aria-live="off">—</p>
+      <canvas id="vmGraph" class="vm-graph" width="640" height="200" role="img" aria-label="نمودار زیر و بمی و بلندیِ ده ثانیه‌ی آخر"></canvas>
+      <p class="hint">نقطه‌ها زیر و بمیِ صدا را نشان می‌دهند (بالاتر یعنی زیرتر) و نوار پایین بلندیِ صدا را. خط‌چین، بلندیِ هدف است.</p>
+    </section>
+    <p class="vm-summary" id="vmSummary" aria-live="polite"></p>
+  </div>
+</div>
+
+<div class="panel" id="helpPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="panel-head"><h2 id="helpTitle">راهنما</h2><button type="button" id="guideListenAll" class="guide-listen-all" title="همه‌ی راهنما با صدای بلند خوانده می‌شود؛ با دکمه‌های خواندن می‌توانید مکث کنید یا به عقب برگردید"><svg class="gl-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>گوش دادن به همه</button><button type="button" data-close>بستن</button></div>
+    <h3 class="guide-part">اول، امنیت شما</h3>
+    <section class="field guide-card safety-card guide-first">
+      <h3>پنج کار مهم</h3>
+      <ol><li><p><b>کتاب هیچ‌وقت برنامه نیست.</b> فایلی را که آخر نامش <bdi dir="ltr">apk</bdi> یا <bdi dir="ltr">exe</bdi> است به جای کتاب باز نکنید.</p></li><li><p><b>گوشی و برنامه‌ها را زود به‌روز کنید.</b> هر به‌روزرسانی راه‌های نفوذی را می‌بندد.</p></li><li><p><b>رمز بگذارید.</b> هم برای گوشی، هم برای کتاب‌خوان (در تنظیمات، بخش «امنیت»).</p></li><li><p><b>کتاب‌خوان را از صفحه‌ی رسمی‌اش در GitHub بگیرید.</b> فایلی که از جای دیگری آمده شاید دست‌کاری شده باشد.</p></li><li><p><b>حرف مهم را با تماس و پیامک معمولی نزنید.</b> از Signal استفاده کنید و به جاهای حساس گوشی نبرید.</p></li></ol>
+    </section>
+    <section class="field guide-card safety-card">
+      <h3>فایل‌های جعلی</h3>
+      <p>برنامه‌ی جاسوسی را گاهی با نام کتاب، عکس یا سند می‌فرستند؛ مثل <bdi dir="ltr">book.pdf.apk</bdi>.</p>
+      <ul><li>فایلی را که انتظارش را نداشتید باز نکنید، حتی اگر از طرف یک دوست آمده باشد.</li><li>اگر برای گرفتن کتاب از شما خواستند برنامه‌ای نصب کنید یا اجازه‌ای بدهید، قبول نکنید.</li><li>رمزتان را در صفحه‌ای که از یک پیوند باز شده است ننویسید.</li></ul>
+    </section>
+    <section class="field guide-card safety-card">
+      <h3>دانلودِ امنِ کتاب و کتاب‌خوان</h3>
+      <p>کتاب را از سایت یا کانالی شناخته‌شده بگیرید. فایل کتاب معمولاً PDF، EPUB، Word یا TXT است.</p>
+      <p>اگر GitHub فیلتر است و کتاب‌خوان را از جای دیگری گرفته‌اید، پیش از نصب بررسی کنید که دست‌کاری نشده باشد.</p>
+      <details class="guide-more"><summary>چطور فایل کتاب‌خوان را بررسی کنم؟</summary><ul><li><p><b>اگر کتاب‌خوان را از قبل دارید،</b> نسخه‌ی تازه را روی همان نصب کنید. اندروید فایلی را که با کلید دیگری امضا شده باشد نصب نمی‌کند («نصب نشد» یا «تداخل»)؛ آن فایل را پاک کنید.</p></li><li><p><b>امضا:</b> اثر انگشت امضای همه‌ی نسخه‌های اندروید همین است: <bdi dir="ltr" class="fingerprint">EA5A BD6B BAAC 8DEB 50DF CAF1 4F71 0D02 7E50 0214 C384 9800 F122 7942 9074 950F</bdi> با برنامه‌ای مثل App Manager (از F-Droid) می‌توانید امضای فایل را با آن مقایسه کنید.</p></li><li><p><b>کد SHA-256:</b> در صفحه‌ی دانلود، فایل SHA256SUMS.txt را باز کنید و با برنامه‌ای مثل Hash Checker کد فایل خودتان را ببینید. اگر با کدِ کنار نام همان فایل یکی نبود، نصبش نکنید.</p></li><li><p><b>روی کامپیوتر:</b> به جای FILE نام فایل را بنویسید. در ویندوز: <bdi dir="ltr" class="fingerprint">certutil -hashfile FILE SHA256</bdi> در مک: <bdi dir="ltr" class="fingerprint">shasum -a 256 FILE</bdi> در Termux: <bdi dir="ltr" class="fingerprint">sha256sum FILE</bdi></p></li></ul></details>
+    </section>
+    <section class="field guide-card safety-card">
+      <h3>به‌روزرسانی و بازنشانی سالانه</h3>
+      <p>به‌روزرسانی را عقب نیندازید: پس از انتشارش، ایرادهای نسخه‌ی قبلی برای هکرها هم آشکار می‌شود.</p>
+      <p>دست‌کم سالی یک بار، پس از گرفتن نسخه‌ی پشتیبان از عکس‌ها و فایل‌های مهم، گوشی را به حالت کارخانه برگردانید (Factory reset). این کار بیشتر برنامه‌های جاسوسیِ پنهان را پاک می‌کند.</p>
+    </section>
+    <section class="field guide-card safety-card">
+      <h3>کتاب‌خوان از شما چه محافظتی می‌کند</h3>
+      <ul><li>اجازه‌ی اینترنت ندارد: کتاب و صدا به هیچ‌جا فرستاده نمی‌شود.</li><li>کد داخل PDF را اجرا نمی‌کند.</li><li>برنامه‌های دیگر بی‌اجازه‌ی شما از صفحه‌اش عکس یا فیلم نمی‌گیرند.</li><li>با «قفل برنامه»، تنظیمات، ویرایش‌ها و یادداشت‌ها رمزگذاری می‌شوند.</li><li>نام کتاب‌ها را نگه نمی‌دارد، مگر در «کتاب‌های اخیر»، «فهرست شنیدن»، نشانه و یادداشت.</li><li>میکروفون فقط با شروع ضبط یا تمرین به دست خودتان روشن می‌شود.</li></ul>
+      <p>این کار جلوی بسیاری از خطرها را می‌گیرد، ولی هیچ برنامه‌ای بی‌نقص نیست.</p>
+    </section>
+    <section class="field guide-card safety-card">
+      <h3>آنچه از دست کتاب‌خوان برنمی‌آید</h3>
+      <ul><li>اگر خودِ گوشی آلوده باشد، هیچ برنامه‌ای نمی‌تواند کاملاً از شما محافظت کند.</li><li>صفحه‌کلید هر چه را می‌نویسید می‌بیند؛ از صفحه‌کلیدی شناخته‌شده استفاده کنید.</li><li>فایل‌های کتاب، PDF و MP3 در پوشه‌های دستگاه رمزگذاری نمی‌شوند و برنامه‌های دیگر می‌توانند آن‌ها را ببینند.</li></ul>
+      <details class="guide-more"><summary>سایت، تلگرام و VPN چه می‌بینند؟</summary><ul><li><p><b>سایت</b> می‌داند چه فایلی گرفته‌اید و نشانی اینترنتی شما (IP) را می‌بیند؛ از روی آن معمولاً شهر و شرکت اینترنت شما معلوم می‌شود.</p></li><li><p><b>تلگرام</b>، حساب و IP شما را می‌شناسد؛ صاحب کانال نمی‌بیند چه کسی فایل را گرفته است.</p></li><li><p><b>VPN</b> نشانی شما را از سایت پنهان می‌کند، ولی شرکتِ VPN آن را می‌بیند.</p></li><li><p><b>متنی که کپی می‌کنید</b> مدتی در حافظه‌ی کپی گوشی می‌ماند؛ کتاب‌خوان پس از یک دقیقه و نیم تلاش می‌کند آن را پاک کند.</p></li></ul></details>
+    </section>
+    <section class="field guide-card safety-card">
+      <h3>سیم‌کارت و شرکت تلفن همراه چه می‌بینند</h3>
+      <p>تا وقتی گوشی به شبکه وصل است، شرکت سیم‌کارت این‌ها را می‌بیند:</p>
+      <ul><li>به چه کسی، کی و چه مدت زنگ می‌زنید، و متن پیامک‌های معمولی.</li><li>جای تقریبی شما، حتی وقتی تماس نمی‌گیرید.</li><li>شناسه‌ی خودِ گوشی (IMEI)؛ پس عوض کردن سیم‌کارت شما را ناشناس نمی‌کند.</li></ul>
+      <p>متن پیام‌های برنامه‌ای با رمزگذاری سرتاسری، مثل Signal، را نمی‌بیند.</p>
+      <details class="guide-more"><summary>آیا حالت پرواز کافی است؟</summary><p>دکل‌ها در این مدت گوشی را نمی‌بینند، ولی شرکت می‌داند پیش از آن کجا بوده‌اید و کجا دوباره وصل شده‌اید. Wi-Fi و بلوتوث را جداگانه خاموش کنید.</p><p>برنامه‌ها ممکن است جای شما را با GPS ثبت کنند و بعداً بفرستند، و در گوشیِ آلوده، حالت پرواز شاید فقط روشن به نظر برسد. مطمئن‌ترین کار این است که گوشی را به جای حساس نبرید.</p></details>
+    </section>
+    <section class="field guide-card safety-card">
+      <h3>برنامه‌ها و حریم خصوصی شما</h3>
+      <p>بسیاری از برنامه‌ها اطلاعات شما را جمع می‌کنند: مخاطبان، موقعیت مکانی، عکس‌ها و آنچه می‌خوانید.</p>
+      <p>برنامه‌ای را که لازم ندارید نصب نکنید. اجازه‌ای را که به کارِ برنامه ربطی ندارد ندهید، و برنامه‌های متن‌باز و بی‌تبلیغ را ترجیح دهید.</p>
+    </section>
+    <section class="field guide-card safety-card">
+      <h3>هوش مصنوعی را امن‌تر به کار ببرید</h3>
+      <p>هر چه در چت‌باتِ آنلاین می‌نویسید به سرورهای سازنده‌اش می‌رود و ممکن است نگه داشته یا خوانده شود.</p>
+      <ul><li>نام، نشانی، کد ملی، رمز، اطلاعات بانکی و عکس مدارک را وارد نکنید.</li><li>در تنظیماتش، استفاده از گفت‌وگوها برای آموزش را خاموش کنید.</li><li>پاسخ درباره‌ی سلامت، قانون و پول را از منبع معتبر بررسی کنید.</li><li>اگر صدایی آشنا پول یا رمز خواست، قطع کنید و خودتان زنگ بزنید؛ شاید ساختگی باشد.</li></ul>
+      <p>صدا و ترجمه‌ی کتاب‌خوان روی خودِ دستگاه شما ساخته می‌شوند.</p>
+    </section>
+    <section class="field guide-card safety-card">
+      <h3>اگر گوشی قدیمی دارید</h3>
+      <p>گوشی‌ای که دیگر به‌روزرسانی امنیتی نمی‌گیرد امنیت کمتری دارد. این کارها کمک می‌کند:</p>
+      <ul><li>برنامه‌هایی را که لازم ندارید پاک کنید و بقیه را، همراه با مرورگر، به‌روز نگه دارید.</li><li>رمز بگذارید، و بلوتوث، NFC و موقعیت مکانی را وقتی لازم ندارید خاموش کنید.</li><li>گوشی را روت نکنید و برنامه‌ی ناشناس نصب نکنید.</li><li>کارهای حساس، مثل بانک، را اگر می‌توانید روی دستگاه امن‌تری انجام دهید.</li></ul>
+    </section>
+    <section class="field guide-card safety-card">
+      <h3>کتاب‌هایی که دست‌کاری شده‌اند</h3>
+      <p>بعضی کتاب‌های اینترنتی نسخه‌ی اصلی نیستند: بخشی از آن‌ها حذف یا عمداً عوض شده است.</p>
+      <p>اگر می‌توانید، کتاب را از ناشر، نویسنده یا کتابخانه‌ای معتبر بگیرید. اگر جایی عجیب بود، آن را با نسخه‌ی چاپی مقایسه کنید.</p>
+    </section>
+    <section class="field guide-card safety-card">
+      <h3>فقط می‌خواهید کتاب بخوانید؟</h3>
+      <p>اگر در اندروید به خواندن با صدا نیازی ندارید، برنامه‌ی <b>PDF Viewer</b> ساخته‌ی GrapheneOS گزینه‌ی امنی است: رایگان و متن‌باز است، اجازه‌ی اینترنت ندارد و فایل را در محیطی محدود باز می‌کند. آن را از Play Store یا صفحه‌ی رسمی GrapheneOS بگیرید.</p>
+    </section>
+    <section class="field guide-card safety-card">
+      <h3>GrapheneOS، سیستمی امن‌تر برای گوشی</h3>
+      <p>سازنده‌ی کتاب‌خوان پیشنهاد می‌کند که اگر می‌توانید، از <b>GrapheneOS</b> استفاده کنید: سیستمی رایگان و متن‌باز بر پایه‌ی اندروید، برای حریم خصوصی و امنیت. فعلاً گوشی‌های پیکسل گوگل پشتیبانی می‌شوند (فهرستِ به‌روز در grapheneos.org).</p>
+      <details class="guide-more"><summary>چه کارهایی می‌کند؟</summary><ul><li>نفوذ به گوشی از راه ایرادهای حافظه را بسیار دشوارتر می‌کند.</li><li><p>می‌توانید اجازه‌ی <b>شبکه</b> و <b>حسگرها</b> را از هر برنامه بگیرید.</p></li><li>برنامه فقط فایل‌ها یا مخاطبانی را می‌بیند که خودتان انتخاب می‌کنید (Storage Scopes و Contact Scopes).</li><li>Google Play اختیاری است و دسترسی ویژه‌ای به سیستم ندارد.</li><li>برنامه‌ها به IMEI و شماره‌ی سریال دسترسی ندارند، و سیستم هیچ گزارشی از استفاده‌ی شما نمی‌فرستد.</li><li>گوشیِ قفل‌شده پس از مدتی (به‌طور پیش‌فرض ۱۸ ساعت) دوباره راه‌اندازی می‌شود تا اطلاعات کاملاً رمزگذاری‌شده بمانند، و درگاه USB هنگام قفل فقط شارژ می‌کند.</li><li>رمز اضطراری (Duress PIN) دارد که با وارد کردنش همه‌ی اطلاعات گوشی پاک می‌شود.</li><li>پیکسل ۸ و جدیدتر دست‌کم هفت سال به‌روزرسانی می‌گیرند. پشتیبانی از بعضی گوشی‌های موتورولا هم اعلام شده است.</li></ul></details>
+      <details class="guide-more"><summary>اگر GrapheneOS دارید</summary><ul><li>آن را فقط با نصب‌کننده‌ی رسمی (grapheneos.org/install) نصب کنید و گوشی آماده با GrapheneOS نخرید.</li><li>Google Play را فقط اگر لازم دارید نصب کنید، و بهتر است در پروفایلی جداگانه.</li><li>اجازه‌ی شبکه و حسگرها را از برنامه‌هایی که به آن‌ها نیاز ندارند بگیرید.</li><li>با گزینه‌ی «فقط LTE»، شبکه‌های قدیمی ۲G و ۳G را خاموش کنید؛ دکل‌های جعلی بیشتر از آن‌ها استفاده می‌کنند (برای تماس، اپراتور باید VoLTE داشته باشد).</li><li>برای وب از Vanadium و برای پیام از Signal استفاده کنید.</li><li><p><b>Wi-Fi:</b> گزینه‌ی «per-connection randomized MAC» را نگه دارید و به شبکه‌های پنهان (Hidden network) وصل نشوید، چون نام آن‌ها را همه‌جا پخش می‌کند.</p></li><li>گزینه‌ی «Wi-Fi and Bluetooth scanning» را در Settings › Location › Location services خاموش نگه دارید.</li><li>«Private DNS» نشانی سایت‌ها را پنهان نمی‌کند. اگر از VPN استفاده می‌کنید (برنامه‌های رسمی WireGuard یا Mullvad پیشنهاد شده‌اند)، «Private DNS» را خاموش کنید.</li><li>با برنامه‌ی Auditor بررسی کنید که سیستم گوشی دست‌نخورده است.</li></ul></details>
+    </section>
+    <p class="guide-promise">سازنده تلاش کرده است کتاب‌خوان را امن و حافظِ حریم خصوصی بسازد، ولی نمی‌تواند تضمین کند که هیچ ایرادی ندارد.</p>
+    <h3 class="guide-part">کار با کتاب‌خوان</h3>
+    <section class="field guide-card">
+      <h3>بدون اینترنت</h3>
+      <p>پس از نصب به اینترنت نیازی نیست. بار اول که برنامه را باز می‌کنید، آماده شدن صداها و مدل‌ها چند دقیقه طول می‌کشد.</p>
+    </section>
+    <section class="field guide-card">
+      <h3>شنیدن تنظیمات</h3>
+      <p>در «تنظیمات» و «دسترس‌پذیری»، بالای هر بخش دکمه‌ی «گوش دادن» هست: نام بخش، گزینه‌ها و انتخاب شما را می‌خواند. با زدن دوباره قطع می‌شود.</p>
+      <p>نوشته‌ی روی تخته‌سیاه صفحه‌ی اول هم باز می‌شود و خوانده می‌شود.</p>
+    </section>
+    <section class="field guide-card">
+      <h3>فهرست شنیدن و تکرار جمله</h3>
+      <p>در «فهرست شنیدن» چند کتاب یا قصه بگذارید تا پشت سر هم خوانده شوند. با فلش‌ها جایشان را عوض کنید.</p>
+      <p>اگر فارسی یاد می‌گیرید، در تنظیمات، بخش «خواندن»، «تکرار هر جمله» را روشن کنید.</p>
+    </section>
+    <section class="field guide-card">
+      <h3>تایمر خواب و کتاب‌های اخیر</h3>
+      <p>کنار دکمه‌ی خواندن «بیشتر» و بعد «تایمر خواب» را بزنید. زمانی را، یا «پایان این فصل» را، انتخاب کنید تا صدا کم‌کم قطع شود.</p>
+      <p>«کتاب‌های اخیر» برای حفظ حریم خصوصی خاموش است. اگر در تنظیمات، بخش «امنیت»، روشنش کنید، پنج کتاب آخر در صفحه‌ی اول می‌مانند.</p>
+    </section>
+    <section class="field guide-card">
+      <h3>نشانه‌ها و یادداشت‌ها</h3>
+      <p>انگشت را روی یک جمله نگه دارید (در رایانه انتخابش کنید) و «نشانه‌گذاری» را بزنید. از «نشانه‌ها» می‌توانید به همان صفحه بروید، یادداشت بنویسید یا نشانه را پاک کنید.</p>
+    </section>
+    <section class="field guide-card">
+      <h3>ذخیره‌ی صدا برای بعد</h3>
+      <p>با «ابزارها» و «ذخیره‌ی صدا» از کل متن یا چند صفحه یک فایل MP3 بسازید. اگر خواندن مکث دارد، این راه خوبی است، چون فایل بدون وقفه پخش می‌شود.</p>
+      <p>برای فایل طولانی در گوشی یا تبلت، دستگاه را به شارژر وصل کنید، صفحه را روشن نگه دارید و آن را روی سطحی خنک و سفت بگذارید، نه روی فرش یا رختخواب.</p>
+    </section>
+    <section class="field guide-card">
+      <h3>اگر کند است یا باز نمی‌شود</h3>
+      <p>شاید حافظه‌ی دستگاه پر باشد. نسخه‌ی سبک حدود ۱ گیگابایت و نسخه‌ی کامل حدود ۲ گیگابایت جای خالی می‌خواهد (در مک حدود ۴ گیگابایت).</p>
+      <p>پس از زدن «خواندن» یا عوض کردن صدا چند ثانیه صبر کنید؛ ساختن صدا کار سنگینی است.</p>
+    </section>
+    <section class="field guide-card">
+      <h3>باز کردن کتاب از برنامه‌های دیگر</h3>
+      <ul><li><p><b>مک:</b> در Finder روی فایل کلیک راست کنید و از «Open With» برنامه‌ی Ketab Khan را انتخاب کنید.</p></li><li><p><b>ویندوز:</b> روی فایل کلیک راست کنید و با «Open with» کتاب‌خوان را انتخاب کنید.</p></li><li><p><b>اندروید:</b> برای حفظ حریم خصوصی خاموش است. در تنظیمات، بخش «امنیت»، «باز کردن فایل از برنامه‌های دیگر» را روشن کنید.</p></li></ul>
+    </section>
+    <section class="field guide-card">
+      <h3>کلمه‌ی سخت یا غلط</h3>
+      <ul><li><p><b>معنی:</b> زیر کلمه‌های قدیمی خط‌چین است. در «ابزارها»، «کلمه‌ها و معنی‌ها» را بزنید.</p></li><li><p><b>غلط شنیدید؟</b> هنگام خواندن، «بیشتر» و «غلط خوانده شد» را بزنید و کلمه را انتخاب کنید. فهرست فقط در همین دستگاه می‌ماند.</p></li><li><p><b>صفحه‌ی عکس:</b> زیر کلمه‌ای که شاید درست خوانده نشده، خط موج‌دار است.</p></li></ul>
+    </section>
+    <section class="field guide-card">
+      <h3>همخوانی، جفت‌واژه‌ها و تمرین صدا</h3>
+      <p>هر سه در منوی تنظیمات‌اند:</p>
+      <ul><li><p><b>همخوانی:</b> بلند بخوانید و کتاب‌خوان هم آرام با شما بخواند.</p></li><li><p><b>جفت‌واژه‌ها:</b> کلمه‌های نزدیک به هم را بشنوید و بگویید، مثلاً «سیر» و «شیر».</p></li><li><p><b>تمرین صدا:</b> بلندی و زیر و بمیِ صدایتان را همان لحظه ببینید. چیزی ضبط یا ذخیره نمی‌شود.</p></li></ul>
+      <p>این ابزارها برای تمرین‌اند و جای گفتاردرمانگر را نمی‌گیرند.</p>
+    </section>
+    <section class="field guide-card">
+      <h3>اگر کتاب می‌نویسید یا منتشر می‌کنید</h3>
+      <p>برای این‌که کتابتان درست خوانده شود:</p>
+      <ul><li>متن واقعی منتشر کنید، نه عکس: EPUB، Word، یا فایل PDF که مستقیم از Word ساخته شده باشد.</li><li>قلم یونیکد به کار ببرید، مثل وزیرمتن.</li><li>نیم‌فاصله را درست بگذارید: «می‌روم»، «کتاب‌ها»، «خانه‌ای».</li><li>برای کلمه‌ی دوپهلو حرکت بگذارید: «کُرد» و «کَرد».</li></ul>
+      <details class="guide-more"><summary>نکته‌های بیشتر برای ناشران</summary><ul><li><p><b>آزمون قلم:</b> یک بند را از PDF کپی کنید و در یک یادداشت بچسبانید. اگر حرف‌ها به‌هم ریخته‌اند، کتاب‌خوان هم همان را می‌بیند.</p></li><li><p><b>کشیده:</b> سطر را با تراز دوطرفه پر کنید، نه با کشیدن حرف‌ها (ـــ).</p></li><li><p><b>«ی» و «ک» فارسی</b> به کار ببرید، نه «ي» و «ك» عربی.</p></li><li><p><b>نام‌های خارجی</b> را با حروف فارسی بنویسید و صورت اصلی را یک بار در پرانتز بیاورید.</p></li><li><p><b>پانویس</b> را پایین صفحه، با قلم کوچک‌تر و جدا از متن بگذارید. سرصفحه و شماره‌ی صفحه همه‌جا یکسان باشد.</p></li><li><p><b>یک ستون</b> ساده‌ترین است. نوشته‌ی مهم را در عکس نگذارید.</p></li><li><p><b>فهرست مطالب</b> با شماره‌ی صفحه‌ی درست، یا «بوک‌مارک» در PDF، فصل‌ها را به کتاب‌خوان نشان می‌دهد.</p></li><li><p><b>اسکن</b> را صاف، روشن و با وضوح دست‌کم ۳۰۰ dpi بگیرید.</p></li><li><p><b>در پایان</b> چند صفحه را در کتاب‌خوان گوش کنید و برای کلمه‌ای که درست خوانده نشد حرکت بگذارید.</p></li></ul></details>
+    </section>
+    <section class="field guide-card shortcut-card">
+      <h3>کلیدهای میانبر (نسخه‌ی مک و ویندوز)</h3>
+      <dl class="shortcut-list"><div><dt><kbd>Space</kbd></dt><dd>خواندن، مکث یا ادامه</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>صفحه‌ی قبل و بعد</dd></div><div><dt><kbd>⌘O</kbd> / <kbd>Ctrl+O</kbd></dt><dd>باز کردن فایل</dd></div><div><dt><kbd>F1</kbd></dt><dd>باز کردن همین راهنما</dd></div></dl>
+      <details class="guide-more"><summary>کلیدهای بیشتر</summary><dl class="shortcut-list"><div><dt><kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd></dt><dd>جست‌وجو در متن همین صفحه</dd></div><div><dt><kbd>Esc</kbd></dt><dd>بستن پنجره‌ی باز</dd></div><div><dt><kbd>Shift+←</kbd> <kbd>Shift+→</kbd></dt><dd>هنگام خواندن: جمله‌ی بعد و قبل</dd></div><div><dt><kbd>Shift+↓</kbd></dt><dd>هنگام خواندن: تکرار این جمله</dd></div><div><dt><kbd>Shift+↑</kbd></dt><dd>هنگام خواندن: برگشت ۱۵ ثانیه به عقب (اندازه‌اش در تنظیمات قابل تغییر است)</dd></div><div><dt><kbd>⌘⇧V</kbd> / <kbd>Ctrl+Shift+V</kbd></dt><dd>روشن یا خاموش کردن گفتن دکمه‌ها با صدای فارسی</dd></div><div><dt><kbd>⌘D</kbd> / <kbd>Ctrl+D</kbd></dt><dd>نشانه برای همین جا (جمله‌ای که خوانده می‌شود)</dd></div><div><dt><kbd>⌘⇧D</kbd> / <kbd>Ctrl+Shift+D</kbd></dt><dd>فهرست نشانه‌ها؛ با Enter از همان نشانه خوانده می‌شود</dd></div><div><dt><kbd>⌘L</kbd> / <kbd>Ctrl+L</kbd></dt><dd>فهرست فصل‌ها (با خواندن صوتی)؛ با فلش‌ها بروید و با Enter بخوانید</dd></div><div><dt><kbd>⌘G</kbd> / <kbd>Ctrl+G</kbd></dt><dd>رفتن به صفحه: شماره را بنویسید و Enter را بزنید</dd></div><div><dt><kbd>⌘I</kbd> / <kbd>Ctrl+I</kbd></dt><dd>کجا هستم؟ نام کتاب، صفحه، فصل و زمان باقی‌مانده گفته می‌شود</dd></div><div><dt><kbd>Option+→</kbd> <kbd>Option+←</kbd></dt><dd>هنگام خواندن: برگشت و جلو، به اندازه‌ای که در تنظیمات انتخاب کرده‌اید</dd></div><div><dt><kbd>Option+↑</kbd> <kbd>Option+↓</kbd></dt><dd>فصل قبل و فصل بعد</dd></div><div><dt><kbd>⌘⇧F</kbd> / <kbd>Ctrl+Shift+F</kbd></dt><dd>جست‌وجو در کل کتاب</dd></div></dl></details>
+      <p class="hint">وقتی در کادری می‌نویسید یا پنجره‌ای باز است، این میانبرها کار نمی‌کنند.</p>
+    </section>
+    <p class="privacy">اصلاح‌هایی که برای درست خواندن کلمه‌ها انجام می‌دهید روی همین دستگاه می‌مانند و به‌روزرسانی پاکشان نمی‌کند؛ ولی با حذف برنامه پاک می‌شوند.</p>
+  </div>
+</div>
+
+<!-- Search the whole book: every page, the matches listed and said; one picked is read from there -->
+<div class="panel" id="bookSearchPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="bookSearchTitle">
+    <div class="panel-head"><h2 id="bookSearchTitle">جست‌وجو در کل کتاب</h2><button type="button" data-close>بستن</button></div>
+    <section class="field">
+      <label class="lbl" for="bsQ">کلمه یا عبارت</label>
+      <div class="inline"><input id="bsQ" type="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button type="button" class="primary" id="bsGo">جست‌وجو</button><button type="button" id="bsStop" hidden>توقف</button></div>
+      <p class="hint" id="bsStatus" role="status" aria-live="polite">همه‌ی صفحه‌های کتاب جست‌وجو می‌شوند. در کتاب‌های اسکن‌شده، صفحه‌هایی که هنوز خوانده نشده‌اند کمی وقت می‌گیرند.</p>
+      <ol id="bsList" class="bs-list"></ol>
+    </section>
+  </div>
+</div>
+
+<!-- the book's chapters, said and picked with the keyboard, and going to a page by its number -->
+<div class="panel" id="tocPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="tocTitle">
+    <div class="panel-head"><h2 id="tocTitle">فهرست و رفتن به صفحه</h2><button type="button" data-close>بستن</button></div>
+    <section class="field">
+      <label class="lbl" for="tocPage">رفتن به صفحه‌ی</label>
+      <div class="inline"><input id="tocPage" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" enterkeyhint="go"><button type="button" class="primary" id="tocGo">برو</button></div>
+      <p class="hint" id="tocStatus" role="status" aria-live="polite"></p>
+      <ol id="tocList" class="bs-list" aria-label="فصل‌های کتاب"></ol>
+    </section>
+  </div>
+</div>
+
+<!-- About Khana (1.29: its own window, opened from Khana's logo in the top bar) -->
+<div class="panel" id="aboutPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+    <div class="panel-head"><h2 id="aboutTitle">درباره‌ی کتاب‌خوان</h2><button type="button" data-close>بستن</button></div>
+    <section class="field guide-card about-card"><p>کتاب‌خوان کاملاً رایگان است. اگر برایتان مفید بود، لطفاً آن را به دیگران هم معرفی کنید. این برنامه برای پشتیبانی از کسانی ساخته شده است که به دلایل مالی یا به هر دلیل دیگری به حاشیه رانده شده‌اند.</p><p>لطفاً به کسانی که با شما متفاوت‌اند احترام بگذارید. تفاوت در زبان، گویش، لهجه، جنسیت، گرایش جنسی، رنگ پوست و نوع پوشش، جامعه را زیباتر و غنی‌تر می‌کند. البته این فقط پیشنهادی دوستانه است، نه دستور 🙂</p><p>اگر کسی از این برنامه استفاده‌ی نادرست یا مخرب کند، مسئولیتش بر عهده‌ی خود اوست.</p></section>
+    <section class="field guide-card contact-card">
+      <h3>به ما ایمیل بزنید</h3>
+      <p>خوشحال می‌شویم برایمان بنویسید، اگر:</p>
+      <ul><li>نامه، کتاب یا شعری از صمد بهرنگی دارید که در کتاب‌خوان نیست؛</li><li>می‌خواهید به بهتر شدن ترجمه‌ها کمک کنید؛</li><li>ایرادی در برنامه دیدید، یا غلطی در متن کتاب‌ها یا تلفظ کلمه‌ها پیدا کردید.</li></ul>
+      <p class="copy-line" dir="ltr" id="contactMail">Resistance2026@protonmail.com</p>
+      <button type="button" id="contactCopy">کپی نشانی ایمیل</button>
+      <h3>کانال تلگرام</h3>
+      <p class="copy-line" dir="ltr" id="contactChannel">https://t.me/ketabkhan2027</p>
+      <button type="button" id="channelCopy">کپی نشانی کانال</button>
+    </section>
+    <section class="field guide-card update-card">
+      <h3>نسخه و به‌روزرسانی</h3>
+      <p>نسخه‌ی نصب‌شده: <b id="aboutVersion" dir="ltr"></b></p>
+      <p>کتاب‌خوان به اینترنت وصل نمی‌شود و خودبه‌خود به‌روز نمی‌شود. نسخه‌ی تازه را از نشانی زیر بگیرید و روی نسخه‌ی فعلی نصب کنید؛ کتاب‌ها و تنظیماتتان حفظ می‌شوند. درستیِ فایل را با «SHA256SUMS.txt» در همان صفحه بررسی کنید.</p>
+      <p class="copy-line" dir="ltr" id="updateUrl">https://github.com/Staysafe2022/ketabkhan/releases</p>
+      <button type="button" id="updateCopy">کپی نشانی صفحه‌ی نسخه‌ها</button>
+    </section>
+  </div>
+</div>
+
+<!-- Settings -->
+<div class="panel" id="settings" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <div class="panel-head"><h2 id="setTitle">تنظیمات</h2><button type="button" data-close>بستن</button></div>
+    <div class="setfind">
+      <input id="setFind" type="search" placeholder="مثلاً سرعت، قلم یا قفل" aria-label="جست‌وجو در تنظیمات" autocomplete="off" autocorrect="off" spellcheck="false">
+      <p class="hint" id="setNone" role="status" hidden>تنظیمی با این نام پیدا نشد.</p>
+      <div class="settabs" id="setTabs" role="tablist" aria-label="گروه‌های تنظیمات">
+        <button type="button" role="tab" data-tab="voice"><span class="tab-ic tab-ic-voice" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="tab-name">صدا</span></button>
+        <button type="button" role="tab" data-tab="reading"><span class="tab-ic tab-ic-reading" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 4h10l4 4v12H5zM15 4v5h4M8 12h8M8 16h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="tab-name">خواندن</span></button>
+        <button type="button" role="tab" data-tab="look"><span class="tab-ic tab-ic-look" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1 0 1.4-.7 1.4-1.4 0-.8-.6-1.1-.6-1.9 0-.8.7-1.4 1.5-1.4h1.9a4.3 4.3 0 0 0 4.3-4.3c0-4.4-3.8-8-8.5-8z" fill="currentColor"/><circle cx="8" cy="11" r="1.4" fill="currentColor"/><circle cx="11" cy="7.5" r="1.4" fill="currentColor"/><circle cx="15.2" cy="8.3" r="1.4" fill="currentColor"/></svg></span><span class="tab-name">نمایش</span></button>
+        <button type="button" role="tab" data-tab="safe"><span class="tab-ic tab-ic-safe" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M8.5 11V8.3a3.5 3.5 0 0 1 7 0V11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="6" y="11" width="12" height="9" rx="2" fill="currentColor"/></svg></span><span class="tab-name">امنیت</span></button>
+        <button type="button" role="tab" data-tab="more"><span class="tab-ic tab-ic-more" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><span class="tab-name">پیشرفته</span></button>
+      </div>
+    </div>
+    <p class="hint" id="setMoreNote" hidden>این‌ها را معمولاً لازم نیست عوض کنید. روی هر عنوان بزنید تا باز شود.</p>
+    <div class="field" data-set="voice" data-find="گوینده مدل صدا زن مرد">
+      <label for="voice">صدا</label>
+      <select id="voice" hidden></select>
+      <div id="voiceCards" class="voice-cards" role="radiogroup" aria-label="انتخاب صدا"></div>
+      <div class="inline">
+        <button type="button" id="preview">▶ شنیدن صدای انتخاب‌شده</button>
+      </div>
+      <span class="hint">روی یک صدا بزنید تا انتخاب شود؛ با «▶» امتحانش کنید.</span>
+    </div>
+    <div class="field" data-set="voice" data-find="تند آهسته کند">
+      <label for="speed">سرعتِ خواندن: <span id="speedVal"></span></label>
+      <input id="speed" type="range" aria-label="سرعت خواندن" min="0.5" max="2" step="0.01">
+      <div class="scale" aria-hidden="true"><span>آهسته ۵۰٪</span><span>۱۰۰٪</span><span>تند ۲۰۰٪</span></div>
+      <div class="presets" role="group" aria-label="سرعت‌های آماده">
+        <button type="button" data-speed="0.75">۷۵٪</button>
+        <button type="button" data-speed="1" class="primary" id="speedReset" title="⌘0">↺ سرعت عادی ۱۰۰٪</button>
+        <button type="button" data-speed="1.25">۱۲۵٪</button>
+        <button type="button" data-speed="1.5">۱۵۰٪</button>
+      </div>
+    </div>
+    <div class="field" data-set="voice" data-find="ضبط صدای من">
+      <details class="settings-disclosure">
+      <summary>ساختِ صدای شخصی</summary>
+      <div class="myvoice">
+        <span class="hint">کتاب‌خوان می‌تواند با صدای خود شما بخواند. در جای آرام، این جمله را شمرده بخوانید (۱۰ تا ۱۵ ثانیه):</span>
+        <div class="say">صبح زود با مراد رفتیم سرِ کوچه که شاید امروز کار پیدا کنیم. هوا سرد بود، اما او می‌رقصید و با چشمان مهربانش به من امید می‌بخشید. به او گفتم: با برنامه‌ی کتاب‌خوان قصه گوش کنیم؟ گفت: بشیر، «ماهی سیاه کوچولو» را گوش کنیم.</div>
+        <span class="hint">فقط صدای خودتان را ضبط کنید، نه صدای کسی را که رضایت نداده است.</span>
+        <div class="inline">
+          <button type="button" id="recBtn" class="primary">● ضبط صدای من</button>
+          <span class="rec" id="recTime" hidden></span>
+          <label class="btn" for="voiceFile">انتخاب فایل صدا</label>
+          <input id="voiceFile" type="file" hidden accept=".wav,.m4a,.mp3,.aif,.aiff,.caf,.aac,.flac,audio/*">
+          <button type="button" id="myDel" hidden>حذف صدای من</button>
+        </div>
+        <span class="hint" id="myStatus"></span>
+      </div>
+      </details>
+    </div>
+    <div class="field" data-set="reading">
+      <span class="lbl">هنگام خواندن</span>
+      <label class="check"><input id="autoNext" type="checkbox"><span>ادامه‌ی خواندن در صفحه‌ی بعد</span></label>
+      <label class="check"><input id="naturalTone" type="checkbox"><span>خواندن طبیعی، با لحن پرسش و پایان جمله</span></label>
+      <label class="check"><input id="skipNoise" type="checkbox"><span>رد کردن نشانی اینترنتی و شماره‌ی پاورقی<br><span class="hint">در متن می‌مانند، فقط خوانده نمی‌شوند.</span></span></label>
+      <label class="check" data-find="داستان قصه گفتگو گفت‌وگو راوی شخصیت"><input id="castVoices" type="checkbox"><span>شخصیت‌های داستان با صدای خودشان حرف بزنند<br><span class="hint">صدایی که انتخاب کرده‌اید راوی است و حرف‌های هر شخصیت را صدای دیگری می‌خواند. جایی که معلوم نیست چه کسی حرف می‌زند، راوی می‌خواند.</span></span></label>
+      <span class="hint" id="castHint" hidden></span>
+    </div>
+    <div class="field" data-set="reading" id="repeatField" data-find="یادگیری آموزش فارسی چند بار">
+      <label class="lbl" for="repeatTimes">تکرار هر جمله</label>
+      <span class="hint">برای یاد گرفتن فارسی: هر جمله چند بار گفته می‌شود و بعد از هر بار مکث می‌کند تا شما هم بگویید.</span>
+      <select id="repeatTimes"><option value="1">خاموش</option><option value="2">۲ بار</option><option value="3">۳ بار</option><option value="4">۴ بار</option><option value="5">۵ بار</option></select>
+      <div id="repeatPauseRow" hidden>
+        <label for="repeatPause">مکث بعد از هر بار</label>
+        <select id="repeatPause"><option value="0">بدون مکث</option><option value="1">۱ ثانیه</option><option value="2">۲ ثانیه</option><option value="3">۳ ثانیه</option><option value="5">۵ ثانیه</option><option value="8">۸ ثانیه</option><option value="-1">به اندازه‌ی خود جمله</option></select>
+      </div>
+    </div>
+    <div class="field" data-set="reading" data-find="نقطه‌ویرگول">
+      <span class="lbl">مکث در ویرگول</span>
+      <div class="hlpick" role="radiogroup" aria-label="مکث در ویرگول">
+        <label><input type="radio" name="comma" value="short"><span>کوتاه</span></label>
+        <label><input type="radio" name="comma" value="normal"><span>معمولی</span></label>
+        <label><input type="radio" name="comma" value="long"><span>بلند</span></label>
+      </div>
+    </div>
+    <div class="field" data-set="reading">
+      <span class="lbl">مکث بعد از نقطه</span>
+      <div class="hlpick" role="radiogroup" aria-label="مکث بعد از جمله">
+        <label><input type="radio" name="sentence" value="none"><span>بدون مکث</span></label>
+        <label><input type="radio" name="sentence" value="short"><span>کوتاه</span></label>
+        <label><input type="radio" name="sentence" value="normal"><span>معمولی</span></label>
+        <label><input type="radio" name="sentence" value="long"><span>بلند</span></label>
+        <label><input type="radio" name="sentence" value="xlong"><span>خیلی بلند</span></label>
+      </div>
+    </div>
+    <div class="field" data-set="reading" data-find="ثانیه عقب پرش">
+      <label class="lbl" for="backStepSel">دکمه‌های برگشت و جلو</label>
+      <span class="hint">با هر بار زدن، این اندازه عقب یا جلو می‌روند.</span>
+      <select id="backStepSel"><option value="5">۵ ثانیه</option><option value="10">۱۰ ثانیه</option><option value="15">۱۵ ثانیه</option><option value="30">۳۰ ثانیه</option><option value="60">۶۰ ثانیه</option><option value="-1">یک بند</option><option value="-2">یک صفحه</option><option value="-3">یک فصل</option></select>
+    </div>
+    <div class="field" data-set="reading" id="batteryOptBox" hidden>
+      <span class="lbl">خواندن با صفحه‌ی خاموش</span>
+      <span class="hint">محدودیت باتری اندروید می‌تواند خواندن را قطع کند. باتری «کتاب‌خوان» را روی «نامحدود» (Unrestricted) بگذارید.</span>
+      <button type="button" id="batteryOptBtn">باز کردن تنظیمات باتری</button>
+    </div>
+    <div class="field" data-set="reading" id="lexField" data-find="فینگلیش غلط خواندن واژه">
+      <span class="lbl">اصلاح تلفظ کلمه‌ها</span>
+      <span class="hint">کلمه و تلفظ درستش را بنویسید؛ با حرکت («بُرِش») یا با حروف لاتین (<code dir="ltr">boresh</code>).</span>
+      <div class="inline">
+        <input id="lexWord" type="text" placeholder="کلمه در متن (مثلاً: برش)" aria-label="کلمه" class="grow" autocomplete="off" autocorrect="off" spellcheck="false">
+        <input id="lexSay" type="text" placeholder="تلفظ درست (مثلاً: بُرِش یا boresh)" aria-label="تلفظ" class="grow" autocomplete="off" autocorrect="off" spellcheck="false">
+      </div>
+      <div class="inline">
+        <button type="button" id="lexMarks">انتخاب حرکت‌ها</button><button type="button" id="lexTest">▶ شنیدن</button>
+        <button type="button" id="lexAdd" class="primary">ذخیره</button>
+      </div>
+      <details id="lexDetails" hidden><summary id="lexSummary">فهرست اصلاح‌ها</summary><div class="lexlist" id="lexList"></div></details>
+      <div class="inline">
+        <button type="button" id="lexExport" hidden>ذخیره‌ی فهرست تلفظ‌ها</button>
+        <button type="button" id="lexImport">وارد کردن فهرست تلفظ‌ها</button>
+        <input type="file" id="lexImportFile" accept=".json,application/json" hidden>
+      </div>
+    </div>
+    <div class="field" data-set="look" data-find="کم‌بینا بزرگ تضاد">
+      <label class="check"><input type="checkbox" id="lowVisionSwitch"><span>حالتِ دید کم: متن درشت و پررنگ<br><span class="hint">با خاموش کردنش، تنظیمات قبلی برمی‌گردند.</span></span></label>
+      <div class="hlpick" role="radiogroup" aria-label="رنگ نمایش درشت و پررنگ"><label><input type="radio" name="lvColor" value="yellow"><span class="sw sw-black">زرد روی سیاه</span></label><label><input type="radio" name="lvColor" value="white"><span class="sw sw-lvwhite">سفید روی سیاه</span></label></div>
+    </div>
+    <div class="field" data-set="look" data-find="درشت بزرگ ریز فونت">
+      <label for="fontSize">اندازه‌ی متن: <span id="fontVal"></span></label>
+      <input id="fontSize" type="range" aria-label="اندازه‌ی متن" min="14" max="72" step="1">
+    </div>
+    <div class="field" data-set="look" data-find="تم پوسته تاریک روشن شب مشکی">
+      <span class="lbl">رنگ پس‌زمینه</span>
+      <span class="hint">«خودکار» با تاریک و روشن دستگاه عوض می‌شود.</span>
+      <div class="hlpick grid2 theme-pick" id="themePick" role="radiogroup" aria-label="رنگ پس‌زمینه">
+        <label><input type="radio" name="theme" value="modern"><span>مدرن روشن (پیش‌فرض)</span></label>
+        <label><input type="radio" name="theme" value="moderndark"><span>مدرن تیره</span></label>
+        <label><input type="radio" name="theme" value="modernblack"><span>مدرن مشکی (کم‌مصرف)</span></label>
+        <label><input type="radio" name="theme" value="auto"><span>خودکار (هماهنگ با دستگاه)</span></label>
+        <details class="theme-more"><summary>پوسته‌های بیشتر</summary><div class="theme-more-options">
+          <label><input type="radio" name="theme" value="light"><span>روشن</span></label>
+          <label><input type="radio" name="theme" value="dark"><span>تاریک</span></label>
+          <label><input type="radio" name="theme" value="black"><span>مشکی، نوشته‌ی سفید</span></label>
+          <label><input type="radio" name="theme" value="sepia"><span>سپیا (کاغذ گرم)</span></label>
+          <label><input type="radio" name="theme" value="night"><span>نور شب (گرم و کم‌نور)</span></label>
+          <label><input type="radio" name="theme" value="blackyellow"><span>مشکی، نوشته‌ی زرد</span></label>
+          <label><input type="radio" name="theme" value="glass"><span>شیشه‌ای روشن</span></label>
+          <label><input type="radio" name="theme" value="glassdark"><span>شیشه‌ای تیره</span></label>
+          <label><input type="radio" name="theme" value="depth"><span>سه‌بعدی روشن</span></label>
+          <label><input type="radio" name="theme" value="depthdark"><span>سه‌بعدی تیره</span></label>
+        </div></details>
+      </div>
+    </div>
+    <div class="field" data-set="look" data-find="فونت خط دیسلکسی خوانش‌پریشی">
+      <span class="lbl">قلم متن</span>
+      <span class="hint">قلم ساده، مثل «وزیر»، برای خواندن آسان‌تر است.</span>
+      <div class="hlpick" role="radiogroup" aria-label="قلم متن">
+        <label><input type="radio" name="font" value="vazir" aria-label="قلم وزیر"><span class="font-sample f-vazir">کتاب فارسی را بخوانید</span></label>
+        <label><input type="radio" name="font" value="vazirbold" aria-label="قلم وزیر پررنگ"><span class="font-sample f-vazirbold">کتاب فارسی را بخوانید</span> <small>پررنگ</small></label>
+        <label><input type="radio" name="font" value="vazirlight" aria-label="قلم وزیر نازک"><span class="font-sample f-vazirlight">کتاب فارسی را بخوانید</span> <small>نازک</small></label>
+        <label><input type="radio" name="font" value="naskh" aria-label="قلم نسخ"><span class="font-sample f-naskh">کتاب فارسی را بخوانید</span> <small>نسخ</small></label>
+        <label><input type="radio" name="font" value="system" aria-label="قلم خودِ دستگاه"><span class="font-sample f-system">کتاب فارسی را بخوانید</span> <small>قلم دستگاه</small></label>
+      </div>
+    </div>
+    <div class="field" data-set="look" data-find="فاصله سطر">
+      <label for="lineHeight">فاصله‌ی خط‌ها: <span id="lineHeightVal"></span></label>
+      <input id="lineHeight" type="range" min="1.5" max="3" step="0.1">
+    </div>
+    <div class="field" data-set="look" data-find="هایلایت">
+      <span class="lbl">رنگ کلمه‌ای که خوانده می‌شود</span>
+      <div class="hlpick" role="radiogroup" aria-label="رنگ کلمه‌ی در حال خواندن">
+        <label><input type="radio" name="hl" value="yellow"><span class="sw sw-yellow">زرد</span></label>
+        <label><input type="radio" name="hl" value="green"><span class="sw sw-green">سبز</span></label>
+        <label><input type="radio" name="hl" value="cyan"><span class="sw sw-cyan">آبی</span></label>
+        <label><input type="radio" name="hl" value="black"><span class="sw sw-black">مشکی</span></label>
+        <label><input type="radio" name="hl" value="white"><span class="sw sw-white">سفید</span></label>
+        <label><input type="radio" name="hl" value="frame"><span class="sw sw-frame">قاب دور کلمه</span></label>
+      </div>
+      <div id="frameField" hidden>
+        <span class="hint">رنگ قاب:</span>
+        <div class="hlpick" role="radiogroup" aria-label="رنگ قاب دور کلمه">
+          <label><input type="radio" name="fc" value="text"><span class="sw sw-fc-text">هم‌رنگ متن</span></label>
+          <label><input type="radio" name="fc" value="red"><span class="sw sw-fc-red">قرمز</span></label>
+          <label><input type="radio" name="fc" value="blue"><span class="sw sw-fc-blue">آبی</span></label>
+          <label><input type="radio" name="fc" value="green"><span class="sw sw-fc-green">سبز</span></label>
+          <label><input type="radio" name="fc" value="orange"><span class="sw sw-fc-orange">نارنجی</span></label>
+          <label><input type="radio" name="fc" value="yellow"><span class="sw sw-fc-yellow">زرد</span></label>
+        </div>
+      </div>
+    </div>
+    <div class="field" data-set="safe" id="lockField" data-find="پسورد رمز عبور">
+      <label>قفل برنامه (رمز)</label>
+      <p class="editnote">کتاب‌خوان فقط با رمز شما باز می‌شود و آنچه داخل خودش نگه می‌دارد رمزگذاری می‌شود. فایل‌های کتاب در پوشه‌های دستگاه رمزگذاری نمی‌شوند.</p>
+      <p class="hint" id="lockState">قفل خاموش است.</p>
+      <div class="inline">
+        <button type="button" id="lockOn" class="primary">فعال کردن قفل</button>
+        <button type="button" id="lockChange" hidden>تغییر رمز</button>
+        <button type="button" id="lockOff" hidden>غیرفعال کردن قفل</button>
+        <button type="button" id="lockNow" hidden>قفل کردن</button>
+      </div>
+      <div id="lockTimeoutRow" hidden>
+        <label for="lockTimeout">قفل شدن خودکار</label>
+        <select id="lockTimeout">
+          <option value="0">فوری هنگام خروج یا خاموش شدن صفحه</option>
+          <option value="-1">فقط هنگام باز کردن برنامه</option>
+          <option value="60">بعد از ۱ دقیقه بدون لمس</option>
+          <option value="300">بعد از ۵ دقیقه بدون لمس</option>
+          <option value="1800">بعد از ۳۰ دقیقه بدون لمس</option>
+          <option value="3600">بعد از ۱ ساعت بدون لمس</option>
+        </select>
+      </div>
+    </div>
+    <div class="field" data-set="safe" id="recentField">
+      <label class="check"><input type="checkbox" id="keepRecentBox"> <span>نگه داشتن ۵ کتاب آخر برای باز کردن دوباره</span></label>
+      <p class="editnote">اگر ممکن است کس دیگری دستگاه شما را ببیند، این را خاموش بگذارید یا «قفل برنامه» را روشن کنید: هر کسی که برنامه را باز کند نام این کتاب‌ها را می‌بیند. یک نسخه از هر کتاب (تا ۱۰۰ مگابایت) داخل برنامه می‌ماند. با خاموش کردن این گزینه، یا روشن و خاموش کردن قفل، پاک می‌شوند.</p>
+    </div>
+    <div class="field" data-set="safe" id="shotsField" hidden data-find="اسکرین‌شات">
+      <label class="check"><input type="checkbox" id="allowShotsMac"> <span>اجازه‌ی عکس و فیلم گرفتن از پنجره‌ی کتاب‌خوان</span></label>
+      <p class="editnote">خاموش امن‌تر است: نه برنامه‌های دیگر و نه خودتان می‌توانید از این پنجره عکس بگیرید.</p>
+    </div>
+    <div class="field" data-set="safe" id="backupField" data-find="بکاپ انتقال رمزگذاری">
+      <label for="backupPass">پشتیبان رمزدار، برای دستگاه دیگر</label>
+      <p class="editnote">تنظیمات، تلفظ‌ها، ویرایش‌ها و نشانه‌ها در یک فایل رمزگذاری‌شده ذخیره می‌شوند. رمزی با دست‌کم ۸ نویسه بنویسید.</p>
+      <div class="inline">
+        <input type="password" id="backupPass" class="grow" placeholder="رمز پشتیبان (دست‌کم ۸ نویسه)" aria-label="رمز پشتیبان" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" dir="ltr">
+      </div>
+      <div class="inline">
+        <button type="button" id="backupExport" class="primary">ساخت فایل پشتیبان</button>
+        <button type="button" id="backupImport">بازیابی از فایل پشتیبان</button>
+        <input type="file" id="backupImportFile" accept=".khana-backup,application/octet-stream" hidden>
+      </div>
+    </div>
+    <div class="field" data-set="safe" id="forgetField" data-find="حذف پاک حریم خصوصی">
+      <label>اطلاعات کتاب‌خوان روی این دستگاه</label>
+      <p class="editnote">ویرایش‌ها، صدای ضبط‌شده، تنظیمات، تلفظ‌ها، نشانه‌ها، یادداشت‌ها، «کتاب‌های اخیر» و «فهرست شنیدن» پاک می‌شوند. خودِ کتاب‌ها و فایل‌های MP3 و PDF که ذخیره کرده‌اید می‌مانند؛ آن‌ها را خودتان پاک کنید.</p>
+      <button type="button" id="forgetAll">پاک کردن همه‌ی اطلاعات</button>
+    </div>
+    <div class="field" data-set="more" data-find="مکث قطع کند">
+      <details class="settings-disclosure">
+      <summary>آماده‌سازی صدا، برای دستگاه کند</summary>
+      <div id="readAheadBox">
+        <span class="hint">اگر خواندن مکث دارد، بگذارید صدای بیشتری از پیش آماده شود.</span>
+        <div class="hlpick grid2" role="radiogroup" aria-label="زمان آماده‌سازی صدای خواندن">
+          <label><input type="radio" name="readAhead" value="now"><span>شروع سریع؛ شاید میان جمله‌ها مکث کند</span></label>
+          <label><input type="radio" name="readAhead" value="page"><span>اول کل صفحه آماده شود</span></label>
+          <label class="phone-only"><input type="radio" name="readAhead" value="pages"><span>شروع روان‌تر؛ اول چند جمله آماده شود</span></label>
+          <label class="phone-only"><input type="radio" name="readAhead" value="all"><span>اول همه‌ی صفحه‌های باقی‌مانده آماده شود</span></label>
+        </div>
+        <span class="hint phone-only">برای کتاب بلند، گزینه‌ی آخر ممکن است چند ساعت طول بکشد. فایل موقت در پایان پاک می‌شود.</span>
+      </div>
+      <label class="check"><input id="smoothExtra" type="checkbox"><span>آماده‌سازی بیشتر قبل از خواندن</span></label>
+      <label class="check"><input id="showWaitReason" type="checkbox"><span>نمایش علت مکث هنگام شروع خواندن</span></label>
+      <div id="liveDiagBox">
+        <span class="lbl">آمار ساخت صدا</span>
+        <span class="hint" id="liveDiag">هنوز صدایی ساخته نشده است.</span>
+        <button type="button" id="liveDiagReset">از نو شمردن</button>
+      </div>
+      </details>
+    </div>
+    <div class="field" data-set="more" data-find="غزل ریتم">
+      <details class="settings-disclosure">
+      <summary>شعر، و شروع خودکار</summary>
+      <label class="check"><input id="poetryMode" type="checkbox"><span>حالت شعر: مصراع‌به‌مصراع، کمی آرام‌تر</span></label>
+      <label class="check"><input id="autoPlay" type="checkbox"><span>خواندن خودکار پس از باز کردن فایل</span></label>
+      </details>
+    </div>
+    <div class="field" data-set="more">
+      <details class="settings-disclosure">
+      <summary>نمایش متن و PDF‌های نامرتب</summary>
+      <label class="check"><input id="sentenceLines" type="checkbox"><span>هر جمله در یک خط</span></label>
+      <label class="check"><input id="centerWord" type="checkbox"><span>کلمه‌ی در حال خواندن وسط صفحه بماند</span></label>
+      <label class="check"><input id="persianYeh" type="checkbox"><span>تبدیل «ي» و «ك» عربی به «ی» و «ک» فارسی</span></label>
+      <label class="check"><input id="reversed" type="checkbox"><span>متن وارونه است<br><span class="hint">برای PDFهایی که حرف‌هایشان برعکس (از آخر به اول) نشان داده می‌شود.</span></span></label>
+      </details>
+    </div>
+    <div class="field" data-set="more">
+      <details class="settings-disclosure">
+      <summary>فاصله‌ها، پهنا و حاشیه‌ی متن</summary>
+      <label for="wordGap">فاصله‌ی کلمه‌ها: <span id="wordGapVal"></span></label>
+      <input id="wordGap" type="range" min="0" max="1" step="0.05">
+      <div class="scale" aria-hidden="true"><span>معمولی</span><span>خیلی زیاد</span></div>
+      <label for="paraGap">فاصله‌ی بندها: <span id="paraGapVal"></span></label>
+      <input id="paraGap" type="range" min="0.4" max="3" step="0.1">
+      <div class="scale" aria-hidden="true"><span>کم</span><span>زیاد</span></div>
+      <label for="pageWidth">پهنای متن: <span id="pageWidthVal"></span></label>
+      <input id="pageWidth" type="range" aria-label="پهنای متن" min="26" max="100" step="2">
+      <div class="scale" aria-hidden="true"><span>باریک</span><span>تمام‌عرض</span></div>
+      <label for="pageMargin">حاشیه‌ی متن: <span id="pageMarginVal"></span></label>
+      <input id="pageMargin" type="range" aria-label="حاشیه‌ی متن" min="20" max="200" step="10">
+      <div class="scale" aria-hidden="true"><span>کم</span><span>زیاد</span></div>
+      </details>
+    </div>
+    <div class="field" data-set="more">
+      <details class="settings-disclosure">
+      <summary>تمرکز روی خط</summary>
+      <span class="hint">خطی که خوانده می‌شود روشن می‌ماند و بقیه‌ی خط‌ها کم‌رنگ می‌شوند.</span>
+      <div class="hlpick" role="radiogroup" aria-label="تمرکز روی خط">
+        <label><input type="radio" name="lineFocus" value="0"> خاموش</label>
+        <label><input type="radio" name="lineFocus" value="1"> یک خط</label>
+        <label><input type="radio" name="lineFocus" value="3"> سه خط</label>
+        <label><input type="radio" name="lineFocus" value="5"> پنج خط</label>
+      </div>
+      </details>
+    </div>
+    <div class="field" data-set="more" id="trQualityBox" data-find="ترجمه آفلاین سریع">
+      <details class="settings-disclosure">
+      <summary>کیفیت ترجمه</summary>
+      <span class="hint">«دقیق‌تر» جمله‌های طبیعی‌تر می‌سازد، ولی کندتر است.</span>
+      <div class="hlpick" role="radiogroup" aria-label="کیفیت ترجمه‌ی آفلاین">
+        <label><input type="radio" name="trQuality" value="fast"><span>سریع (پیشنهادی موبایل)</span></label>
+        <label><input type="radio" name="trQuality" value="accurate"><span>دقیق‌تر</span></label>
+      </div>
+      </details>
+    </div>
+    <div class="field" data-set="more" id="lookField">
+      <details class="settings-disclosure">
+      <summary>رنگ برنامه، آیکون‌ها و صداها</summary>
+      <span class="lbl">رنگ برنامه</span>
+      <div class="hlpick swatches" role="radiogroup" aria-label="رنگ برنامه">
+        <label><input type="radio" name="accent" value="khana"><span class="sw sw-a-khana">رنگ پوسته</span></label>
+        <label><input type="radio" name="accent" value="blue"><span class="sw sw-a-blue">آبی</span></label>
+        <label><input type="radio" name="accent" value="green"><span class="sw sw-a-green">سبز</span></label>
+        <label><input type="radio" name="accent" value="orange"><span class="sw sw-a-orange">نارنجی</span></label>
+        <label><input type="radio" name="accent" value="pink"><span class="sw sw-a-pink">صورتی</span></label>
+        <label><input type="radio" name="accent" value="purple"><span class="sw sw-a-purple">بنفش</span></label>
+        <label><input type="radio" name="accent" value="teal"><span class="sw sw-a-teal">فیروزه‌ای</span></label>
+        <label><input type="radio" name="accent" value="red"><span class="sw sw-a-red">قرمز</span></label>
+      </div>
+      <span class="lbl">شکل آیکون‌ها</span>
+      <div class="hlpick segmented" role="radiogroup" aria-label="شکل آیکون‌ها">
+        <label><input type="radio" name="iconStyle" value="glossy"><span>کلاسیک براق</span></label>
+        <label><input type="radio" name="iconStyle" value="flat"><span>تخت</span></label>
+        <label><input type="radio" name="iconStyle" value="ios"><span>iOS / macOS (پیشنهادی)</span></label>
+        <label><input type="radio" name="iconStyle" value="line"><span>خطی</span></label>
+        <label><input type="radio" name="iconStyle" value="material"><span>Material (خطی)</span></label>
+      </div>
+      <span class="lbl">گوشه‌ها</span>
+      <div class="hlpick segmented" role="radiogroup" aria-label="گوشه‌ها">
+        <label><input type="radio" name="corners" value="round"><span>گرد</span></label>
+        <label><input type="radio" name="corners" value="soft"><span>کمی گرد</span></label>
+        <label><input type="radio" name="corners" value="sharp"><span>تیز</span></label>
+      </div>
+      <label class="check"><input id="clickSound" type="checkbox"><span>صدا هنگام لمس دکمه‌ها</span></label>
+      <label class="check"><input type="checkbox" id="startSound"><span>صدای آغاز برنامه (سه نت ملایم)</span></label>
+      <label class="check"><input type="checkbox" id="text3d" aria-describedby="text3dHint"> <span>نوشته‌ی سه‌بعدی<br><span class="hint" id="text3dHint">فقط عنوان‌ها و دکمه‌ها؛ متن کتاب ساده می‌ماند.</span></span></label>
+      </details>
+    </div>
+    <div class="field" data-set="more" id="cursorField">
+      <details class="settings-disclosure">
+      <summary>اندازه‌ی نشانگر ماوس</summary>
+      <div class="hlpick" role="radiogroup" aria-label="اندازه‌ی نشانگر ماوس">
+        <label><input type="radio" name="cursor" value="normal"><span>معمولی</span></label>
+        <label><input type="radio" name="cursor" value="large"><span>بزرگ</span></label>
+        <label><input type="radio" name="cursor" value="huge"><span>خیلی بزرگ</span></label>
+      </div>
+      </details>
+    </div>
+  </div>
+</div>
+
+<!-- the password of the app lock: asked by the page, sent to the app, not kept here -->
+<div class="panel" id="lockForm" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="lockFormTitle">
+    <div class="panel-head"><h2 id="lockFormTitle">رمز برنامه</h2><button type="button" data-close>بستن</button></div>
+    <div class="field" id="lockCurRow"><label for="lockCur">رمز فعلی</label><input type="password" id="lockCur" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" dir="ltr"></div>
+    <div class="field" id="lockNewRow"><label for="lockNew">رمز تازه (دست‌کم ۸ نویسه)</label><input type="password" id="lockNew" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" dir="ltr"></div>
+    <div class="field" id="lockRepRow"><label for="lockRep">رمز تازه را دوباره بنویسید</label><input type="password" id="lockRep" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" dir="ltr"></div>
+    <p class="lockerr" id="lockFormErr" role="alert"></p>
+    <div class="inline">
+      <button type="button" class="primary" id="lockFormOk">تأیید</button>
+      <button type="button" data-close>انصراف</button>
+    </div>
+    <p class="hint">رمز را جایی امن نگه دارید. اگر فراموش شود، رمز را نمی‌شود بازیابی کرد؛ فقط با پاک کردن همه‌ی اطلاعات برنامه می‌توان دوباره از آن استفاده کرد.</p>
+  </div>
+</div>
+
+<!-- the password of an encrypted PDF: asked by the page, handed to pdf.js's frame, never sent to the app -->
+<div class="panel" id="pwPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="pwTitle">
+    <div class="panel-head"><h2 id="pwTitle">رمز PDF</h2><button type="button" data-close>بستن</button></div>
+    <p class="hint" id="pwHint">این PDF با رمز محافظت شده است. رمز را وارد کنید.</p>
+    <div class="field"><input type="password" id="pwInput" aria-label="رمز PDF" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" dir="ltr"></div>
+    <div class="inline">
+      <button type="button" class="primary" id="pwOk">باز کردن</button>
+      <button type="button" data-close>انصراف</button>
+    </div>
+  </div>
+</div>
+
+<!-- pronunciation fixer: easy text/finglish input + tap-a-letter diacritics -->
+<div class="panel" id="pronPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="pronTitle">
+    <div class="panel-head"><h2 id="pronTitle">اصلاح تلفظ</h2><button type="button" data-close>بستن</button></div>
+    <p id="pronLookup" class="hint" hidden dir="auto"></p>
+    <div class="field">
+      <label for="pronText">چطور خوانده شود؟ (فارسی با حرکت، ساده‌تر یا فینگلیش)</label>
+      <input id="pronText" type="text" dir="auto" placeholder="مثلاً: بُرِش یا boresh" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+      <button type="button" id="pronMic" hidden>🎙 گفتن تلفظ با میکروفون</button>
+      <span id="pronMicStatus" class="hint" hidden aria-live="polite"></span>
+      <button type="button" id="pronMicUse" hidden>همین را بگذار</button>
+      <span class="hint">برای a / e / o، روی حرف بزنید و َ / ِ / ُ را انتخاب کنید؛ یا فینگلیش بنویسید. واکه‌ی بلند را دوتایی بنویسید: <code dir="ltr">niyaam</code> برای «نیام»؛ <code dir="ltr">niyaame</code> صدای «ـِ» اضافه را هم می‌افزاید. میکروفون روی همین دستگاه گوش می‌دهد و چیزی ذخیره نمی‌کند. اگر خودِ کلمه را بگویید، صداهای کوتاه (اَ، اِ، اُ) را با صدای مدل‌ها می‌سنجد و حرکت‌ها را پیشنهاد می‌کند؛ پیش از ذخیره «شنیدن» را بزنید.</span>
+    </div>
+    <p class="hint">یا بدون صفحه‌کلید، روی هر حرف بزنید و حرکتش را انتخاب کنید:</p>
+    <div id="pronLetters" class="pron-letters" role="group" aria-label="انتخاب حرف" dir="rtl"></div>
+    <div id="pronMarks" class="pron-marks" role="group" aria-label="حرکت‌ها">
+      <button type="button" data-mark="َ" aria-label="فتحه (صدای اَ)">ـَ <small>اَ</small></button>
+      <button type="button" data-mark="ِ" aria-label="کسره (صدای اِ)">ـِ <small>اِ</small></button>
+      <button type="button" data-mark="ُ" aria-label="ضمه (صدای اُ)">ـُ <small>اُ</small></button>
+      <button type="button" data-mark="ْ" aria-label="سکون (بی‌صدا)">ـْ <small>ساکن</small></button>
+      <button type="button" data-mark="ّ" aria-label="تشدید (دوتایی)">ـّ <small>تشدید</small></button>
+      <button type="button" data-mark="ً" aria-label="تنوین نصب (صدای اَن)">ـً <small>اَن</small></button>
+      <button type="button" data-mark="ٌ" aria-label="تنوین رفع (صدای اُن)">ـٌ <small>اُن</small></button>
+      <button type="button" data-mark="ٍ" aria-label="تنوین جر (صدای اِن)">ـٍ <small>اِن</small></button>
+      <button type="button" data-mark="ٓ" aria-label="مدّ (صدای آ)">ـٓ <small>مدّ آ</small></button>
+      <button type="button" data-mark="ٔ" aria-label="همزه‌ی بالا (یِ یا ء)">ـٔ <small>همزه</small></button>
+      <button type="button" data-mark="ٰ" aria-label="الف خنجریه (صدای آ)">ـٰ <small>آ کوتاه</small></button>
+      <button type="button" data-mark="" aria-label="پاک کردن حرکت‌های حرف انتخاب‌شده">پاک کردن</button>
+    </div>
+    <output id="pronPreview" class="pron-preview" aria-live="polite" dir="auto"></output>
+    <p class="hint">ابتدا «شنیدن» را بزنید تا مطمئن شوید، سپس «ذخیره» کنید. پس از ذخیره، خواندن از همان جمله ادامه پیدا می‌کند. نوشته‌ی کتاب عوض نمی‌شود.</p>
+    <div class="inline"><button type="button" id="pronListen">▶ شنیدن</button><button type="button" id="pronEzafe">افزودن صدای اِ اضافه</button><button type="button" class="primary" id="pronSave">ذخیره</button><button type="button" id="pronReset" hidden>حذف اصلاح</button><button type="button" data-close>انصراف</button></div>
+  </div>
+</div>
+<div class="panel" id="wordPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="wordTitle">
+    <div class="panel-head"><h2 id="wordTitle">اصلاح کلمه</h2><button type="button" data-close>بستن</button></div>
+    <p id="wordContext" class="edit-context" dir="auto" hidden></p>
+    <div class="field"><label for="edFrom">کلمه‌ی فعلی</label><input id="edFrom" type="text" autocomplete="off" autocorrect="off" spellcheck="false"></div>
+    <div class="field"><label for="edTo">جایگزین (خالی = حذف)</label><input id="edTo" type="text" autocomplete="off" autocorrect="off" spellcheck="false"></div>
+    <span class="hint">فقط همین کلمه عوض می‌شود، نه جایی که بخشی از کلمه‌ای دیگر است. در خواندن، MP3 و PDF هم اثر می‌گذارد.</span>
+    <div class="inline editor-actions">
+      <button type="button" class="primary" id="edWord">ذخیره</button>
+      <button type="button" id="edMarks">حرکت‌ها</button>
+      <button type="button" id="edEzafe" title="کلمه‌ی بالا در خواندن همیشه با «ـِ» (کسره‌ی اضافه) خوانده شود، مثل «کتابِ من». نوشته‌ی کتاب عوض نمی‌شود.">کسره‌ی آخر کلمه</button>
+      <button type="button" data-close>انصراف</button>
+    </div>
+  </div>
+</div>
+
+<!-- a text typed or pasted here, read aloud and saved as sound -->
+<div class="panel" id="typePanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="typeTitle">
+    <div class="panel-head"><h2 id="typeTitle">نوشتن متن</h2><button type="button" data-close>بستن</button></div>
+    <p class="hint">متن فارسی یا فینگلیش را بنویسید یا بچسبانید؛ سپس «خواندن» یا «ذخیره‌ی صدا» را بزنید.</p>
+    <div class="field"><textarea id="typeText" dir="auto" rows="10" placeholder="متن فارسی یا فینگلیش (مثلاً: salam chetori man khobam)…" aria-label="متن" autocomplete="off" autocorrect="off" spellcheck="false"></textarea></div>
+    <label class="check"><input type="checkbox" id="typeFinglish" checked><span>خواندن فینگلیش به فارسی (برای وقتی کیبورد فارسی ندارید، مثل <code dir="ltr">salam chetori</code>)</span></label>
+    <div id="sttRow" hidden>
+      <p class="hint">گفتار را به متن فارسی تبدیل کنید: یک فایل صدا (MP3، M4A، WAV…) انتخاب کنید یا مستقیم صحبت کنید. نوشته در بالا اضافه می‌شود و می‌توانید آن را ویرایش کنید. همه‌چیز روی همین دستگاه انجام می‌شود.</p>
+      <div class="inline">
+        <button type="button" id="sttFile">فایل صدا به متن…</button>
+        <button type="button" id="sttLive">🎤 ضبط و نوشتن</button>
+        <button type="button" id="sttCancel" hidden>انصراف</button>
+      </div>
+      <input id="sttInput" type="file" accept="audio/*,.m4a,.mp3,.wav,.aac,.flac,.mp4,.caf,.aif,.aiff" hidden>
+      <p id="sttStatus" class="hint" role="status" aria-live="polite"></p>
+    </div>
+    <p id="typeReadStatus" class="hint" role="status" aria-live="polite" hidden></p>
+    <div class="inline">
+      <button type="button" class="primary" id="typeRead">▶ خواندن</button>
+      <button type="button" id="typeStop" hidden>■ توقف</button>
+      <button type="button" id="typeSave">ذخیره‌ی صدا</button>
+      <button type="button" id="typeClear">پاک کردن متن</button>
+      <button type="button" data-close>بستن</button>
+    </div>
+  </div>
+  <div class="grip" id="typeGrip" role="separator" aria-orientation="vertical" aria-label="تغییر عرض پنجره (با کشیدن یا با کلیدهای جهت‌دار؛ دو بار کلیک: اندازه‌ی اولیه)" tabindex="0" title="بکشید تا پنجره بزرگ یا کوچک شود"></div>
+</div>
+
+<!-- Quick Voice Model Picker -->
+<div class="panel" id="voicePanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="voicePanelTitle">
+    <div class="panel-head"><h2 id="voicePanelTitle">انتخاب مدل صدا</h2><button type="button" data-close>بستن</button></div>
+    <p class="hint">صدای دلخواه را برای خواندن و ساختن فایل صوتی انتخاب کنید. با دکمه‌ی «▶» می‌توانید هر صدا را پیش از انتخاب بشنوید.</p>
+    <div id="voicePanelCards" class="voice-cards" role="radiogroup" aria-label="مدل‌های صدا"></div>
+    <div class="field vp-make">
+      <button type="button" id="vpMakeVoice" class="primary">● ساخت صدای من</button>
+      <span class="hint">کتاب‌خوان می‌تواند با صدای خود شما بخواند: چند ثانیه صدایتان را ضبط کنید یا یک فایل صدا انتخاب کنید. فقط از صدای خودتان استفاده کنید.</span>
+    </div>
+    <div class="field vp-style">
+      <span class="lbl">لحن و ریتم خواندن</span>
+      <label class="check"><input id="vpNaturalTone" type="checkbox"><span>خواندن سؤالی و لحن طبیعی<br><span class="hint">پرسش‌ها، تعجب‌ها، پایان جمله و عنوان‌ها را با لحن طبیعی می‌خواند.</span></span></label>
+      <span class="hint">ریتم و مکث میان جمله‌ها:</span>
+      <div class="hlpick segmented" role="radiogroup" aria-label="ریتم و مکث خواندن">
+        <label><input type="radio" name="vpRhythm" value="fast"><span>تند و پیوسته</span></label>
+        <label><input type="radio" name="vpRhythm" value="normal"><span>معمولی</span></label>
+        <label><input type="radio" name="vpRhythm" value="calm"><span>آرام و شمرده</span></label>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MP3 -->
+<div class="panel" id="mp3" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="mp3Title">
+    <div class="panel-head"><h2 id="mp3Title">ذخیره به صورت فایل صدا</h2><button type="button" data-close>بستن</button></div>
+    <div class="field">
+      <span class="lbl">کدام بخش؟</span>
+      <div class="radio">
+        <label><input type="radio" name="scope" value="page" checked> فقط صفحه‌ی فعلی</label>
+        <label><input type="radio" name="scope" value="all"> کل سند</label>
+        <label><input type="radio" name="scope" value="range"> از صفحه
+          <input id="from" aria-label="صفحه‌ی شروع خروجی" type="text" inputmode="numeric" value="۱" class="num"> تا
+          <input id="to" aria-label="صفحه‌ی پایان خروجی" type="text" inputmode="numeric" value="۱" class="num"></label>
+      </div>
+      <span class="hint" id="mp3Len"></span>
+    </div>
+    <div class="field" id="fmtField">
+      <span class="lbl">قالب فایل صدا</span>
+      <div class="radio">
+        <label id="mp3Label"><input type="radio" name="afmt" value="mp3" checked> MP3 (کم‌حجم)</label>
+        <label><input type="radio" name="afmt" value="wav"> WAV (بدون فشرده‌سازی)</label>
+        <label id="m4aLabel"><input type="radio" name="afmt" value="m4a"> M4A (AAC)</label>
+      </div>
+    </div>
+    <div class="field" id="bitrateField">
+      <label for="bitrate">کیفیت MP3 (کیلوبیت در ثانیه)</label>
+      <select id="bitrate">
+        <option value="48">۴۸ کیلوبیت (فایل کوچک)</option>
+        <option value="64">۶۴ کیلوبیت (پیشنهادی برای گفتار)</option>
+        <option value="96">۹۶ کیلوبیت</option>
+        <option value="128">۱۲۸ کیلوبیت (بهترین کیفیت)</option>
+      </select>
+    </div>
+    <div class="field" id="endWordField">
+      <label><input type="checkbox" id="endWordExport" checked> در پایان فایل صدا «پایان متن» گفته شود</label>
+    </div>
+    <div class="field" id="chapterField">
+      <label><input type="checkbox" id="chapterExport" checked> نشانه‌ی فصل‌ها در فایل MP3 (در برنامه‌های کتاب صوتی می‌شود از فصلی به فصل دیگر رفت)</label>
+      <span class="hint" id="chapterHint"></span>
+      <button type="button" id="wholeBookBtn" hidden>کل کتاب در یک فایل، با فصل‌ها</button>
+    </div>
+    <div class="field" id="poetryField">
+      <label><input type="checkbox" id="poetryExport"> شعر: خواندن مصراع‌به‌مصراع با مکث و ریتم آرام‌تر</label>
+    </div>
+    <div class="field" id="multiVoiceField">
+      <label><input type="checkbox" id="multiVoiceExport"> تنوع صدا: خواندن نوبتی با چند مدل صدا (به‌جای یک صدای یکنواخت)</label>
+      <div id="multiVoiceBox" hidden>
+        <div class="mv-top">
+          <span class="hint">در هر بخش یا بند، یکی از صداهای انتخاب‌شده به‌نوبت می‌خواند:</span>
+          <button type="button" class="mv-reset" id="multiVoiceDefault" title="انتخاب صداهای پیشنهادی کتاب‌خوان">انتخاب صداهای پیشنهادی</button>
+        </div>
+        <div class="mv-grid" id="multiVoiceGrid" role="group" aria-label="مدل‌های صدای خروجی"></div>
+      </div>
+      <label><input type="checkbox" id="castExport"> شخصیت‌های داستان با صدای خودشان حرف بزنند (راوی: صدای انتخاب‌شده در تنظیمات)</label>
+    </div>
+    <div class="field care-tips" id="careField">
+      <span class="lbl">پیش از ساختن فایل‌های طولانی</span>
+      <ul>
+        <li>ساختن فایل صوتی دستگاه را گرم می‌کند و باتری زیادی مصرف می‌کند. برای فایل‌های طولانی، گوشی یا تبلت را در تمام مدت ساختن فایل به شارژر وصل نگه دارید.</li>
+        <li id="screenOnHint" hidden>صفحه را روشن و برنامه را باز نگه دارید. وقتی صفحه خاموش است، اندروید سرعت برنامه را کم می‌کند و ساختن فایل همیشه کندتر می‌شود.</li>
+        <li id="coolPlaceHint" hidden>قاب (کاور) گوشی یا تبلت را بردارید و دستگاه را جای خنک و سفتی بگذارید، مثلاً روی میز، دور از آفتاب و بخاری. آن را روی قالی و فرش یا رختخواب، زیر بالش یا پتو، یا در جیب و کیف نگذارید: آن‌جا گرما بیرون نمی‌رود، دستگاه داغ می‌شود و برنامه برای محافظت از آن کار را آهسته‌تر می‌کند.</li>
+      </ul>
+    </div>
+    <p class="hint" id="mp3Voice"></p>
+    <div class="inline">
+      <button type="button" class="primary" id="mp3Start">ساخت فایل صوتی</button>
+      <button type="button" id="mp3Cancel" hidden>لغو</button>
+    </div>
+    <div id="mp3Status" hidden class="field">
+      <div class="pctline"><bdi id="mp3Pct" class="pct" dir="ltr"></bdi><span id="mp3Eta" class="eta"></span></div>
+      <div class="progress" id="mp3Prog" role="progressbar" aria-label="پیشرفت ساختن فایل" aria-valuemin="0" aria-valuemax="100"><div id="mp3Bar"></div></div>
+      <span class="hint" id="mp3Text"></span>
+      <span class="hint" id="mp3Elapsed" hidden></span>
+      <span class="hint" id="mp3Diagnostics" hidden></span>
+      <button type="button" class="primary" id="mp3Reveal" hidden>نمایش فایل</button>
+    </div>
+  </div>
+</div>
+
+<!-- «فهرست شنیدن»: books read one after another -->
+<div class="panel" id="playlistPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="playlistTitle">
+    <div class="panel-head"><h2 id="playlistTitle">فهرست شنیدن</h2><button type="button" data-close>بستن</button></div>
+    <p class="editnote">کتاب‌ها و قصه‌های این فهرست پشت سر هم خوانده می‌شوند. یکی که تمام شد، بعدی خودش شروع می‌شود<span class="phone-only">؛ با صفحه‌ی خاموش هم</span>.</p>
+    <p class="editnote" id="playlistStill" hidden>«ادامه‌ی خواندن در صفحه‌ی بعد» در تنظیمات خاموش است. تا روشنش نکنید، فهرست جلو نمی‌رود.</p>
+    <ol id="playlistItems" class="playlist" aria-label="کتاب‌های فهرست"></ol>
+    <p class="hint" id="playlistEmpty">فهرست خالی است. از دکمه‌های زیر کتاب اضافه کنید.</p>
+    <button type="button" class="primary" id="playlistStart" hidden></button>
+    <div class="inline">
+      <button type="button" id="playlistPutOpen" hidden>افزودن همین کتاب</button>
+      <button type="button" id="playlistFiles">افزودن فایل</button>
+      <button type="button" id="playlistClear" hidden>خالی کردن فهرست</button>
+      <input type="file" id="playlistInput" hidden multiple accept=".pdf,.doc,.docx,.pptx,.epub,.rtf,.odt,.txt,.md,.html,.htm,.fb2">
+    </div>
+    <div class="field">
+      <details class="settings-disclosure" id="playlistShelf">
+        <summary>افزودن از کتاب‌های داستان و مقاله</summary>
+        <div id="playlistShelfBooks" role="group" aria-label="کتاب‌های داستان و مقاله"></div>
+      </details>
+    </div>
+    <p class="editnote">نام این کتاب‌ها، و یک نسخه از فایل‌های خودتان (تا ۱۰۰ مگابایت)، داخل برنامه می‌ماند تا وقتی آن‌ها را از فهرست بردارید. اگر «قفل برنامه» روشن باشد، رمزگذاری می‌شوند. با روشن، خاموش یا عوض کردن قفل، فایل‌های خودتان از فهرست برداشته می‌شوند.</p>
+  </div>
+</div>
+
+<div class="panel" id="libPanel" hidden>
+  <div class="panel-body" role="dialog" aria-modal="true" aria-labelledby="libTitle">
+    <div class="panel-head"><h2 id="libTitle">فایل‌های من</h2><button type="button" data-close>بستن</button></div>
+    <p class="editnote">فایل‌ها در فضای خصوصی کتاب‌خوان می‌مانند. برای کپی به پوشه‌ی دلخواه، «ذخیره در دستگاه» را بزنید. نسخه‌ی کپی‌شده ممکن است در دسترس برنامه‌های دیگر باشد.</p>
+    <div class="field lib-player-card" id="libPlayer" hidden>
+      <div class="lib-np-head">
+        <div class="lib-np-badge" id="libNpBadge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path class="np-bar b1" d="M5 13.5v-3"/><path class="np-bar b2" d="M9.5 16.5v-9"/><path class="np-bar b3" d="M14 18.5v-13"/><path class="np-bar b4" d="M18.5 15v-6"/></g></svg>
+        </div>
+        <div class="lib-np-meta">
+          <bdi class="lib-np-title" id="libNow" dir="auto"></bdi>
+          <span class="lib-np-sub" id="libNowSub">در حال پخش</span>
+        </div>
+        <button type="button" class="lib-np-close" id="libStopBtn" aria-label="توقف پخش" title="توقف پخش">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg><span>توقف</span>
+        </button>
+      </div>
+      <audio id="libAudio" preload="none" hidden></audio>
+      <div id="libNative" class="lib-np-body">
+        <div class="lib-scrubber" dir="ltr">
+          <input type="range" id="libSeek" min="0" max="1000" value="0" aria-label="موقعیت پخش">
+          <div class="lib-time-row">
+            <bdi id="libElapsed" class="lib-time">00:00</bdi>
+            <bdi id="libTime" class="lib-time" hidden>00:00 / 00:00</bdi>
+            <bdi id="libRemaining" class="lib-time">−00:00</bdi>
+          </div>
+        </div>
+        <div class="lib-transport" dir="ltr">
+          <button type="button" class="lib-skip-btn" id="libBack15" aria-label="۱۵ ثانیه به عقب" title="۱۵ ثانیه به عقب">
+            <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M14 5.5V2.2L9.2 6l4.8 3.8V6.7a7.8 7.8 0 1 1-7.2 4.8" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"/><text x="14" y="18.1" text-anchor="middle" font-size="8.4" font-weight="800" fill="currentColor" font-family="system-ui, -apple-system, sans-serif">15</text></svg>
+          </button>
+          <button type="button" class="lib-main-play" id="libPlayPause" aria-label="مکث یا ادامه">
+            <svg class="ic-play" viewBox="0 0 28 28" aria-hidden="true" focusable="false" hidden><path d="M10.4 7.3c0-1.1 1.2-1.8 2.1-1.2l10.1 6.7c.9.6.9 1.8 0 2.4l-10.1 6.7c-.9.6-2.1-.1-2.1-1.2V7.3Z" fill="currentColor"/></svg>
+            <svg class="ic-pause" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect x="8" y="6.5" width="4.4" height="15" rx="1.8" fill="currentColor"/><rect x="15.6" y="6.5" width="4.4" height="15" rx="1.8" fill="currentColor"/></svg>
+          </button>
+          <button type="button" class="lib-skip-btn" id="libFwd15" aria-label="۱۵ ثانیه به جلو" title="۱۵ ثانیه به جلو">
+            <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path d="M14 5.5V2.2L18.8 6 14 9.8V6.7a7.8 7.8 0 1 0 7.2 4.8" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"/><text x="14" y="18.1" text-anchor="middle" font-size="8.4" font-weight="800" fill="currentColor" font-family="system-ui, -apple-system, sans-serif">15</text></svg>
+          </button>
+        </div>
+        <div class="lib-speed" role="group" aria-labelledby="libSpeedLbl">
+          <span class="lib-speed-lbl" id="libSpeedLbl"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 16.5a8.5 8.5 0 1 1 15.6 0"/><path d="m12 13 4-4.5"/><circle cx="12" cy="13" r="1.3" fill="currentColor"/></g></svg>سرعت</span>
+          <div class="lib-speed-chips" id="libSpeedChips" dir="ltr">
+            <button type="button" data-speed="0.75"><span class="n" dir="rtl">۰٫۷۵</span><span class="x">×</span></button>
+            <button type="button" data-speed="1"><span class="n" dir="rtl">۱</span><span class="x">×</span></button>
+            <button type="button" data-speed="1.25"><span class="n" dir="rtl">۱٫۲۵</span><span class="x">×</span></button>
+            <button type="button" data-speed="1.5"><span class="n" dir="rtl">۱٫۵</span><span class="x">×</span></button>
+            <button type="button" data-speed="1.75"><span class="n" dir="rtl">۱٫۷۵</span><span class="x">×</span></button>
+            <button type="button" data-speed="2"><span class="n" dir="rtl">۲</span><span class="x">×</span></button>
+          </div>
+        </div>
+        <span class="hint lib-bg-hint" id="libBgHint">پخش فایل صوتی حتی با صفحه‌ی خاموش ادامه دارد.</span>
+      </div>
+    </div>
+    <p class="hint lib-summary-pill" id="libTotal" hidden></p>
+    <div class="lexlist lib-ios-list" id="libList"></div>
+    <div class="lib-empty-state" id="libEmpty" hidden>
+      <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><circle cx="24" cy="24" r="20" fill="currentColor" fill-opacity=".08"/><path d="M14 26v-4M19 30V18M24 33V15M29 30V18M34 26v-4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+      <p class="hint">هنوز فایلی ساخته نشده است. با «ذخیره‌ی صدا» یک فایل بسازید.</p>
+    </div>
+  </div>
+</div>
+
+<div class="drop" id="drop" hidden>فایل را اینجا رها کنید</div>
+<div class="voicebox" id="voiceStatus" role="status" aria-live="assertive" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+<div class="sr-only" id="srLive" role="status" aria-live="polite" aria-atomic="true"></div>
+<!-- what can be done with the word that is chosen: one under the other, or side by side on a low screen -->
+<div class="word-chips">
+  <button type="button" id="meanChip" hidden></button>
+  <button type="button" id="markChip" hidden>نشانه‌گذاری</button>
+  <button type="button" class="primary fixbtn" id="fixWord" hidden></button>
+</div>
+<audio id="audio" preload="auto"></audio>
+
+<!-- the lock screen: over everything while the app is locked (web/lock.js); the app refuses every request meanwhile -->
+<div id="lockScreen" hidden role="dialog" aria-modal="true" aria-labelledby="lockTitle">
+  <div class="lockbox">
+    <div class="lockmark" aria-hidden="true">🔒</div>
+    <h2 id="lockTitle">کتاب‌خوان قفل است</h2>
+    <p class="hint">رمز برنامه را وارد کنید.</p>
+    <input type="password" id="lockPw" aria-label="رمز برنامه" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" dir="ltr">
+    <p class="lockerr" id="lockErr" role="alert"></p>
+    <button type="button" class="primary" id="lockGo">باز کردن</button>
+    <div id="lockUpgrade" hidden>
+      <p class="hint">رمز قبلی کوتاه است. برای باز کردن کتاب‌ها، یک رمز تازه با دست‌کم ۸ نویسه انتخاب کنید. داده‌های قفل‌شده با رمز تازه دوباره رمزگذاری می‌شوند.</p>
+      <label for="lockUpgradeCurrent">رمز فعلی</label>
+      <input type="password" id="lockUpgradeCurrent" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" dir="ltr">
+      <label for="lockUpgradePw">رمز تازه</label>
+      <input type="password" id="lockUpgradePw" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" dir="ltr">
+      <label for="lockUpgradeRep">تکرار رمز تازه</label>
+      <input type="password" id="lockUpgradeRep" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" dir="ltr">
+      <button type="button" class="primary" id="lockUpgradeGo">تغییر رمز و باز کردن</button>
+    </div>
+    <details id="lockForgot">
+      <summary>رمز را فراموش کرده‌اید؟</summary>
+      <p class="hint">رمز را نمی‌شود بازیابی کرد. می‌توانید همه‌ی اطلاعات کتاب‌خوان را از این دستگاه پاک کنید (ویرایش‌ها، صدای ضبط‌شده، تنظیمات، فایل‌های صدایی که داخل خودِ برنامه نگه داشته شده‌اند و خودِ قفل) و دوباره شروع کنید. کتاب‌ها و فایل‌هایی که خودتان جای دیگر دارید دست‌نخورده می‌مانند.</p>
+      <button type="button" id="lockReset">پاک کردن همه‌ی اطلاعات برنامه و شروع دوباره</button>
+    </details>
+  </div>
+</div>
+
+<script src="app.js"></script>
+<script src="listening.js"></script>
+<script src="lock.js"></script>
+</body>
+</html>

@@ -1,0 +1,264 @@
+# The Windows app (experimental, not tried on a real PC). Built on GitHub's own Windows computers, in two editions:
+#   lite: no translator (about 0.2 GB); full: with the translator (llama.cpp, built here, and the model Hy-MT3; about 1.5 GB).
+# Both hold the program, ONNX Runtime (Microsoft's published build, the version below) beside it, the page (web/) and the models (taken from the Android
+# downloads of the release, which hold the same files). A check of the core and of the window runs before a package is made.
+# Run by hand (Actions -> Windows -> Run workflow).
+name: Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Also upload the packages to the release named in 'tag' (the release must already exist)"
+        type: boolean
+        default: false
+      tag:
+        description: "Existing release tag to upload the Windows packages to, for example v1.23"
+        type: string
+        required: false
+        default: ""
+
+# (the build may only read the repository; only the publishing job below may write to the release page)
+permissions:
+  contents: read
+
+env:
+  # (not 1.29 or newer without looking: Microsoft's builds then carry usage reporting; tools/check_engines.sh refuses those)
+  ORT_VERSION: "1.28.0"
+  # (SHA-512 of that NuGet package, as nuget.org's catalogue lists it: change it together with ORT_VERSION)
+  ORT_SHA512: "2X2D0DH6dEzWfath6I3uzItsPBGxqYlRsPz3OFK7S9Tfk10McWdKGegNjT8KmOAtkSno3yTF9eo43mDvn9salw=="
+  LLAMA_VERSION: "1.2.0"
+  LLAMA_COMMIT: "7b923e60af99239b876f33c192b736623ab573cf"
+  # (this release must stay on GitHub; its checksums are below)
+  MODELS_RELEASE: v2.05
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [lite, full]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: ONNX Runtime for Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ortpkg, ort | Out-Null
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/$env:ORT_VERSION" -OutFile "ortpkg/ort.nupkg.zip"
+          $hash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash "ortpkg/ort.nupkg.zip" -Algorithm SHA512).Hash))
+          if ($hash -cne $env:ORT_SHA512) { throw "ONNX Runtime package checksum mismatch: $hash" }
+          Expand-Archive ortpkg/ort.nupkg.zip -DestinationPath ortpkg/x
+          $dll = Get-ChildItem -Path "ortpkg/x/runtimes/win-x64/native" -Filter "onnxruntime*.dll"
+          if (-not $dll) { throw "onnxruntime.dll not found in NuGet package" }
+          $dll | ForEach-Object { Copy-Item $_.FullName ort/ }
+          Remove-Item -Recurse -Force ortpkg
+
+      - name: No reporting code in the engine
+        shell: bash
+        run: bash tools/check_engines.sh ort/*.dll
+
+      - name: Models (from the Android download of the release)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $apk = if ("${{ matrix.edition }}" -eq "full") { "KetabKhan-Android.apk" } else { "KetabKhan-Android-lite.apk" }
+          gh release download $env:MODELS_RELEASE --repo $env:GITHUB_REPOSITORY -p $apk -D apk
+          if ($LASTEXITCODE -ne 0) { throw "Model package download failed" }
+          $expected = if ("${{ matrix.edition }}" -eq "full") { "05f6e4b71264f589849b2df7b05a43ee2105a54017e09544f1dcd3fe2760ca0f" } else { "0ed07a1ea95d2682d440f9187bb2ec5e233b24a0a0b2f51aee3459748bac8026" }
+          if ((Get-FileHash "apk/$apk" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw "Model package checksum mismatch" }
+          Move-Item "apk/$apk" apk/models.zip
+          Expand-Archive apk/models.zip -DestinationPath apk/x
+          New-Item -ItemType Directory -Force pack/models | Out-Null
+          foreach ($d in "parsigo", "ocr", "asr") { Copy-Item "apk/x/assets/app/models/$d" "pack/models/$d" -Recurse }
+          Copy-Item "apk/x/assets/app/models/cmudict.dict" "pack/models/"
+          Copy-Item "apk/x/assets/app/models/LICENSE" "pack/models/" -ErrorAction SilentlyContinue
+          if ("${{ matrix.edition }}" -eq "full") {
+            New-Item -ItemType Directory -Force pack/models/translate | Out-Null
+            Copy-Item "apk/x/assets/app/models/translate/hy-mt3-1.8b" "pack/models/translate/hy-mt3-1.8b" -Recurse
+            # (Android wants the name of a library for a file it is to leave uncompressed in place)
+            Move-Item pack/models/translate/hy-mt3-1.8b/model.gguf.so pack/models/translate/hy-mt3-1.8b/model.gguf
+          }
+          Remove-Item apk -Recurse -Force
+          # (the project's own voice samples come from voices/ in the repository)
+          New-Item -ItemType Directory -Force pack/models/parsigo/voices | Out-Null
+          Copy-Item voices/*.wav pack/models/parsigo/voices/
+          # (ParisaOCR, which reads scanned pages, comes from the repository too, so that an older models release has it)
+          New-Item -ItemType Directory -Force pack/models/ocr/parisaocr-fa | Out-Null
+          Copy-Item ocr-models/parisaocr-fa/* pack/models/ocr/parisaocr-fa/
+          # (and the pronunciation model's decoder with a memory, tools/build_g2p_memory.py)
+          Copy-Item g2p-model/g2p_decoder_memory.onnx pack/models/parsigo/model/onnx/
+          Get-ChildItem pack/models | Select-Object Name
+
+      - name: Translation engine (the parts of llama.cpp named in tools/build_llm.sh)
+        if: matrix.edition == 'full'
+        shell: bash
+        run: |
+          git clone -q --depth 1 --branch "v$LLAMA_VERSION" https://github.com/ggml-org/llama.cpp.git vendor/llama.cpp
+          # (the tag must still be the commit it was when this was written: a tag can be moved, a commit cannot)
+          if [ "$(git -C vendor/llama.cpp rev-parse HEAD)" != "$LLAMA_COMMIT" ]; then echo "llama.cpp: the v$LLAMA_VERSION tag is not the expected commit"; exit 1; fi
+          bash tools/build_llm.sh windows
+
+      - name: Build
+        shell: pwsh
+        run: |
+          cargo build --locked --release --bin khana --bin khana-cli
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "KetabKhan-Windows"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item target/release/khana.exe "$out/KetabKhan.exe"
+          Get-ChildItem -Recurse ort -Filter onnxruntime*.dll | ForEach-Object { Copy-Item $_.FullName $out }
+          if ("${{ matrix.edition }}" -eq "full") { Copy-Item target/llm/windows/khana_llm_*.dll $out }
+          # (Microsoft's runtime libraries, so that a PC without them can still run the program)
+          foreach ($n in "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll") { if (Test-Path "C:\Windows\System32\$n") { Copy-Item "C:\Windows\System32\$n" $out } }
+          Copy-Item web "$out/web" -Recurse
+          Copy-Item pack/models "$out/models" -Recurse
+          Copy-Item LICENSE, THIRD_PARTY_NOTICES.md $out
+          Copy-Item windows/README-Windows.txt $out
+          $zip = "KetabKhan-Windows-${{ matrix.edition }}-experimental.zip"
+          Compress-Archive -Path $out -DestinationPath $zip -CompressionLevel Optimal
+          Get-Item $zip | Select-Object Name, Length
+          Get-FileHash $zip -Algorithm SHA256
+
+      # (the protections the programs are compiled with: .cargo/config.toml and tools/build_llm.sh)
+      - name: Protections in the programs
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $db = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1).FullName
+          $files = @("target/release/khana.exe", "target/release/khana-cli.exe")
+          if ("${{ matrix.edition }}" -eq "full") { $files += (Get-ChildItem target/llm/windows/khana_llm_*.dll).FullName }
+          foreach ($f in $files) {
+            $h = (& $db /nologo /headers $f) -join "`n"
+            foreach ($need in "Dynamic base", "NX compatible", "Control Flow Guard", "CET compatible") {
+              if ($h -notmatch $need) { throw "$f lacks: $need" }
+            }
+            Write-Host "${f}: Dynamic base, NX, Control Flow Guard, CET"
+          }
+
+      - name: Window smoke test (does the window open and load the page?)
+        shell: pwsh
+        run: |
+          $dl = "$env:USERPROFILE\Downloads"
+          New-Item -ItemType Directory -Force $dl | Out-Null
+          $env:KHANA_SMOKE = "1"
+          $p = Start-Process -FilePath ".\KetabKhan-Windows\KetabKhan.exe" -PassThru -RedirectStandardError err.txt -RedirectStandardOutput out.txt
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep 2
+            if ((Test-Path err.txt) -and (Select-String -Path err.txt -Pattern "SMOKE page loaded 200" -Quiet)) { $ok = $true; break }
+          }
+          Get-Content err.txt -ErrorAction SilentlyContinue | Select-Object -First 8
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "the window did not load the page" }
+
+      # (the packaged program's own folder, and both engines: the one for PCs since about 2013, then the one for older ones)
+      - name: Translation test
+        if: matrix.edition == 'full'
+        shell: bash
+        run: |
+          cp target/release/khana-cli.exe KetabKhan-Windows/
+          printf 'The book is on the table.\n\nMy friend reads a book every night.\n' > try.txt
+          for engine in avx2 base; do
+            if [ "$engine" = base ]; then rm KetabKhan-Windows/khana_llm_avx2.dll; fi
+            KetabKhan-Windows/khana-cli.exe tr try.txt 1 > said.json
+            cat said.json
+            if ! grep -q 'کتاب' said.json; then echo "no translation with the $engine engine"; exit 1; fi
+          done
+
+      - name: Split full package for size-limited artifact transfers
+        if: matrix.edition == 'full'
+        shell: pwsh
+        run: |
+          $inputStream = [System.IO.File]::OpenRead('KetabKhan-Windows-full-experimental.zip')
+          try {
+            $buffer = New-Object byte[] (1024 * 1024)
+            $part = 0
+            while ($inputStream.Position -lt $inputStream.Length) {
+              $part++
+              $outputStream = [System.IO.File]::Create("windows-full-part-$part.bin")
+              try {
+                $remaining = 480L * 1024 * 1024
+                while ($remaining -gt 0) {
+                  $count = $inputStream.Read($buffer, 0, [int][Math]::Min($remaining, $buffer.Length))
+                  if ($count -eq 0) { break }
+                  $outputStream.Write($buffer, 0, $count)
+                  $remaining -= $count
+                }
+              } finally { $outputStream.Dispose() }
+            }
+            if ($part -ne 4) { throw 'Unexpected transfer part count' }
+          } finally { $inputStream.Dispose() }
+          Get-FileHash KetabKhan-Windows-full-experimental.zip -Algorithm SHA256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.edition == 'full'
+        with:
+          name: Windows-full-transfer-1
+          path: windows-full-part-1.bin
+          compression-level: 0
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.edition == 'full'
+        with:
+          name: Windows-full-transfer-2
+          path: windows-full-part-2.bin
+          compression-level: 0
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.edition == 'full'
+        with:
+          name: Windows-full-transfer-3
+          path: windows-full-part-3.bin
+          compression-level: 0
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.edition == 'full'
+        with:
+          name: Windows-full-transfer-4
+          path: windows-full-part-4.bin
+          compression-level: 0
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KetabKhan-Windows-${{ matrix.edition }}-experimental
+          path: KetabKhan-Windows-${{ matrix.edition }}-experimental.zip
+          retention-days: 14
+          compression-level: 0
+
+  release:
+    needs: build
+    if: ${{ inputs.release && github.ref == 'refs/heads/main' && github.repository == 'Staysafe2022/ketabkhan' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: zips
+          merge-multiple: true
+      - name: Add the packages to the release page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ -z "$TAG" ]; then echo "Set the 'tag' input to an existing release tag."; exit 1; fi
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+(\.[0-9]+)?$'; then echo "Invalid release tag format: $TAG"; exit 1; fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then echo "No release named $TAG. Create it first; this step does not create releases."; exit 1; fi
+          ls -la zips
+          (cd zips && sha256sum -- *.zip > SHA256SUMS-Windows.txt && cat SHA256SUMS-Windows.txt)
+          gh release upload "$TAG" -- zips/*.zip zips/SHA256SUMS-Windows.txt

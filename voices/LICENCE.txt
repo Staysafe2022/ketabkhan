@@ -1,0 +1,31 @@
+seda14.wav: CC0 1.0 Universal (public domain dedication)
+
+This file is a 5-second recording of the voice of the owner of the Ketab Khan
+(کتاب‌خوان) project, recorded and cleaned by the owner.
+
+To the extent possible under law, the owner has dedicated this recording to the
+public domain worldwide under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
+Anyone may copy, change, share and use it for any purpose, including commercial
+use, without asking and without giving credit.
+
+Please note: the speech engine of the app can imitate a voice from a short
+sample like this one. By dedicating the recording to the public domain, the owner
+agrees that anyone may make speech in this voice. The owner's wish is that it is
+used kindly, but this is a wish and not a condition.
+
+Dedicated on 10 December 2026 (the owner confirmed it in the project's
+working session).
+
+donated_lara.wav: CC0 1.0 Universal (public domain)
+  Source: https://huggingface.co/kyutai/tts-voices (`voice-donations/Lara_enhanced.wav`),
+  contributed through Kyutai's Unmute Voice Donation Project under CC0 1.0, prepared
+  by Ketab Khan as 24 kHz mono 16-bit PCM WAV (loudness normalized, metadata stripped).
+
+donated_andrea_es.wav: CC0 1.0 Universal (public domain)
+  Source: https://huggingface.co/kyutai/tts-voices (`voice-donations/Andrea_(Spanish)_enhanced.wav`),
+  contributed through Kyutai's Unmute Voice Donation Project under CC0 1.0, prepared
+  by Ketab Khan as 24 kHz mono 16-bit PCM WAV (loudness normalized, metadata stripped).
+
+andrea_fa.wav: made from donated_andrea_es.wav, which is CC0 1.0 (above)
+  One Persian sentence that the app's own speech engine said in that voice. The model
+  that spoke it (pocket-tts-farsi-v2) is CC BY-NC 4.0, non-commercial.

@@ -1,0 +1,11 @@
+# An empty stand-in for the `gtk` library. The window toolkit (tao) names gtk for Linux, where Ketab Khan has no app: nothing here
+# is ever compiled into the Mac, Windows or Android app. Without it Cargo.lock listed gtk and some forty libraries behind it, two of
+# them with open notices (glib: RUSTSEC-2024-0429, proc-macro-error: RUSTSEC-2024-0370).
+[package]
+name = "gtk"
+version = "0.18.2"
+edition = "2021"
+publish = false
+
+[lib]
+path = "src/lib.rs"

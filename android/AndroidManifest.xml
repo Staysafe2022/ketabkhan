@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ketab Khan for Android, set up as GrapheneOS's PDF Viewer is (targetSandboxVersion 2 and memtagMode sync, stricter than its async): no INTERNET permission (the app
+     cannot open any network connection, to the internet or to this phone: no local server, the
+     WebView's requests are answered inside the app), no storage permission (files are opened and
+     saved with the system's own screens), no backups. The microphone only for recording «صدای من»
+     (asked when first used; WebView also needs MODIFY_AUDIO_SETTINGS for it; a Lite build made with
+     KHANA_NO_MIC=1 leaves both out); the wake lock and the foreground service only to keep a long MP3/PDF job running.
+     Open to the system only: the home-screen widget (it shows the reading's state and page, never the book's name) and
+     AutoService, which only Android Auto, the system's media controls and Bluetooth may connect to.
+     Open to other apps only if the reader switches it on in Settings: OpenWith, which takes one file from another app («باز کردن با»,
+     «هم‌رسانی»). It is off as installed, because an app that says it opens files is easier for other apps to notice. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.khana.reader.next"
+    android:targetSandboxVersion="2"
+    android:versionCode="89"
+    android:versionName="2.05">
+
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="37" />
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
+    <application
+        android:label="کتاب‌خوان"
+        android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/no_backup"
+        android:largeHeap="true"
+        android:hardwareAccelerated="true"
+        android:extractNativeLibs="true"
+        android:usesCleartextTraffic="false"
+        android:allowAudioPlaybackCapture="false"
+        android:memtagMode="sync"
+        android:allowNativeHeapPointerTagging="true"
+        android:nativeHeapZeroInitialized="true"
+        android:allowCrossUidActivitySwitchFromBelow="false"
+        android:gwpAsanMode="always"
+        android:supportsRtl="true"
+        android:enableOnBackInvokedCallback="true"
+        android:theme="@style/AppTheme">
+
+        <!-- (no WebView usage reports to Google, no Safe Browsing look-ups) -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
+
+        <!-- (persistNever: the phone keeps the intent that opened a window for its list of recent apps; with OpenWith below that holds a
+             file's address, so it is not written to the phone's storage. taskAffinity="": no other app can put its own screen into this
+             one's task, to pose as it and ask for the password; Android 8 to 10 allow that otherwise) -->
+        <activity
+            android:name="org.khana.reader.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:allowTaskReparenting="false"
+            android:persistableMode="persistNever"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection|fontWeightAdjustment|mcc|mnc|colorMode|touchscreen|grammaticalGender">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- «باز کردن با» and «هم‌رسانی» from other apps. Off as installed; Settings › امنیت switches it on and off (Opened.kt).
+             Only content:// (a file another app lends), no file:// and no web address; only the types the app reads (README.md),
+             the same list as in Opened.kt. -->
+        <activity-alias
+            android:name="org.khana.reader.OpenWith"
+            android:targetActivity="org.khana.reader.MainActivity"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/x-fictionbook" />
+                <data android:mimeType="application/fb2" />
+                <data android:mimeType="text/fb2+xml" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/jpeg" />
+                <data android:mimeType="image/webp" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/bmp" />
+                <data android:mimeType="image/x-ms-bmp" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/x-fictionbook" />
+                <data android:mimeType="application/fb2" />
+                <data android:mimeType="text/fb2+xml" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/jpeg" />
+                <data android:mimeType="image/webp" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/bmp" />
+                <data android:mimeType="image/x-ms-bmp" />
+            </intent-filter>
+        </activity-alias>
+
+        <service
+            android:name="org.khana.reader.ReadService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name="org.khana.reader.AudioFileService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- «ادامه‌ی خواندن» on the home screen -->
+        <receiver
+            android:name="org.khana.reader.Widget"
+            android:label="ادامه‌ی خواندن"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+        </receiver>
+
+        <!-- Android Auto and the system's media controls: continue, pause and stop reading -->
+        <service
+            android:name="org.khana.reader.AutoService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+
+        <service
+            android:name="org.khana.reader.JobService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Making an MP3 audiobook or a translated PDF on the device, which can take many hours" />
+        </service>
+    </application>
+</manifest>
