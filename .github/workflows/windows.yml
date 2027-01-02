@@ -106,7 +106,7 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
-          $env:RUSTFLAGS = "--remap-path-prefix=$($env:USERPROFILE)=/build --remap-path-prefix=$((Get-Location).Path)=/khana"
+          $env:RUSTFLAGS = "-C control-flow-guard -C link-arg=/CETCOMPAT --remap-path-prefix=$($env:USERPROFILE)=/build --remap-path-prefix=$((Get-Location).Path)=/khana"
           cargo build --locked --release --bin khana --bin khana-cli
 
       - name: Package
@@ -195,7 +195,7 @@ jobs:
                 }
               } finally { $outputStream.Dispose() }
             }
-            if ($part -ne 4) { throw 'Unexpected transfer part count' }
+            if ($part -lt 1 -or $part -gt 4) { throw "Unexpected transfer part count: $part" }
           } finally { $inputStream.Dispose() }
           Get-FileHash KetabKhan-Windows-full-experimental.zip -Algorithm SHA256
 

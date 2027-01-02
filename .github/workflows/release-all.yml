@@ -185,7 +185,7 @@ jobs:
       - name: Build Rust binary
         shell: pwsh
         run: |
-          $env:RUSTFLAGS = "--remap-path-prefix=$($env:USERPROFILE)=/build --remap-path-prefix=$((Get-Location).Path)=/khana"
+          $env:RUSTFLAGS = "-C control-flow-guard -C link-arg=/CETCOMPAT --remap-path-prefix=$($env:USERPROFILE)=/build --remap-path-prefix=$((Get-Location).Path)=/khana"
           cargo build --locked --release --bin khana --bin khana-cli
 
       - name: Verify MSVC binary protections (ASLR, NX, CFG, CET)

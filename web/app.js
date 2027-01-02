@@ -1804,10 +1804,10 @@ $("visionFontUp").onclick = () => setFontSize(Number(S.settings.fontSize) + 2);
 $("focusBtn").onclick = () => setSetting("focusMode", !S.settings.focusMode);
 document.querySelectorAll('[data-ui-scale]').forEach(b => b.onclick = () => setSetting('uiScale', Number(b.dataset.uiScale)));
 document.querySelectorAll('[data-vision-theme]').forEach(b => b.onclick = () => setSetting('theme', b.dataset.visionTheme));
-$("moreTools").addEventListener('toggle', () => { if ($("moreTools").open && $("bookTools")) $("bookTools").open = false; });
+$("moreTools").addEventListener('toggle', () => { if ($("moreTools").open) { if (window.syncBarHeight) window.syncBarHeight(); if ($("bookTools")) $("bookTools").open = false; } });
 $("moreTools").addEventListener('click', e => { const btn = e.target.closest('button'); if (btn && !btn.closest('.text-size')) $("moreTools").open = false; });
 if ($("bookTools")) {
-  $("bookTools").addEventListener('toggle', () => { if ($("bookTools").open && $("moreTools")) $("moreTools").open = false; });
+  $("bookTools").addEventListener('toggle', () => { if ($("bookTools").open) { if (window.syncBarHeight) window.syncBarHeight(); if ($("moreTools")) $("moreTools").open = false; } });
   $("bookTools").addEventListener('click', e => { const btn = e.target.closest('button'); if (btn && !btn.closest('.text-size')) $("bookTools").open = false; });
   $("bookTools").addEventListener('keydown', e => {
     if (e.key === 'Escape' && $("bookTools").open) { e.preventDefault(); $("bookTools").open = false; $("bookTools").querySelector('summary').focus(); }
@@ -7119,8 +7119,12 @@ function askConfirm(message) {
   addEventListener("resize", syncDockHeight);
   syncDockHeight();
   // (and the height of the bar at the top, so that a menu under it ends on the screen)
-  const bar = document.querySelector("header.bar"), syncBar = () => document.documentElement.style.setProperty("--bar-height", Math.ceil(bar.getBoundingClientRect().height) + "px");
-  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(syncBar)).observe(bar);
+  const bar = document.querySelector("header.bar"), syncBar = () => {
+    const r = bar.getBoundingClientRect();
+    document.documentElement.style.setProperty("--bar-height", Math.ceil(Math.max(r.height, r.bottom)) + "px");
+  };
+  window.syncBarHeight = syncBar;
+  if (window.ResizeObserver) new ResizeObserver(syncBar).observe(bar);
   syncBar();
 })();
 
