@@ -41,12 +41,14 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 import org.json.JSONArray
 import org.json.JSONObject
 import org.khana.reader.ui.CoreClient
 import org.khana.reader.ui.DialogGuard
+import org.khana.reader.ui.GuideAndAboutDialogs
 import org.khana.reader.ui.HomeScreen
 import org.khana.reader.ui.LockScreen
 import org.khana.reader.ui.PdfSandbox
@@ -87,6 +89,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
     @Volatile private var immediateLock = false
     @Volatile private var currentPdfId = 0
     private val openingDoc = AtomicBoolean(false)
+    private val guardGen = AtomicInteger(0)
 
     private var pendingMicAction: (() -> Unit)? = null
     private var saving: Exporter.Saved? = null
@@ -125,6 +128,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if ((isLockedUi || DialogGuard.screenSecure) && DialogGuard.isObscuredTouch(ev)) return true
         if (ev?.action == MotionEvent.ACTION_DOWN && !isLockedUi) core?.touchActivity()
         return super.dispatchTouchEvent(ev)
     }
@@ -146,6 +150,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
 
         window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
 
         theme = Theme(this)
         theme.apply("auto", false, 19f, 1.7f, isNight = night())
@@ -328,10 +333,11 @@ internal class MainActivity : Activity(), Exporter.Asker {
     private fun applyThemeFromSettings() {
         val t = settings.optString("theme", "auto")
         val lv = settings.optBoolean("lowVision", false)
+        val bt = settings.optBoolean("boldText", false)
         val fs = settings.optDouble("fontSize", 19.0).toFloat()
         val lh = settings.optDouble("lineHeight", 1.7).toFloat()
         val fnt = settings.optString("font", "vazir")
-        theme.apply(t, lv, fs, lh, isNight = night(), font = fnt)
+        theme.apply(t, lv, fs, lh, isNight = night(), font = fnt, boldTextWeight = bt)
         root.setBackgroundColor(theme.bg)
         applyBarColors(theme.bg)
     }
@@ -340,9 +346,11 @@ internal class MainActivity : Activity(), Exporter.Asker {
         if (isDestroyed) return
         isLockedUi = true
         immediateLock = false
-        DialogGuard.screenSecure = true
+        guardGen.incrementAndGet()
+        DialogGuard.updateScreenSecurity(true)
         DialogGuard.dismissAll()
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
         if (Build.VERSION.SDK_INT >= 34) outer.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
         Server.clearClipboard(this)
         Exporter.wipeOneShotExports(this)
@@ -398,6 +406,19 @@ internal class MainActivity : Activity(), Exporter.Asker {
                 )
             },
             onOpenSpeechPractice = { openSpeechPracticeDialog() },
+            onOpenGuide = {
+                GuideAndAboutDialogs.showGuideDialog(this, theme) { title, txt ->
+                    openTypedText(title, txt, finglish = false, autoPlay = true)
+                }
+            },
+            onOpenAbout = {
+                GuideAndAboutDialogs.showAboutDialog(this, theme, c, appVersion)
+            },
+            onOpenOlduzBio = {
+                GuideAndAboutDialogs.showOlduzBioDialog(this, theme) { title, txt ->
+                    openTypedText(title, txt, finglish = false, autoPlay = true)
+                }
+            },
             onOpenSettings = { openSettingsDialog() },
             onLockNow = { lockNow() },
         )
@@ -436,6 +457,14 @@ internal class MainActivity : Activity(), Exporter.Asker {
                 onImportLexiconPick = { launchFilePicker(PICK_LEXICON, "*/*", multiple = false) },
                 onEditLexiconWord = { w -> openPronunciationDialog(w) },
                 onOpenVoices = { openVoicePickerDialog() },
+                onOpenGuide = {
+                    GuideAndAboutDialogs.showGuideDialog(this, theme) { title, txt ->
+                        openTypedText(title, txt, finglish = false, autoPlay = true)
+                    }
+                },
+                onOpenAbout = {
+                    GuideAndAboutDialogs.showAboutDialog(this, theme, c, appVersion)
+                },
                 voices = voices,
                 onLockNow = { lockNow() },
                 onForgotten = {
@@ -525,7 +554,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
         }
     }
 
-    private fun openTypedText(title: String, text: String, finglish: Boolean) {
+    private fun openTypedText(title: String, text: String, finglish: Boolean, autoPlay: Boolean = false) {
         if (!openingDoc.compareAndSet(false, true)) return
         closeReaderInternal(closeCoreDoc = false)
         val c = core ?: run { openingDoc.set(false); return }
@@ -539,7 +568,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
                 runOnUiThread {
                     if (isDestroyed || isLockedUi) return@runOnUiThread
                     if (res.ok && j != null) {
-                        openReaderScreen(j, bookKey = "", fileName = title, displayTitle = title, pdfId = 0, initialPage = 1, autoPlay = false)
+                        openReaderScreen(j, bookKey = "", fileName = title, displayTitle = title, pdfId = 0, initialPage = 1, autoPlay = autoPlay)
                     } else {
                         wait.text = res.error ?: "باز کردن متن ممکن نشد."
                         Toast.makeText(this, res.error ?: "باز کردن متن ممکن نشد.", Toast.LENGTH_LONG).show()
@@ -560,7 +589,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
         c.runBg {
             try {
                 val names = uris.map { queryDisplayName(it) }
-                val allImages = uris.all { isImageFile(queryDisplayName(it), contentResolver.getType(it)) }
+                val allImages = uris.indices.all { i -> isImageFile(names[i], contentResolver.getType(uris[i])) }
                 if (allImages) {
                     openImageUris(uris, names.first(), wait)
                     return@runBg
@@ -1206,16 +1235,30 @@ internal class MainActivity : Activity(), Exporter.Asker {
         }
     }
 
+    private fun sanitizeFileName(raw: String): String {
+        val cleaned = buildString(raw.length.coerceAtMost(180)) {
+            for (ch in raw) {
+                val c = ch.code
+                if (c < 0x20 || c == 0x7F || ch == '/' || ch == '\\' ||
+                    c in 0x202A..0x202E || c in 0x2066..0x2069 || c == 0x200E || c == 0x200F || c == 0x061C
+                ) continue
+                append(ch)
+                if (length >= 180) break
+            }
+        }.trim()
+        return cleaned.ifEmpty { "document" }
+    }
+
     private fun queryDisplayName(uri: Uri): String {
         try {
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null).use { cur ->
                 if (cur != null && cur.moveToFirst()) {
                     val idx = cur.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0 && !cur.isNull(idx)) return cur.getString(idx)
+                    if (idx >= 0 && !cur.isNull(idx)) return sanitizeFileName(cur.getString(idx))
                 }
             }
         } catch (_: Exception) { }
-        return uri.lastPathSegment?.substringAfterLast('/') ?: "document"
+        return sanitizeFileName(uri.lastPathSegment?.substringAfterLast('/') ?: "document")
     }
 
     private fun readUriBytes(uri: Uri, maxBytes: Long): ByteArray? = try {
@@ -1556,9 +1599,11 @@ internal class MainActivity : Activity(), Exporter.Asker {
         }
 
         fun applyScreenGuard() {
+            val act = current ?: return
+            val gen = act.guardGen.get()
             guardWorker.execute {
                 val a = current ?: return@execute
-                val allow = !Server.isLocked() && try {
+                val allow = !a.isLockedUi && !Server.isLocked() && try {
                     val r = Native.withToken { tok -> Native.ask("GET", "/api/init", "", tok, null) }
                     try {
                         r.status == 200 && JSONObject(Native.text(r.body)).optJSONObject("settings")?.optBoolean("allowScreenshots", false) == true
@@ -1569,10 +1614,11 @@ internal class MainActivity : Activity(), Exporter.Asker {
                     false
                 }
                 a.runOnUiThread {
-                    if (a.isDestroyed) return@runOnUiThread
-                    DialogGuard.screenSecure = !allow
+                    if (a.isDestroyed || a.isLockedUi || a.guardGen.get() != gen) return@runOnUiThread
+                    DialogGuard.updateScreenSecurity(!allow)
                     if (allow) a.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     else a.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    if (Build.VERSION.SDK_INT >= 31) a.window.setHideOverlayWindows(!allow)
                     if (Build.VERSION.SDK_INT >= 34) {
                         a.outer.setAccessibilityDataSensitive(if (allow) View.ACCESSIBILITY_DATA_SENSITIVE_AUTO else View.ACCESSIBILITY_DATA_SENSITIVE_YES)
                     }

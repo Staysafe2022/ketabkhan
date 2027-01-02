@@ -193,16 +193,25 @@ internal class PdfSandbox(private val ctx: Context, private val host: FrameLayou
 
     private fun givePort(w: WebView) {
         val gen = portGen.incrementAndGet()
-        port?.close()
+        synchronized(portLock) {
+            try { port?.close() } catch (_: Throwable) { }
+            port = null
+        }
         clearReplyBuffers()
         val thread = portThread ?: HandlerThread("khana-pdf-port").also { it.start(); portThread = it }
         val (ours, frame) = w.createWebMessageChannel()
-        port = ours
         ours.setWebMessageCallback(object : WebMessagePort.WebMessageCallback() {
             override fun onMessage(p: WebMessagePort, m: WebMessage) {
                 if (portGen.get() == gen) onPortMessage(m.data)
             }
         }, Handler(thread.looper))
+        synchronized(portLock) {
+            if (destroyed || portGen.get() != gen) {
+                try { ours.close() } catch (_: Throwable) { }
+                return
+            }
+            port = ours
+        }
         w.postWebMessage(WebMessage("khana-pdf-port", arrayOf(frame)), Uri.parse(Server.PDF_ORIGIN))
     }
 

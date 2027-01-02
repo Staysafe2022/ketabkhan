@@ -9,8 +9,10 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.InputType
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
@@ -31,9 +33,35 @@ import kotlin.math.roundToInt
  *  - Dismisses every open dialog immediately on App Lock or Activity destroy.
  */
 internal object DialogGuard {
+    private const val OBSCURED_TOUCH_MASK = MotionEvent.FLAG_WINDOW_IS_OBSCURED or 0x2 // FLAG_WINDOW_IS_PARTIALLY_OBSCURED (API 29+)
     @Volatile var screenSecure: Boolean = true
     @Volatile var currentTheme: Theme? = null
     private val active = ArrayList<AlertDialog>()
+
+    fun isObscuredTouch(ev: MotionEvent?): Boolean =
+        ev != null && (ev.flags and OBSCURED_TOUCH_MASK) != 0
+
+    private fun applyWindowSecurity(w: Window, secure: Boolean) {
+        if (secure) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else w.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        w.decorView.filterTouchesWhenObscured = true
+        if (Build.VERSION.SDK_INT >= 31) w.setHideOverlayWindows(true)
+        if (Build.VERSION.SDK_INT >= 34) {
+            w.decorView.setAccessibilityDataSensitive(
+                if (secure) View.ACCESSIBILITY_DATA_SENSITIVE_YES else View.ACCESSIBILITY_DATA_SENSITIVE_AUTO
+            )
+        }
+    }
+
+    fun updateScreenSecurity(secure: Boolean) {
+        screenSecure = secure
+        for (d in ArrayList(active)) {
+            try {
+                d.window?.let { applyWindowSecurity(it, secure) }
+            } catch (_: Throwable) {
+            }
+        }
+    }
 
     fun show(builder: AlertDialog.Builder, forceSecure: Boolean = false, onDismiss: (() -> Unit)? = null): AlertDialog {
         val dlg = builder.create()
@@ -43,13 +71,15 @@ internal object DialogGuard {
             onDismiss?.invoke()
         }
         dlg.window?.let { w ->
-            if (secure) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            else w.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            w.decorView.filterTouchesWhenObscured = true
-            if (Build.VERSION.SDK_INT >= 34) {
-                w.decorView.setAccessibilityDataSensitive(
-                    if (secure) View.ACCESSIBILITY_DATA_SENSITIVE_YES else View.ACCESSIBILITY_DATA_SENSITIVE_AUTO
-                )
+            applyWindowSecurity(w, secure)
+            val orig = w.callback
+            if (orig != null) {
+                w.callback = object : Window.Callback by orig {
+                    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+                        if (isObscuredTouch(ev)) return true
+                        return orig.dispatchTouchEvent(ev)
+                    }
+                }
             }
         }
         dlg.show()
@@ -127,6 +157,7 @@ internal object DialogGuard {
 internal class Theme(ctx: Context) {
     private val appCtx = ctx.applicationContext
     private val vazirReg: Typeface = loadVazirWeight(400)
+    private val vazirDemi: Typeface = loadVazirWeight(580)
     private val vazirBold: Typeface = loadVazirWeight(700)
     private val vazirMed: Typeface = loadVazirWeight(600)
     private val vazirHeavy: Typeface = loadVazirWeight(800)
@@ -140,6 +171,7 @@ internal class Theme(ctx: Context) {
     val density: Float = ctx.resources.displayMetrics.density
 
     var lowVision: Boolean = false
+    var boldText: Boolean = false
     var fontSizeSp: Float = 19f
     var lineMult: Float = 1.7f
     var isLightBg: Boolean = false
@@ -194,10 +226,12 @@ internal class Theme(ctx: Context) {
         fontSp: Float,
         lineH: Float,
         isNight: Boolean = false,
-        font: String = fontName
+        font: String = fontName,
+        boldTextWeight: Boolean = false,
     ) {
         applyFont(font)
         lowVision = lowVis
+        boldText = boldTextWeight
         fontSizeSp = fontSp.coerceIn(14f, 44f)
         lineMult = lineH.coerceIn(1.25f, 3.0f)
         val raw = themeName.lowercase(Locale.ROOT)
@@ -313,6 +347,11 @@ internal class Theme(ctx: Context) {
 
     /** Book reading text size: enforces at least 28sp in Low-Vision mode. */
     fun bookTextSp(): Float = if (lowVision) max(fontSizeSp, 28f) else fontSizeSp
+
+    /** Dyslexia-friendly reading weight when boldText is enabled. */
+    fun bookTypeface(): Typeface = if (boldText) {
+        if (fontName == "vazir" || fontName == "vazirlight") vazirDemi else bold
+    } else regular
 
     /** Book line-height multiplier: enforces comfortable spacing in Low-Vision mode. */
     fun bookLineMult(): Float = if (lowVision) max(lineMult, 2.2f) else lineMult

@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import java.net.URLEncoder
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import org.json.JSONObject
 import org.khana.reader.AudioFileService
 import org.khana.reader.Exporter
@@ -34,8 +35,16 @@ internal class CoreClient(context: Context, private val onLocked: () -> Unit) {
 
     fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
+    private fun submitBg(task: () -> Unit) {
+        if (pool.isShutdown) return
+        try {
+            pool.execute(task)
+        } catch (_: RejectedExecutionException) {
+        }
+    }
+
     fun runBg(task: () -> Unit) {
-        pool.execute(task)
+        submitBg(task)
     }
 
     /** Resets the Rust App Lock idle timer on active user interaction (throttled to every 25 s). */
@@ -44,7 +53,7 @@ internal class CoreClient(context: Context, private val onLocked: () -> Unit) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastActivityMs < 25_000L) return
         lastActivityMs = now
-        pool.execute { postJsonSync("/api/activity", JSONObject()) }
+        submitBg { postJsonSync("/api/activity", JSONObject()) }
     }
 
     fun getJsonSync(path: String, query: String = ""): ApiResult = callSync("GET", path, query, null, wantBytes = false)
@@ -78,14 +87,14 @@ internal class CoreClient(context: Context, private val onLocked: () -> Unit) {
     }
 
     fun getJson(path: String, query: String = "", cb: (ApiResult) -> Unit) {
-        pool.execute {
+        submitBg {
             val res = getJsonSync(path, query)
             ui.post { cb(res) }
         }
     }
 
     fun postJson(path: String, body: JSONObject? = null, query: String = "", cb: (ApiResult) -> Unit) {
-        pool.execute {
+        submitBg {
             val res = postJsonSync(path, body, query)
             ui.post { cb(res) }
         }

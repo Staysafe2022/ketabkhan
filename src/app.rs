@@ -333,6 +333,7 @@ fn default_settings() -> Map<String, Value> {
     m.insert("skipNoise".into(), json!(true));
     m.insert("poetryMode".into(), json!(false));
     m.insert("announceEnd".into(), json!(true));
+    m.insert("boldText".into(), json!(false));
     m
 }
 

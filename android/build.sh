@@ -103,7 +103,7 @@ rm -rf "$A"
 mkdir -p "$A/app/web" "$A/fonts"
 cp -Rc "$ROOT/web/pdfjs" "$A/app/web/pdfjs"
 cp -Rc "$ROOT/web/books" "$A/app/web/books"
-for img in "$ROOT"/web/photo-*.jpg; do
+for img in "$ROOT"/web/photo-*.jpg "$ROOT"/web/welcome-illustrated-clean.jpg "$ROOT"/web/samad-photo.jpg "$ROOT"/web/brand-icon.png "$ROOT"/web/voice-icon.png; do
   [ -f "$img" ] && cp "$img" "$A/app/web/"
 done
 # (the project's own voice samples are kept in voices/ because they are small: put them where the models are, if missing)

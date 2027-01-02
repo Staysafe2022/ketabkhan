@@ -12,7 +12,7 @@ pub(crate) mod lookalikes;
 /// Words with one reading. In the phoneme code of the model: S ش, C چ, ; ژ, A آ, ? ع/ء.
 const STEMS: &[(&str, &str)] = &[
     ("سیبکم", "sibakam"), ("بزاز", "bazzAz"), ("چهچهه", "CahCahe"), ("سطوت", "satvat"), ("صنما", "sanamA"), ("میخکم", "mixakam"),
-    ("شکرستان", "SekarestAn"), ("نرویید", "naruyid"), ("یالمان", "yAlemAn"), ("زلفش", "zolfaS"), ("زلفم", "zolfam"), ("زلفت", "zolfat"), ("زلفان", "zolfAn"), ("راگبی", "rAgbi"), ("دلارام", "delArAm"), ("دلارا", "delArA"), ("متل", "matal"), ("تگرگ", "tagarg"), ("پرتوش", "partovaS"), ("پایبند", "pAyband"), ("کردار", "kerdAr"), ("سخا", "saxA"), ("سخای", "saxAye1"), ("ترکیدن", "tarkidan"), ("شیهه", "Seyhe"), ("قیل", "qil"), ("زنهار", "zenhAr"), ("فلوس", "folus"), ("ابروان", "?abrovAn"), ("نعلبکی", "na?lbaki"), ("بلبلم", "bolbolam"), ("شیخنا", "SeyxanA"), ("رزومه", "rezume"), ("سوء", "su?"), ("قدقد", "qodqod"),
+    ("شکرستان", "SekarestAn"), ("نرویید", "naruyid"), ("یالمان", "yAlemAn"), ("زلفش", "zolfaS"), ("زلفم", "zolfam"), ("زلفت", "zolfat"), ("زلفان", "zolfAn"), ("راگبی", "rAgbi"), ("دلارام", "delArAm"), ("دلارا", "delArA"), ("متل", "matal"), ("تگرگ", "tagarg"), ("پرتوش", "partovaS"), ("پایبند", "pAyband"), ("کردار", "kerdAr"), ("سخا", "saxA"), ("سخای", "saxAye1"), ("ترکیدن", "terekidan"), ("شیهه", "Seyhe"), ("قیل", "qil"), ("زنهار", "zenhAr"), ("فلوس", "folus"), ("ابروان", "?abrovAn"), ("نعلبکی", "na?lbaki"), ("بلبلم", "bolbolam"), ("شیخنا", "SeyxanA"), ("رزومه", "rezume"), ("سوء", "su?"), ("قدقد", "qodqod"),
     ("نحوست", "nohusat"), ("صومعه", "sowme?e"),
     // verbs
     ("رفت", "raft"), ("رفتم", "raftam"), ("رفته", "rafte"), ("رفتی", "rafti"), ("رفتیم", "raftim"), ("رفتید", "raftid"), ("رفتند", "raftand"), ("نشست", "neSast"), ("نشسته", "neSaste"), ("می‌رفت", "miraft"), ("می‌رفتم", "miraftam"), ("می‌رفتی", "mirafti"), ("می‌رفتیم", "miraftim"), ("می‌رفتید", "miraftid"), ("می‌رفتند", "miraftand"),
@@ -21,7 +21,7 @@ const STEMS: &[(&str, &str)] = &[
     ("درافتند", "daroftand"), ("درافتد", "daroftad"), ("درافتاد", "daroftAd"), ("درافتادند", "daroftAdand"), ("نگاه‌داری", "negAhdAri"),
     ("نمیرد", "namirad"), ("ببرم", "bebaram"), ("نچینی", "naCini"), ("بخند", "bexand"), ("بخشکم", "bexoSkam"),
     ("می‌جویدند", "mijavidand"), ("می‌رویاند", "miruyAnad"), ("بجود", "bejavad"), ("نیافته", "nayAfte"), ("پلکید", "pelekid"), ("می‌پلکیدند", "mipelekidand"),
-    ("توپید", "tupid"), ("می‌پلکم", "mipelekam"), ("می‌پلکد", "mipelekad"), ("می‌پلکند", "mipelekand"), ("تپید", "tapid"), ("سرید", "sorid"), ("نمودن", "nemudan"), ("می‌کشمش", "mikoSamaS"),
+    ("توپید", "tupid"), ("می‌پلکم", "mipelekam"), ("می‌پلکد", "mipelekad"), ("می‌پلکند", "mipelekand"), ("تپید", "tapid"), ("سرید", "sorid"), ("نمودن", "nemudan"),
     // everyday words
     ("بز", "boz"), ("تف", "tof"), ("لب", "lab"), ("کرت", "kart"), ("کور", "kur"), ("قدم", "qadam"), ("دره", "darre"), ("تکه", "tekke"), ("کله", "kalle"),
     ("کپه", "koppe"), ("حقه", "hoqqe"), ("بته", "botte"), ("گنده", "gonde"), ("هلو", "holu"), ("شفتالو", "SaftAlu"), ("گنجشک", "gonjeSk"), ("کلوخ", "kolux"),
@@ -51,7 +51,7 @@ const STEMS: &[(&str, &str)] = &[
     ("قحبه", "qahbe"), ("قرق", "qoroq"), ("قرمساق", "qoromsAq"), ("قمر", "qamar"), ("لعل", "la?l"), ("مبصر", "mobser"), ("متناقض", "motanAqez"),
     ("مجال", "majAl"), ("مراعات", "morA?At"), ("مروت", "morovvat"), ("مسخ", "masx"), ("مشاطه", "maSSAte"), ("مفلس", "mofles"), ("ملوکانه", "molukAne"),
     ("موجه", "movajjah"), ("موخره", "mo?axxare"), ("میسیونر", "misiyoner"), ("ناجوانمرد", "nAjavAnmard"), ("ناسالم", "nAsAlem"), ("ناکس", "nAkes"),
-    ("نامکشوف", "nAmakSuf"), ("نحوست", "nohusat"), ("نفاق", "nefAq"), ("نوبر", "nobar"), ("نوگل", "nogol"), ("نوخاسته", "noxAste"), ("نونوار", "nonavAr"),
+    ("نامکشوف", "nAmakSuf"), ("نفاق", "nefAq"), ("نوبر", "nobar"), ("نوگل", "nogol"), ("نوخاسته", "noxAste"), ("نونوار", "nonavAr"),
     ("هرویین", "hero?in"), ("هودج", "hodaj"), ("پابرهنگی", "pAberehnegi"), ("برهنگی", "berehnegi"), ("پرارج", "por?arj"), ("پرافتخار", "por?eftexAr"),
     ("پردل", "pordel"), ("پردامنه", "pordAmane"), ("پرقیمت", "porqeymat"), ("پرچانه", "porCAne"), ("پرچانگی", "porCAnegi"), ("پرتوان", "portavAn"),
     ("پیاده‌روی", "piyAderavi"), ("پیشه‌ور", "piSevar"), ("چشم‌پوشی", "CeSmpuSi"), ("نیمه‌تاریک", "nimetArik"), ("گیل‌گمش", "gilgameS"),
@@ -71,8 +71,8 @@ const STEMS: &[(&str, &str)] = &[
     ("تلمبار", "talambAr"), ("خصوصی", "xosusi"), ("خیمه", "xeyme"), ("دنبک", "dombak"), ("دیپلمه", "diplome"), ("رختشویی", "raxtSuyi"), ("زمهریر", "zamharir"),
     ("ابدالدهر", "?abadoddahr"), ("دلخوشکنک", "delxoSkonak"), ("دلخوش\u{200c}کنک", "delxoSkonak"), ("شوسه", "Sose"), ("شبق", "Sabaq"), ("دوشاش", "duSAS"),
     ("شنفت", "Senoft"), ("شنفتم", "Senoftam"), ("شنفتی", "Senofti"), ("شنفتیم", "Senoftim"), ("شنفتید", "Senoftid"), ("شنفتند", "Senoftand"), ("شنفته", "Senofte"), ("شنفتن", "Senoftan"),
-    ("خل", "xol"), ("می\u{200c}دونم", "midunam"), ("میدونم", "midunam"), ("نمی\u{200c}دونم", "nemidunam"), ("نمیدونم", "nemidunam"),
-    ("می\u{200c}دونه", "midune"), ("میدونه", "midune"), ("نمی\u{200c}دونه", "nemidune"), ("نمیدونه", "nemidune"), ("می\u{200c}دونی", "miduni"), ("میدونی", "miduni"), ("می\u{200c}دونن", "midunan"), ("میدونن", "midunan"),
+    ("خل", "xol"), ("می\u{200c}دونم", "midunam"), ("نمی\u{200c}دونم", "nemidunam"),
+    ("می\u{200c}دونه", "midune"), ("نمی\u{200c}دونه", "nemidune"), ("می\u{200c}دونی", "miduni"), ("می\u{200c}دونن", "midunan"),
     ("آمیز", "?Amiz"), ("کبلا", "kablA"), ("بیراه", "birAh"), ("مقاله\u{200c}چه", "maqAleCe"),
     ("سرتق", "serteq"), ("شکم", "Sekam"), ("طرار", "tarrAr"), ("طمع", "tama?"), ("غمزه", "qamze"), ("فضلا", "fozalA"), ("فلکلور", "folklor"), ("قباله", "qabAle"),
     ("قرقی", "qerqi"), ("مترقی", "moteraqqi"), ("متلک", "matalak"), ("مستخدم", "mostaxdem"), ("مسیو", "mosiyo"), ("مظفرالدین", "mozaffareddin"), ("چشم", "CeSm"), ("مدتی", "moddati"),
@@ -101,7 +101,7 @@ const STEMS: &[(&str, &str)] = &[
     ("افتان", "?oftAn"), ("ملازمان", "molAzemAn"), ("دخترعموجان", "doxtaramujAn"), ("چنباتمه", "CombAtme"), ("شیربهای", "SirbahAye1"), ("شیربهایش", "SirbahAyaS"), ("نئون", "ne?on"), ("اشل", "?eSel"), ("موهبت", "mohebat"),
     // found by letting it read the app's own help aloud
     ("منوها", "menuhA"), ("منوهای", "menuhAye1"), ("عمرتان", "?omretAn"), ("عمرشان", "?omreSAn"), ("عمرمان", "?omremAn"), ("منبع", "manba?"), ("مجمع", "majma?"), ("شمع", "Sam?"), ("مرورگر", "morurgar"),
-    ("ظفر", "zafar"), ("آدرست", "?Adreset"), ("نفرتان", "naferetAn"), ("عواملی", "?avAmeli"), ("لایحه\u{200c}ی", "lAyeheye1"), ("ظنی", "zanni"), ("رضی", "razi"), ("مفصلی", "mofassali"), ("کوته\u{200c}بینانه", "kutahbinAne"),
+    ("ظفر", "zafar"), ("آدرست", "?Adreset"), ("نفرتان", "nafaretAn"), ("عواملی", "?avAmeli"), ("لایحه\u{200c}ی", "lAyeheye1"), ("ظنی", "zanni"), ("رضی", "razi"), ("مفصلی", "mofassali"), ("کوته\u{200c}بینانه", "kutahbinAne"),
     ("زاهدنمایی", "zAhednamAyi"), ("صمدآقا", "samadAqA"), ("هیجده\u{200c}ساله", "hijdahsAle"), ("تلگرافخانه", "telgrAfxAne"), ("متنفر", "motenaffer"), ("متنفریم", "motenafferim"), ("برگ", "barg"), ("مسخش", "masxaS"), ("می\u{200c}ماندم", "mimAndam"), ("می\u{200c}حسابی", "meye1 hesAbi"),
     // found reading 12,800 paragraphs of 886 books against two dictionaries (24 December 2026)
     ("مورد", "mored"), ("میان", "miyAn"), ("البته", "?albatte"), ("تغییر", "taqyir"), ("تغییرات", "taqyirAt"), ("نیاز", "niyAz"), ("خیلی", "xeyli"), ("معنا", "ma?nA"), ("معنای", "ma?nAye1"),
@@ -118,7 +118,7 @@ const STEMS: &[(&str, &str)] = &[
     ("شرکا", "SorakA"), ("شرکای", "SorakAye1"), ("فوران", "favarAn"), ("مبارزین", "mobArezin"), ("مصطلح", "mostalah"), ("مهلک", "mohlek"), ("نوسان", "navasAn"), ("نوسانات", "navasAnAt"), ("نیشکر", "neySekar"),
     ("ابلهانه", "?ablahAne"), ("ازا", "?ezA"), ("ازای", "?ezAye1"), ("اعلم", "?a?lam"), ("اقبال", "?eqbAl"), ("بالطبع", "bettab?"), ("بالنتیجه", "bennatije"), ("بایستد", "be?istad"), ("بایستند", "be?istand"), ("بایستم", "be?istam"),
     ("بنجل", "bonjol"), ("ثلث", "sols"), ("جزیه", "jezye"), ("حدت", "heddat"), ("دانشور", "dAneSvar"), ("درفش", "derafS"), ("دستورالعمل", "dasturol?amal"), ("دهشت", "dahSat"), ("دولتمرد", "dolatmard"), ("رایگان", "rAygAn"), ("ربح", "rebh"),
-    ("زمام", "zemAm"), ("فجایع", "fajAye?"), ("قلت", "qellat"), ("قهرا", "qahran"), ("قیم", "qayyem"), ("لاینقطع", "lAyanqate?"), ("ماخذ", "ma?xaz"), ("مأخذ", "ma?xaz"), ("مبرا", "mobarrA"), ("معذالک", "ma?zAlek"), ("معذلک", "ma?zAlek"),
+    ("زمام", "zemAm"), ("فجایع", "fajAye?"), ("قلت", "qellat"), ("قهرا", "qahran"), ("قیم", "qayyem"), ("لاینقطع", "lAyanqate?"), ("ماخذ", "ma?xaz"), ("مأخذ", "ma?xaz"), ("مبرا", "mobarrA"),
     ("مغازله", "moqAzele"), ("ملغی", "molqA"), ("موسم", "mosem"), ("مکر", "makr"), ("همگن", "hamgen"), ("هوو", "havu"), ("پربها", "porbahA"), ("چپاول", "CapAvol"), ("چپاولگر", "CapAvolgar"), ("ژرفا", ";arfA"), ("کبریا", "kebriyA"),
     ("گرماگرم", "garmAgarm"), ("متنوعی", "motenavve?i"), ("سی\u{200c}ام", "si?om"), ("سی\u{200c}امین", "si?omin"), ("نیاکان", "niyAkAn"), ("بی\u{200c}عرضه", "bi?orze"), ("دنجی", "denji"), ("سمجی", "semeji"), ("علوی", "?alavi"), ("کلیه\u{200c}اش", "kolyeaS"), ("کلیه\u{200c}ام", "kolyeam"), ("کلیه\u{200c}ات", "kolyeat"), ("کلیه\u{200c}ها", "kolyehA"), ("کلیه\u{200c}های", "kolyehAye1"), ("کلیه\u{200c}هایش", "kolyehAyaS"),
     ("درج", "darj"), ("سرب", "sorb"), ("زنا", "zenA"), ("زناکار", "zenAkAr"), ("عدل", "?adl"), ("قیر", "qir"), ("کبر", "kebr"), ("کعب", "ka?b"), ("هجو", "hajv"), ("هزل", "hazl"), ("فسق", "fesq"), ("زهد", "zohd"), ("یشم", "yaSm"),
@@ -141,7 +141,7 @@ const STEMS: &[(&str, &str)] = &[
     ("حسنک", "hasanak"), ("نبوی", "nabavi"), ("روزولت", "ruzvelt"), ("سرخورده", "sarxorde"), ("سرخوردگی", "sarxordegi"), ("تدین", "tadayyon"), ("سرگرد", "sargord"), ("سویس", "su?is"), ("فراشد", "farASod"), ("اجنه", "?ajenne"),
     ("اندیشمند", "?andiSmand"), ("بزنگاه", "bezangAh"), ("قدیس", "qeddis"), ("بروشنی", "beroSani"), ("بولتن", "bultan"), ("علیزاده", "?alizAde"), ("کفران", "kofrAn"), ("بطریق", "betariq"), ("فدراتیو", "federAtiv"),
     ("رمانتیسم", "romAntism"), ("رمانتیک", "romAntik"), ("جهرم", "jahrom"), ("خواربار", "xArobAr"), ("راسا", "ra?san"), ("رأسا", "ra?san"), ("فرضا", "farzan"), ("اوتوریته", "?otorite"), ("حکمیت", "hakamiyyat"), ("لیون", "liyon"),
-    ("هرمنوتیک", "hermenotik"), ("ولیکن", "valikan"), ("پابرهنه", "pAberehne"), ("سوما", "somA"), ("دوما", "dumA"), ("موجز", "mujez"), ("مولفه", "mo?allefe"), ("مؤلفه", "mo?allefe"), ("ادبار", "?edbAr"),
+    ("هرمنوتیک", "hermenotik"), ("ولیکن", "valikan"), ("پابرهنه", "pAberehne"), ("سوماً", "sevvoman"), ("دوماً", "dovvoman"), ("موجز", "mujez"), ("مولفه", "mo?allefe"), ("مؤلفه", "mo?allefe"), ("ادبار", "?edbAr"),
     ("جنید", "joneyd"), ("رئوس", "ro?us"), ("متناهی", "motenAhi"), ("بمبئی", "bamba?i"), ("محراب", "mehrAb"), ("ناحق", "nAhaqq"), ("پرنس", "perans"), ("طفیلی", "tofeyli"), ("قسطنطنیه", "qostantaniyye"),
     ("نجم\u{200c}آبادی", "najmAbAdi"), ("ایوانف", "?ivAnof"), ("حریت", "horriyyat"), ("خادم", "xAdem"), ("سکنی", "soknA"), ("غیابی", "qiyAbi"), ("قندهار", "qandehAr"), ("نجوا", "najvA"), ("نسل\u{200c}کشی", "naslkoSi"),
     ("نشات", "naS?at"), ("نشأت", "naS?at"), ("آلفرد", "?Alfred"), ("دودلی", "dodeli"), ("دوگل", "dogol"), ("مسخر", "mosaxxar"), ("ابژکتیف", "?ob;ektif"), ("السلطان", "?assoltAn"), ("بختک", "baxtak"), ("شوکت", "Sokat"),
@@ -187,8 +187,8 @@ const STEMS: &[(&str, &str)] = &[
     ("اورشلیم", "?urSalim"), ("اوکراین", "?okrAyn"), ("اوین", "?evin"), ("قبرس", "qebres"), ("استرالیا", "?ostorAliyA"),
     // the spoken language
     ("باهاش", "bAhAS"), ("باهام", "bAhAm"), ("باهات", "bAhAt"), ("باهاشون", "bAhASun"), ("باهامون", "bAhAmun"), ("باهاتون", "bAhAtun"), ("میدون", "meydun"),
-    ("می\u{200c}دونم", "midunam"), ("می\u{200c}دونی", "miduni"), ("می\u{200c}دونه", "midune"), ("می\u{200c}دونیم", "midunim"), ("می\u{200c}دونید", "midunid"), ("می\u{200c}دونین", "midunin"), ("می\u{200c}دونن", "midunan"),
-    ("نمی\u{200c}دونم", "nemidunam"), ("نمی\u{200c}دونی", "nemiduni"), ("نمی\u{200c}دونه", "nemidune"), ("نمی\u{200c}دونیم", "nemidunim"), ("نمی\u{200c}دونید", "nemidunid"), ("نمی\u{200c}دونین", "nemidunin"), ("نمی\u{200c}دونن", "nemidunan"),
+    ("می\u{200c}دونیم", "midunim"), ("می\u{200c}دونید", "midunid"), ("می\u{200c}دونین", "midunin"),
+    ("نمی\u{200c}دونی", "nemiduni"), ("نمی\u{200c}دونیم", "nemidunim"), ("نمی\u{200c}دونید", "nemidunid"), ("نمی\u{200c}دونین", "nemidunin"), ("نمی\u{200c}دونن", "nemidunan"),
     ("خونه", "xune"), ("دکون", "dokkun"), ("دکان", "dokkAn"), ("خونواده", "xunevAde"), ("آسمون", "?Asemun"), ("آسمونا", "?AsemunA"), ("بتونه", "betune"), ("بتونم", "betunam"), ("بتونی", "betuni"), ("بتونیم", "betunim"), ("بتونید", "betunid"), ("بتونین", "betunin"), ("بتونن", "betunan"), ("نتونه", "natune"), ("نتونم", "natunam"), ("نتونی", "natuni"), ("نتونن", "natunan"), ("بخونه", "bexune"), ("بخونم", "bexunam"), ("بخونی", "bexuni"), ("بخونیم", "bexunim"), ("بخونید", "bexunid"), ("بخونن", "bexunan"), ("بخون", "bexun"), ("می\u{200c}ره", "mire"), ("نمی\u{200c}ره", "nemire"), ("وایسا", "vAysA"), ("منشویزم", "menSevizm"),
     // from scanning all 40 Samad Behrangi books
     ("صمد", "samad"), ("یاشار", "yASAr"), ("آموزگار", "?AmuzgAr"), ("لایزالی", "lAyazAli"), ("کیفر", "keyfar"), ("گودال", "godAl"),
@@ -220,7 +220,7 @@ const STEMS: &[(&str, &str)] = &[
     ("شلیته", "Salite"), ("سیم‌کش", "simkeS"), ("سنجر", "sanjar"), ("سلیس", "salis"), ("سرودست", "sarodast"), ("زرنگار", "zarnegAr"), ("زربفت", "zarbaft"), ("زیبائی", "zibA?i"),
     ("دوراهی", "dorAhi"), ("دهقانی", "dehqAni"), ("دغلباز", "daqalbAz"), ("دریوری", "darivari"), ("درماندگی", "darmAndegi"), ("درماندگان", "darmAndegAn"), ("دربرود", "darberavad"), ("دراند", "darrAnd"),
     ("دبدبه", "dabdabe"), ("خرناس", "xornAs"), ("خرخر", "xorxor"), ("حزین", "hazin"), ("جگر", "jegar"), ("تهی", "tohi"), ("تنوره", "tanure"), ("تمام", "tamAm"),
-    ("ترکیده", "tarkide"), ("ترابی", "torAbi"), ("بیدق", "beydaq"), ("بیاتی", "bayAti"), ("بچکد", "beCekad"), ("بپلکم", "bepelekam"), ("به‌تندی", "betondi"),
+    ("ترکیده", "terekide"), ("ترابی", "torAbi"), ("بیدق", "beydaq"), ("بیاتی", "bayAti"), ("بچکد", "beCekad"), ("بپلکم", "bepelekam"), ("به‌تندی", "betondi"),
     ("بندان", "bandAn"), ("برهنه", "berahne"), ("بدلی", "badali"), ("باغمیشه", "bAqmiSe"), ("انگلیسی", "?engelisi"), ("انور", "?anvar"), ("انترناسیونالیست", "?internAsiyonAlist"), ("افلاس", "?eflAs"),
     ("اسکو", "?osku"), ("اسکویی", "?oskuyi"), ("کژدم", "ka;dom"), ("کوته", "kutah"), ("کشنده", "koSande"), ("کشان‌کشان", "keSAnkeSAn"), ("کرایه", "kerAye"), ("کبلایی", "kablAyi"),
     ("چرتکه", "Cortke"), ("چدنی", "Codani"), ("چایکوفسکی", "CAykofski"), ("پیه‌سوز", "pihsuz"), ("گلاویز", "galAviz"), ("گریبان", "garibAn"), ("پهلوانان", "pahlevAnAn"),
@@ -241,7 +241,7 @@ const STEMS: &[(&str, &str)] = &[
     ("ابوالحسن", "?abolhasan"), ("بدریخت", "badrixt"), ("بدفطرت", "badfetrat"), ("بدطعم", "badta?m"), ("بزازان", "bazzAzAn"), ("بهترست", "behtarast"), ("خواندن", "xAndan"),
     ("لبانت", "labAnat"), ("حکمی", "hekami"), ("می‌دارند", "midArand"),
     // from «نظری به ادبیات امروز» (in samad-26.pdf)
-    ("پوروس", "purus"), ("پوروسی", "purusi"), ("مغلق", "moqlaq"), ("ساوالان", "sAvAlAn"), ("تریاک", "taryAk"), ("تریاکی", "taryAki"), ("ایلخچی", "?ilxiCi"), ("موسرخه", "musorxe"), ("سیدآباد", "seyyed?AbAd"), ("ارابه", "?arrAbe"), ("فیلسوف\u{200c}مآبانه", "filsufma?AbAne"), ("هنرنشناس", "honarnaSenAs"), ("تشنه\u{200c}لب", "teSnelab"), ("سیب\u{200c}زمینی", "sibzamini"), ("دخیلتم", "daxilatam"), ("خواهرش", "xAharaS"),
+    ("پوروس", "purus"), ("پوروسی", "purusi"), ("ساوالان", "sAvAlAn"), ("تریاک", "taryAk"), ("تریاکی", "taryAki"), ("ایلخچی", "?ilxiCi"), ("موسرخه", "musorxe"), ("سیدآباد", "seyyed?AbAd"), ("ارابه", "?arrAbe"), ("فیلسوف\u{200c}مآبانه", "filsufma?AbAne"), ("هنرنشناس", "honarnaSenAs"), ("تشنه\u{200c}لب", "teSnelab"), ("سیب\u{200c}زمینی", "sibzamini"), ("دخیلتم", "daxilatam"), ("خواهرش", "xAharaS"),
 ];
 
 /// The endings a listed word takes: spelling, sound after a consonant, after ه (e), after و (u)
@@ -505,11 +505,15 @@ pub(crate) fn you(before: &str, after: &str) -> bool {
     match words[..] {
         ["فکر", next, ..] => matches!(next, "کن" | "نکن" | "بکن" | "کنی" | "نکنی" | "بکنی" | "کردی" | "نکردی") || next.starts_with("می\u{200c}کنی") || next.starts_with("نمی\u{200c}کنی") || next.ends_with("می\u{200c}کردی"),
         ["این" | "آن", next, ..] => {
-            if before.trim_end().ends_with("به نظر") || before.trim_end().ends_with("بنظر") {
+            let trimmed = before.trim_end();
+            let prev_w = trimmed.split_whitespace().last().map(core);
+            if trimmed.ends_with("به نظر") || trimmed.ends_with("بنظر")
+                || matches!(prev_w.as_deref(), Some("به" | "با" | "برای" | "مثل" | "مال"))
+            {
                 return true;
             }
             match (1..6).find(|k| words.get(*k).is_some_and(|w| matches!(*w, "را" | "رو"))) {
-                Some(ra) => has(ra + 1),
+                Some(ra) => prev_w.as_deref() == Some("از") || has(ra + 1),
                 None => matches!(next, "قدر" | "جور" | "جوری" | "طور" | "طوری" | "جا" | "همه" | "گونه") && has(2),
             }
         }
@@ -665,7 +669,8 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
             let in_book = n1 == "کتاب" && is(n2, &["می\u{200c}نویسم", "می\u{200c}نویسد", "می\u{200c}نویسند", "می\u{200c}نویسیم", "نوشتم", "نوشته", "نوشته\u{200c}اند", "خواندم", "خوانده\u{200c}ام", "دیدم"]);
             // «کلکی تو کارت است», «افاده تو کارش نیست»: in your/his affair
             let in_work = is(n1, &["کار", "کارت", "کارش", "کارم", "کارشان", "کارمان", "کارتان"]) && is(n2, &["است", "نیست", "بود", "نبود"]);
-            let person = is(b1, &["مثل", "مانند", "عین", "مال", "برای", "پیش", "پهلوی", "کنار", "درباره", "درباره\u{200c}ی"])
+            let person = is(b1, &["مثل", "مانند", "عین", "مال", "برای", "پیش", "پهلوی", "کنار", "درباره", "درباره\u{200c}ی", "به", "با"])
+                || b1 == "از" && !place && !in_book && !in_work && !(is(n1, &["این", "آن"]) && !words[i + 2..].iter().take(5).any(|w| matches!(core(w).as_str(), "را" | "رو")))
                 || is(n1, &["این", "آن", "فکر"]) && you(&at(-1).replace("نظر", "به نظر"), &words[i + 1..].join(" "))
                 || bare == "tu" && !place && !third && !inside && !in_book && !in_work && b1 == "است" && words[i + 1..].iter().take(8).any(|w| matches!(core(w).as_str(), "بدهی" | "بگیری" | "بگویی" | "بکنی" | "بروی" | "بیایی" | "بخوری" | "ببری"));
             if person { set("to") }
@@ -758,9 +763,9 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
             (!size).then(|| "ba?d".to_string())
         }
         // «خلق و خوی» the temper, «در خوی» the town
-        // the town («چمن خوی»), not somebody's nature
-        "خوی" if (bare.starts_with("xu") || bare.starts_with("xo")) && (is(b1, &["چمن", "شهر", "شهرستان"]) || b1 == "و" && is(b2, &["مرند", "تبریز", "ارومیه", "سلماس"]) || n1 == "و" && is(n2, &["مرند", "تبریز", "ارومیه", "سلماس"])) => set("xoy"),
-        "خوی" if (bare == "xoy" || bare == "xoye") && !is(b1, &["در", "به", "از", "شهر", "تا"]) => set(&keep_ezafe(cur, "xuy")),
+        // the town («چمن خوی», «بازار خوی»), not somebody's nature
+        "خوی" if (bare.starts_with("xu") || bare.starts_with("xo")) && (is(b1, &["چمن", "شهر", "شهرستان", "بازار", "میدان", "اهالی", "مردم", "استان", "جاده"]) || b1 == "و" && is(b2, &["مرند", "تبریز", "ارومیه", "سلماس"]) || n1 == "و" && is(n2, &["مرند", "تبریز", "ارومیه", "سلماس"])) => set("xoy"),
+        "خوی" if (bare == "xoy" || bare == "xoye") && !is(b1, &["در", "به", "از", "شهر", "تا", "بازار", "میدان", "اهالی", "مردم", "استان", "جاده", "چمن", "شهرستان"]) => set(&keep_ezafe(cur, "xuy")),
         // «کتاب نام برده»: the one just named, «روزی خود» one day himself
         "نام" if n1 == "برده" && cur.ends_with('1') => set("nAm"),
         "روزی" if is(n1, &["خود", "خودش", "خودم"]) && cur.ends_with('1') => set("ruzi"),
@@ -981,7 +986,16 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
         "کارت" if (is(b1, &["دنبال", "پی", "سر"]) || is(n1, &["برس", "برسی", "باش"])) && !is(n1, &["عروسی", "دعوت", "ملی", "بانکی"]) => set("kArat"),
         // «گلوله هم بهم زده», «بهم گفت»: to me; «بهم زدن»: together
         "یکصدا" => set("yeksedA"),
-        "می‌کند" if b1 == "علف" || b1.starts_with("ناخن") => set("mikand"),
+        "می‌کند" if b1 == "علف" || b1.starts_with("ناخن") => set("mikanad"),
+        // «دوما» (secondly vs Russian Duma) and «سوما» (thirdly vs village name «آشاغی سوما» / «باش سوما»)
+        "دوما" => {
+            let duma = words.iter().any(|w| is(&core(w), &["نمایندگان", "روسیه", "تزار", "پارلمان", "مجلس", "رأی", "رای", "انتخابات", "الکساندر"]));
+            set(if duma { "dumA" } else { "dovvoman" })
+        }
+        "سوما" => {
+            let village_or_drug = is(b1, &["آشاغی", "باش"]) || words.iter().any(|w| is(&core(w), &["آشاغی", "باش", "هاکسلی", "دارو"]));
+            set(if village_or_drug { "somA" } else { "sevvoman" })
+        }
         // «بروی زمین»: on it, in old print one word; «اگر بروی»: you go
         "بروی" => {
             let go = earlier.iter().take(4).any(|w| is(w, &["باید", "نباید", "شاید", "اگر", "اگه", "که", "تو", "تا", "کاش", "مبادا", "هرجا", "هرجاکه", "اینکه", "کجا", "آنجا", "اینجا", "برو", "به", "جای", "جایی", "بهتر", "وقتی", "هروقت", "هر"])
@@ -1025,8 +1039,11 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
             let of = starts(n1, &["درخت", "کوه", "چاه", "دیوار", "دندان", "بوته", "دریا", "خار"]);
             if n1.starts_with("بست") || is(b1, &["شهر", "دانشگاه"]) || root && n1 != "دندان" { set("bon") } else if of { set("bone1") } else if b1 == "از" && !n1.is_empty() && !is(n1, &["لادن", "سلمان", "علی", "سعود", "عبدالله", "زاید", "راشد"]) { set("bon") } else if cur == "bene1" { set("ben") } else { None }
         }
-        "بهم" | "به\u{200c}هم" if b1 == "هم" || is(n1, &["گفت", "گفتند", "گفته", "بگو", "بگویید", "بگوید", "داد", "دادند", "داده", "بده", "بدهید", "می‌گوید", "می‌گویند", "می‌گفت", "می‌گفتند"]) => set("behem"),
-        "بهم" => set("beham"),
+        "بهم" | "به\u{200c}هم" => {
+            let recip = b1 != "هم" && (starts(n1, &["زد", "زن", "ریخت", "ریز", "خورد", "خور", "چسب", "پیوست", "رسید", "رس", "ربط", "نزدیک", "بافت", "تاب", "آمیخت", "می\u{200c}زن", "می\u{200c}ریز", "می\u{200c}خور", "می\u{200c}چسب", "می\u{200c}رس", "میزن", "میریز", "میخور", "میچسب", "میرس", "بزن", "بریز", "بخور"])
+                || key == "به\u{200c}هم" && !is(n1, &["گفت", "گفتند", "گفته", "بگو", "بگویید", "بگوید", "داد", "دادند", "داده", "بده", "بدهید", "می\u{200c}گوید", "می\u{200c}گویند", "می\u{200c}گفت", "می\u{200c}گفتند"]));
+            set(if recip { "beham" } else { "behem" })
+        }
         "راه" if n1 == "در" && is(n2, &["برده", "بردند", "برد", "ببرد", "نبر", "رفت", "رفته", "رفتند"]) => set("rAh"),
         "اره" => if n1 == "ماهی" { set("?arre") } else { keep("?arre") },
         "کفچه" if n1.starts_with("ماهی") => set("kafCe"),
@@ -1136,8 +1153,12 @@ fn kesh(key: &str, bare: &str, earlier: &[String], n1: &str) -> Option<String> {
         return pull();
     }
     if let Some(o) = object(earlier) {
-        // «او را می‌کشد کنار»; «می‌کشید» may be the past, and that is only pulling
-        if matches!(n1, "کنار" | "بالا" | "پایین" | "روی" | "به" | "جلو" | "عقب" | "توی" | "بیرون" | "رو" | "سمت" | "طرف") || prefix.is_empty() || rest == "ید" && prefix != "ب" {
+        // «دستش را می‌کشمش بیرون», «او را می‌کشد کنار»: directional adverb after object means pulling
+        if matches!(n1, "کنار" | "بالا" | "پایین" | "پائین" | "جلو" | "عقب" | "توی" | "بیرون" | "سمت" | "طرف") && !prefix.is_empty() && !(rest == "ید" && prefix != "ب") {
+            return pull();
+        }
+        // «می‌کشید» may be the past, and that is only pulling
+        if matches!(n1, "روی" | "به" | "رو") || prefix.is_empty() || rest == "ید" && prefix != "ب" {
             return None;
         }
         // «هم‌جنس‌های خودش را بکشد»: fellow creatures, not merchandise («جنس»)
@@ -1187,7 +1208,7 @@ fn kan(key: &str, bare: &str, earlier: &[String], words: &[String], i: usize) ->
     let near = |k: usize| earlier.get(k).map_or("", String::as_str);
     let next = words.get(i + 1).filter(|_| !words[i].ends_with(['.', '،', '؛', ':', '!', '؟'])).map_or(String::new(), |w| core(w));
     let any = |w: &str, list: &[&str]| list.iter().any(|x| of(w, x));
-    const TORN: &[&str] = &["لباس", "پیراهن", "پیرهن", "شلوار", "کفش", "جوراب", "پوست", "ریش", "موی", "زمین", "چاه", "گودال", "قبر", "خندق", "علف", "پالتو", "گور", "درخت", "نهال", "کلک", "پرده", "دندان", "دکمه", "برگ", "قندیل", "برچسب"];
+    const TORN: &[&str] = &["لباس", "پیراهن", "پیرهن", "شلوار", "کفش", "جوراب", "پوست", "ریش", "موی", "زمین", "چاه", "گودال", "قبر", "خندق", "علف", "پالتو", "گور", "درخت", "نهال", "کلک", "پرده", "دندان", "دکمه", "برگ", "قندیل", "برچسب", "ناخن"];
     // «یک مشت مو از زیر بغلمان بکنیم», «چند تا از پرهای مرا بکند»
     let hair = |w: &str| matches!(w.replace('\u{200c}', "").as_str(), "مو" | "پر" | "پشم" | "موی" | "موها" | "پرها" | "موهای" | "پرهای" | "مویش" | "موهایش" | "پرهایش" | "پرهاش" | "موهاش");
     let place = any(near(0), &["سقف", "دیوار", "درخت", "شاخه", "بوته", "تن"]) || matches!(near(0), "رویت" | "رویش" | "رویم" | "صورتت" | "صورتش" | "سرش" | "سرت");
@@ -1217,7 +1238,7 @@ const OBJECTS: &[(&str, &str)] = &[("شان", "eSAn"), ("تان", "etAn"), ("م�
 /// Verbs with one sound only. (Not here: «بر» takes or cuts, «کش» pulls or kills, «رو», «شو», «رس»: they have rules of their own.)
 /// `+`: with «د» it is the past as well («می‌خورد» mixord, mixorad).
 pub(crate) const ROOTS: &[(&str, &str)] = &[
-    ("کن", "kon"), ("ترک", "tark"), ("زن", "zan"), ("خر", "xar"), ("شکن", "Sekan"), ("لنگ", "lang"), ("پر", "par"), ("بین", "bin"), ("دان", "dAn"), ("ترس", "tars"), ("خند", "xand"), ("پرس", "pors"), ("گیر", "gir"),
+    ("کن", "kon"), ("ترک", "terek"), ("زن", "zan"), ("خر", "xar"), ("شکن", "Sekan"), ("لنگ", "lang"), ("پر", "par"), ("بین", "bin"), ("دان", "dAn"), ("ترس", "tars"), ("خند", "xand"), ("پرس", "pors"), ("گیر", "gir"),
     ("خواه", "xAh"), ("نویس", "nevis"), ("فروش", "foruS"), ("شناس", "SenAs"), ("فرست", "ferest"), ("پوش", "puS"), ("خواب", "xAb"), ("شنو", "Senav"), ("چین", "Cin"), ("چسب", "Casb"), ("جنگ", "jang"),
     ("گرد", "gard"), ("لرز", "larz"), ("رقص", "raqs"), ("پز", "paz"), ("پسند", "pasand"), ("پذیر", "pazir"), ("بخش", "baxS"), ("کوب", "kub"), ("بوس", "bus"), ("دزد", "dozd"), ("ریز", "riz"), ("بند", "band"),
     ("دوز", "duz"), ("پیچ", "piC"), ("نشین", "neSin"), ("خیز", "xiz"), ("گریز", "goriz"), ("چرخ", "Carx"), ("ساز", "sAz"), ("گذار", "gozAr"), ("خور", "+xor"), ("خوان", "+xAn"), ("مان", "+mAn"), ("رسان", "+resAn"),
@@ -1492,6 +1513,19 @@ pub fn mend(words: &[String], ph: String) -> String {
             idx += 1;
         }
     }
+    // «دوما» read as two tokens "do mA" by G2P: merge to "dumA" (parliament) or "dovvoman" (secondly)
+    if words.iter().any(|w| core(w) == "دوما") {
+        let duma = words.iter().any(|w| matches!(core(w).as_str(), "نمایندگان" | "روسیه" | "تزار" | "پارلمان" | "مجلس" | "رأی" | "رای" | "انتخابات" | "الکساندر"));
+        let mut idx = 0;
+        while idx + 1 < pw.len() {
+            if pw[idx] == "do" && pw[idx + 1].trim_end_matches('1') == "mA" {
+                pw[idx] = if duma { "dumA".into() } else { "dovvoman".into() };
+                pw.remove(idx + 1);
+                changed = true;
+            }
+            idx += 1;
+        }
+    }
     // «می دهی», «بدهیم», «بدهید», «سازمان‌دهی», «در دهی»: all «dehi» (even when spaced «می دهی» merges into one token)
     if words.iter().any(|w| w.contains("دهی") && !w.chars().any(|c| ('\u{064c}'..='\u{0652}').contains(&c) && c != '\u{0650}')) && !words.iter().any(|w| w.replace('\u{200c}', "").contains("دهدهی")) {
         for p in pw.iter_mut() {
@@ -1518,7 +1552,7 @@ pub fn mend(words: &[String], ph: String) -> String {
         let deh_ok = key == "ده" && (pw[j].starts_with("dah") || pw[j].starts_with("deh"));
         let non_kasra_mark = body_no_ezafe.chars().any(|c| ('\u{064c}'..='\u{0652}').contains(&c) && c != '\u{0650}');
         let internal_kasra = body_no_ezafe.contains('\u{0650}');
-        if non_kasra_mark || key != "نه" && !deh_ok && !related(&key, &pw[j], least) {
+        if non_kasra_mark || !matches!(key.as_str(), "نه" | "دوما" | "سوما") && !deh_ok && !related(&key, &pw[j], least) {
             continue;
         }
         if internal_kasra {
@@ -1897,5 +1931,21 @@ mod tests {
         assert_eq!(read("گور بگور شی", "gur begur Sey"), "gur begur Si");
         assert_eq!(read("خر ما از کرگی دم نداشت", "xare1 mA ?az korregi dam nadASt"), "xare1 mA ?az korregi dom nadASt");
         assert_eq!(read("توی خرابه خرت و پرتها را جمع می‌کرد", "tuye1 xarAbe xert ?o parthA rA jam? mikard"), "tuye1 xarAbe xert ?o perthA rA jam? mikard");
+        // Post-rewrite pronunciation audit fixes
+        assert_eq!(read("بادکنک می‌ترکد", "bAdkonak mitarkad"), "bAdkonak miterekad");
+        assert_eq!(read("پوستش ترکیده بود", "pustaS tarkide bud"), "pustaS terekide bud");
+        assert_eq!(read("به تو این را گفتم", "be tu ?in rA goftam"), "be to ?in rA goftam");
+        assert_eq!(read("بهم کمک کن", "beham komak kon"), "behem komak kon");
+        assert_eq!(read("بهم نگاه کرد", "beham negAh kard"), "behem negAh kard");
+        assert_eq!(read("اوضاع بهم ریخت", "?ozA? behem rixt"), "?ozA? beham rixt");
+        assert_eq!(read("اولا بخوان، دوما بنویس، سوما بگو", "?avvalan bexAn dumA benevis somA begu"), "?avvalan bexAn dovvoman benevis sevvoman begu");
+        assert_eq!(read("نمایندگان دوما رأی دادند", "namAyandegAne1 dovvoman ra?y dAdand"), "namAyandegAne1 dumA ra?y dAdand");
+        assert_eq!(read("در آشاغی سوما", "dar ?ASAqi sevvoman"), "dar ?ASAqi somA");
+        assert_eq!(read("علف می‌کند", "?alaf mikonad"), "?alaf mikanad");
+        assert_eq!(read("دستش را می‌کشمش بیرون", "dastaS rA mikoSamaS birun"), "dastaS rA mikeSamaS birun");
+        assert_eq!(read("بازار خوی شلوغ بود", "bAzAre1 xuy Soluq bud"), "bAzAre1 xoy Soluq bud");
+        assert_eq!(read("تو کی می‌آیی؟", "to ki mi?Ayi"), "to key mi?Ayi");
+        assert_eq!(read("دستش را توی گل کرد", "dastaS rA tuye1 gol kard"), "dastaS rA tuye1 gel kard");
+        assert_eq!(ezafe::settle("از ترس مردم!", read("از ترس مردم!", "?az tarse1 mardom"), &|_| false), "?az tars mordam");
     }
 }

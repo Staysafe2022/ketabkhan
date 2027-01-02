@@ -48,10 +48,12 @@ internal object Server {
 
     fun clearClipboard(ctx: Context) {
         val app = ctx.applicationContext
-        mainHandler.post {
+        val wipe = {
             if (clipboardExpiresAt != 0L) clipboardExpiresAt = 1L
             tryClearClipboard(app)
         }
+        if (Looper.myLooper() == Looper.getMainLooper()) wipe()
+        else mainHandler.post(wipe)
     }
 
     fun clearExpiredClipboard(ctx: Context) {

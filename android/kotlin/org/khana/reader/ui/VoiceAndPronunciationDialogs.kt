@@ -11,11 +11,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -40,10 +38,10 @@ internal object VoiceAndPronunciationDialogs {
         previewGen.incrementAndGet()
         synchronized(previewLock) {
             val t = activePreviewTrack
-            activePreviewTrack = null
             if (t != null) {
+                // Only interrupt playback; owning thread releases the AudioTrack in its finally block.
+                try { t.pause() } catch (_: RuntimeException) { }
                 try { t.stop() } catch (_: RuntimeException) { }
-                try { t.release() } catch (_: RuntimeException) { }
             }
         }
     }
@@ -173,7 +171,7 @@ internal object VoiceAndPronunciationDialogs {
         val recording = AtomicBoolean(false)
         val cancelled = AtomicBoolean(false)
         val chunks = ArrayList<ByteArray>()
-        var recRate = 24_000
+        val recRate = AtomicInteger(24_000)
         var recThread: Thread? = null
         var dlg: AlertDialog? = null
 
@@ -197,7 +195,7 @@ internal object VoiceAndPronunciationDialogs {
                 val total: Int
                 synchronized(chunks) {
                     total = chunks.sumOf { it.size }
-                    wav = if (total > 0) pcmToWav(chunks, total, recRate) else ByteArray(0)
+                    wav = if (total > 0) pcmToWav(chunks, total, recRate.get()) else ByteArray(0)
                     for (c in chunks) c.fill(0)
                     chunks.clear()
                 }
@@ -229,7 +227,7 @@ internal object VoiceAndPronunciationDialogs {
             wipeChunks()
             status.text = "در حال ضبط… پس از ۱۰ تا ۲۰ ثانیه «توقف و ذخیره» را بزنید."
             recThread = Thread({
-                val usedRate = recordPcm(24_000, 30, recording, chunks, fallbackRate = 16_000) { sec ->
+                val usedRate = recordPcm(24_000, 30, recording, cancelled, chunks, fallbackRate = 16_000) { sec ->
                     ui.post { timerLbl.text = "${Theme.faDigits(sec)} ثانیه" }
                 }
                 if (usedRate <= 0) {
@@ -238,7 +236,7 @@ internal object VoiceAndPronunciationDialogs {
                     ui.post { status.text = "میکروفون آماده نشد. دسترسی میکروفون را بررسی کنید." }
                     return@Thread
                 }
-                recRate = usedRate
+                recRate.set(usedRate)
                 if (recording.get() && !cancelled.get()) ui.post { stopAndSave() }
             }, "khana-rec-voice").apply { isDaemon = true }.also { it.start() }
         }
@@ -370,7 +368,7 @@ internal object VoiceAndPronunciationDialogs {
                     Thread({
                         val chunks = ArrayList<ByteArray>()
                         try {
-                            val used = recordPcm(16_000, 3, recording, chunks) {}
+                            val used = recordPcm(16_000, 3, recording, cancelled, chunks) {}
                             if (cancelled.get() || Server.isLocked()) return@Thread
                             if (used <= 0) {
                                 ui.post {
@@ -534,12 +532,10 @@ internal object VoiceAndPronunciationDialogs {
                     }
                 } finally {
                     synchronized(previewLock) {
-                        if (activePreviewTrack === track) {
-                            activePreviewTrack = null
-                            try { track.stop() } catch (_: RuntimeException) { }
-                            try { track.release() } catch (_: RuntimeException) { }
-                        }
+                        if (activePreviewTrack === track) activePreviewTrack = null
                     }
+                    try { track.stop() } catch (_: RuntimeException) { }
+                    try { track.release() } catch (_: RuntimeException) { }
                 }
             } catch (_: Exception) {
             } finally {
@@ -553,6 +549,7 @@ internal object VoiceAndPronunciationDialogs {
         sampleRate: Int,
         maxSeconds: Int,
         active: AtomicBoolean,
+        cancelled: AtomicBoolean,
         outChunks: ArrayList<ByteArray>,
         fallbackRate: Int = 0,
         onSec: (Int) -> Unit,
@@ -582,11 +579,20 @@ internal object VoiceAndPronunciationDialogs {
         var lastSec = -1
         try {
             recorder.startRecording()
-            while (active.get() && total < maxBytes) {
+            while (active.get() && !cancelled.get() && !Server.isLocked() && total < maxBytes) {
                 val n = recorder.read(buf, 0, buf.size)
                 if (n > 0) {
                     val copy = buf.copyOf(n)
-                    synchronized(outChunks) { outChunks.add(copy) }
+                    val kept = synchronized(outChunks) {
+                        if (cancelled.get() || Server.isLocked()) {
+                            copy.fill(0)
+                            false
+                        } else {
+                            outChunks.add(copy)
+                            true
+                        }
+                    }
+                    if (!kept) break
                     total += n
                     val sec = (total / (chosenRate * 2L)).toInt()
                     if (sec != lastSec) {

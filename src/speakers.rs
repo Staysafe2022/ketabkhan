@@ -61,7 +61,7 @@ fn verb(w: &str) -> Option<(u8, T)> {
             | "برو" | "نرو" | "مرو" | "بده" | "نده" | "مده" => return Some((2, T::Do)),
         "بیایید" | "بیائید" | "بیاید" | "نیایید" | "کنید" | "نکنید" | "بیاین" | "پاشید" | "کنین" | "نکنین" | "شوید" | "بفرمایید" | "بفرمائید" | "بفرما" => return Some((5, T::Do)),
         // (not verbs, or not surely)
-        "مردم" | "مردی" | "مرد" | "کشتی" | "زنی" | "ماندنی" | "راستی" | "بند" | "بار" | "باز" | "نشان" | "بخش" | "ببر" | "در" | "بر" | "بودن" | "پرید." | "بشر" | "ناز" | "نماز" | "نو" | "نان" | "نام" | "بام" | "نیم" | "بیم" | "بید" | "امید"
+        "مردم" | "مردی" | "مرد" | "کشتی" | "زنی" | "ماندنی" | "راستی" | "بند" | "بار" | "باز" | "نشان" | "بخش" | "ببر" | "در" | "بر" | "بودن" | "بشر" | "ناز" | "نماز" | "نو" | "نان" | "نام" | "بام" | "نیم" | "بیم" | "بید" | "امید"
             | "شدید" | "جدید" | "سفید" | "خورشید" | "کلید" => return None,
         _ => {}
     }
@@ -243,7 +243,7 @@ fn saying(t: &[Tok], end: usize) -> Option<(usize, u8)> {
     let last = w(1);
     if last.is_empty() { return None; }
     let person = |stem: &str, s: &str| [("", 3u8), ("ند", 6), ("م", 1), ("یم", 4), ("ی", 2), ("ید", 5), ("ش", 3)].iter().find(|(e, _)| s.strip_suffix(e) == Some(stem)).map(|x| x.1);
-    let spaced_mi = matches!(w(2), "می" | "نمی");
+    let spaced_mi = w(2) == "می";
     let start_simple = if spaced_mi { end - 2 } else { end - 1 };
     let bare = last.strip_prefix("می\u{200c}").or_else(|| last.strip_prefix("می").filter(|r| r.starts_with("گفت") || r.starts_with("پرسید") || r.starts_with("گوید") || r.starts_with("گویند") || r.starts_with("پرسد") || r.starts_with("پرسند"))).unwrap_or(last);
     let has_mi = spaced_mi || bare != last;
@@ -320,9 +320,15 @@ pub struct Names {
 
 /// A name's words as one key: «آقا کلاغه» and «آقاکلاغه», «مادرش» and «مادر» are the same
 fn key(words: &[&str]) -> String {
-    let n = words.len();
+    let mut n = words.len();
+    if n >= 2
+        && matches!(words[n - 1], "اش" | "ام" | "ات" | "شان" | "مان" | "تان")
+        && lists().people.get(words[n - 2]).is_some_and(|c| c.is_lowercase())
+    {
+        n -= 1;
+    }
     let mut out = String::new();
-    for (i, w) in words.iter().enumerate() {
+    for (i, w) in words[..n].iter().enumerate() {
         let w = if i + 1 == n || i == 0 { own(w) } else { w.to_string() };
         out.push_str(&w.replace('\u{200c}', "").replace('آ', "ا"));
     }
@@ -336,7 +342,7 @@ fn own(w: &str) -> String {
         lists().people.get(s).is_some_and(|c| c.is_lowercase()).then(|| s.to_string())
     };
     if kin(w).is_some() && !w.ends_with("ام") { return w.to_string(); }
-    for e in ["\u{200c}اش", "\u{200c}ام", "\u{200c}ات", "\u{200c}شان", "\u{200c}مان", "یشان", "یمان", "یش", "یم", "شان", "مان", "شون", "مون", "ش", "م", "\u{200c}ای", "\u{200c}یی", "یی", "ئی", "ی"] {
+    for e in ["\u{200c}اش", "\u{200c}ام", "\u{200c}ات", "\u{200c}شان", "\u{200c}مان", "\u{200c}تان", "یشان", "یمان", "یتان", "یش", "یم", "یت", "شان", "مان", "تان", "شون", "مون", "تون", "ش", "م", "ت", "\u{200c}ای", "\u{200c}یی", "یی", "ئی", "ی"] {
         if let Some(s) = w.strip_suffix(e) && let Some(k) = kin(s) { return k; }
     }
     // Non-ZWNJ possessives after final «ه» in old PDFs («ننهاش» -> «ننه», «ننهام» -> «ننه»)
@@ -393,7 +399,8 @@ fn nobody(w: &str) -> bool {
     matches!(w, "باید" | "شاید" | "بلکه" | "ازش" | "بهش" | "بش" | "چند" | "هر" | "چنین" | "هولکی" | "شام" | "ناهار" | "دیدش" | "سرش" | "سرپا" | "بهانه" | "بخود" | "پی" | "نصف" | "هروقت" | "نگاهی" | "یکبار" | "راه" | "خیلی" | "صاف" | "را" | "رو"
         | "نزدیک\u{200c}های" | "نزدیکهای" | "حتی" | "حتا" | "چون" | "مگر" | "کم" | "کمی" | "بهتان" | "بهم" | "به\u{200c}اش" | "ازم" | "برایش" | "بیخ" | "اسم" | "اسمش" | "چی" | "چه" | "یا" | "نه" | "همین"
         // («ننه‌کلاغه پچ و پچ گفت», «مادرش ناله کنان گفت», «پس از سلام و علیک گفت», «آدم به خودش می‌گفت»)
-        | "پچ" | "ناله" | "حیرت" | "وحشت" | "دنبالش" | "سلام" | "علیک" | "حرف" | "دست" | "بگیردش" | "آدم")
+        | "پچ" | "ناله" | "حیرت" | "وحشت" | "دنبالش" | "سلام" | "علیک" | "حرف" | "دست" | "بگیردش" | "آدم"
+        | "هرگز" | "مرا" | "بهاش" | "چیزی")
 }
 
 fn object_at(t: &[Tok]) -> impl FnMut(usize) -> bool + '_ { |i| matches!(t[i].w.as_str(), "را" | "رو") }
@@ -421,13 +428,18 @@ fn subject(t: &[Tok], a: usize, v: usize, person_of_verb: u8, names: &Names, lea
     // the clauses of the sentence: cut at commas, at «که», and at «و» after a verb
     let many = person_of_verb == 6;
     let mut segs: Vec<(usize, usize, bool)> = Vec::new();
-    // («دید که زنش گریه می‌کند»: what was seen is not who saw it)
+    // («دید که زنش گریه می‌کند», «دید نه دورآت... و نه کچل‌حمزه»: what was seen is not who saw it)
     let mut seen: Vec<usize> = Vec::new();
+    let mut in_seen = false;
     let (mut from, mut sub) = (a, false);
     for i in a..v {
         let w = t[i].w.as_str();
+        if i == from && matches!(w, "دید" | "دیدند" | "فهمید" | "فهمیدند" | "شنید" | "شنیدند") && i + 1 < v {
+            in_seen = true;
+            seen.push(from);
+        }
         let cut = match t[i].k {
-            K::Comma | K::Colon | K::Stop | K::Dash => Some(false),
+            K::Comma | K::Colon | K::Stop | K::Dash => { in_seen = false; Some(false) }
             K::Word if matches!(w, "که") => {
                 // («داشت می‌رفت که دیو دستش را گرفت و گفت»: here «که» is «when»)
                 let before = if i > a { verb(&t[i - 1].w).filter(|x| x.0 != 2) } else { None };
@@ -437,7 +449,10 @@ fn subject(t: &[Tok], a: usize, v: usize, person_of_verb: u8, names: &Names, lea
                 if before.is_some() && !when { seen.push(i + 1); }
                 Some(!when)
             }
-            K::Word if w == "و" && i > a && (verb(&t[i - 1].w).is_some() || t[i - 1].w.ends_with('ه') && i + 1 == v) => Some(false),
+            K::Word if w == "و" && i > a && (verb(&t[i - 1].w).is_some() || t[i - 1].w.ends_with('ه') && i + 1 == v) => {
+                if in_seen { seen.push(i + 1); }
+                Some(false)
+            }
             _ => None,
         };
         if let Some(s) = cut {
@@ -515,7 +530,8 @@ fn subject(t: &[Tok], a: usize, v: usize, person_of_verb: u8, names: &Names, lea
         while e < b && t[e].k == K::Word && e - i < 6 {
             let x = t[e].w.as_str();
             let mixed = e > i && (x == "گل" && t.get(e + 1).is_some_and(|y| y.w == "از") || l.to.contains(x) && x != "سر" || manner(x) && !matches!(x, "دیگر" | "خندان") || matches!(x, "را" | "رو" | "و" | "که" | "هم" | "نیز") || nobody(x) && x != "چی" || l.when.contains(x) || l.he.contains(x));
-            if mixed || e > i && verb(x).is_some_and(|(p, _)| p != 2) { break; }
+            let spaced_verb = e > i && matches!(x, "می" | "نمی") && t.get(e + 1).is_some_and(|y| verb(&format!("{x}\u{200c}{}", y.w)).is_some());
+            if mixed || spaced_verb || e > i && verb(x).is_some_and(|(p, _)| p != 2) { break; }
             e += 1;
         }
         let clean = e == b && near;
@@ -733,8 +749,8 @@ struct State {
 enum Open {
     #[default]
     No,
-    /// «گفت:» at the end: the words come in the next paragraph (None: not clear whose)
-    Next(Option<String>),
+    /// «گفت:» at the end: the words come in the next paragraph (who, to)
+    Next(Option<String>, Option<String>),
     /// words without « », which may go on; whether the last sentence was cut off by the end of the paragraph
     On(Option<String>, bool),
     /// words in « » that are not closed yet
@@ -891,7 +907,9 @@ impl Finder<'_> {
             match found {
                 Who::Named(k) if self.names.lines.contains_key(&k) => self.st.about = Some((k, 0)),
                 Who::Named(_) => {
-                    let known = (s..end).find_map(|j| (t[j].k == K::Word).then(|| self.names.at(t, j, end)).flatten().map(|(k, _)| k));
+                    // Don't grab a known character from a complement or negative clause («دید نه دورآت... و نه کچل‌حمزه»)
+                    let limit = (s..end).find(|&j| matches!(t[j].w.as_str(), "دید" | "دیدند" | "فهمید" | "شنید" | "که" | "نه")).unwrap_or(end);
+                    let known = (s..limit).find_map(|j| (t[j].k == K::Word).then(|| self.names.at(t, j, limit)).flatten().map(|(k, _)| k));
                     self.st.about = known.map(|k| (k, 0));
                 }
                 Who::Lost => self.st.about = None,
@@ -981,17 +999,17 @@ impl Finder<'_> {
         let dash = self.t[p][0].k == K::Dash && n > 1;
         let quote = self.t[p][if dash { 1 } else { 0 }].k == K::Open;
         match open {
-            Open::Next(who) => {
+            Open::Next(who, to_who) => {
                 // the words that «گفت:» promised
                 let a = if dash { 1 } else { 0 };
                 if quote {
-                    i = self.quoted(p, a, &who);
+                    i = self.quoted(p, a, &who, Some(to_who));
                 } else if self.lead(p, a, n).is_some_and(|l| l.from == a && l.before.who != Who::Same && !(dash && self.retells(p, &l))) {
                     i = a;
                 } else {
                     let to = self.reach(p, a, &who, true);
                     self.put(p, a, to, &who);
-                    self.st.talk.said(who.clone(), None, p);
+                    self.st.talk.said(who.clone(), to_who, p);
                     self.goes_on(p, to, who);
                     i = to;
                 }
@@ -1057,19 +1075,18 @@ impl Finder<'_> {
             };
             if l.from > i { self.tell(p, i, l.from); }
             let who = self.who(p, &l, l.from == 0 || dash && l.from == 1);
-            let to = l.before.to.clone().or_else(|| if l.before.who == Who::Me { self.called(p, l.words) } else { None });
+            let to = l.before.to.clone().or_else(|| self.called(p, l.words).filter(|k| who.as_deref() != Some(k.as_str())));
             if l.before.who == Who::Me { self.st.about = None; }
             else if let Some(k) = who.as_ref().filter(|k| *k != ME) { self.st.about = Some((k.clone(), 0)); }
             let a = l.words;
             if a >= n || self.t[p][a..].iter().all(|x| x.k == K::Dash) {
-                self.st.open = Open::Next(who.clone());
-                self.st.talk.to = to.or(self.st.talk.to.take());
+                self.st.open = Open::Next(who.clone(), to);
                 return;
             }
             self.st.talk.said(who.clone(), to, p);
             let a = if self.t[p][a].k == K::Dash { a + 1 } else { a };
             if self.t[p][a].k == K::Open {
-                i = self.quoted(p, a, &who);
+                i = self.quoted(p, a, &who, None);
                 self.st.talk.told = false;
             } else {
                 let to = self.reach(p, a, &who, true);
@@ -1089,18 +1106,19 @@ impl Finder<'_> {
         self.st.open = Open::On(who, cut);
     }
 
-    /// Words in « »: puts them down and says where they end
-    fn quoted(&mut self, p: usize, a: usize, who: &Option<String>) -> usize {
+    /// Words in « »: puts them down and says where they end.
+    /// Pass `Some(to)` when this call starts a new turn; `None` when the caller already called `talk.said`.
+    fn quoted(&mut self, p: usize, a: usize, who: &Option<String>, record_to: Option<Option<String>>) -> usize {
         let n = self.t[p].len();
         match closing(&self.t, p, a) {
             Some((q, e)) if q == p => {
                 self.put(p, a, e + 1, who);
-                self.st.talk.said(who.clone(), None, p);
+                if let Some(to) = record_to { self.st.talk.said(who.clone(), to, p); }
                 e + 1
             }
             Some(_) => {
                 self.put(p, a, n, who);
-                self.st.talk.said(who.clone(), None, p);
+                if let Some(to) = record_to { self.st.talk.said(who.clone(), to, p); }
                 self.st.open = Open::Quote(who.clone());
                 n
             }
@@ -1109,7 +1127,7 @@ impl Finder<'_> {
                 let story = sentences(&self.t[p], a, n).len() > 3 && self.st.open == Open::No && a == 0;
                 if story { return a + 1; }
                 self.put(p, a, n, who);
-                self.st.talk.said(who.clone(), None, p);
+                if let Some(to) = record_to { self.st.talk.said(who.clone(), to, p); }
                 self.goes_on(p, n, who.clone());
                 n
             }
@@ -1193,7 +1211,7 @@ impl Finder<'_> {
                 _ => None,
             };
             if let Some(a) = next_open {
-                let next_i = self.quoted(p, a, &who);
+                let next_i = self.quoted(p, a, &who, None);
                 self.st.talk.told = false;
                 return Some(next_i);
             }
@@ -1414,7 +1432,7 @@ fn variant(a: &[String], b: &[String]) -> bool {
     let (a, b) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     let (Some(head), Some(first)) = (a.first(), b.first()) else { return false };
     if !a.iter().all(|w| b.contains(w)) { return false; }
-    head == first || matches!(first.as_str(), "مرد" | "زن" | "اقا" | "اقای" | "خانم" | "حاجی" | "ملا" | "مشدی" | "کبله" | "پهلوان" | "کچل" | "استاد" | "اوستا" | "دکتر" | "عمو" | "دایی" | "خاله" | "ننه" | "بابا" | "شاه" | "پادشاه" | "سلطان" | "دوشیزه" | "میرزا" | "سید" | "شیخ" | "بیبی" | "اقاجان") && a == &b[1..]
+    head == first || matches!(first.as_str(), "مرد" | "زن" | "اقا" | "اقای" | "خانم" | "حاجی" | "ملا" | "مشدی" | "کبله" | "پهلوان" | "کچل" | "استاد" | "اوستا" | "دکتر" | "عمو" | "دایی" | "خاله" | "ننه" | "بابا" | "شاه" | "پادشاه" | "سلطان" | "دوشیزه" | "میرزا" | "سید" | "شیخ" | "بیبی" | "اقاجان" | "کلاغ" | "گربه" | "ماهی") && a == &b[1..]
         || plain_people().get(first.as_str()).is_some_and(|c| c.is_uppercase()) && a == &b[1..]
 }
 
@@ -1560,5 +1578,34 @@ mod tests {
         assert_eq!(said(&["«بیا.» مادر گفت. «نمی‌آیم.» پسر گفت."]), ["مادر: «بیا.»", "پسر: «نمی‌آیم.»"]);
         assert_eq!(said(&["پیرمرد گفت:", "«سال‌ها پیش مردی بود.", "«روزی به کوه رفت.»"]), ["پیرمرد: «سال‌ها پیش مردی بود.", "پیرمرد: «روزی به کوه رفت.»"]);
         assert_eq!(said(&["ننهاش گفت: بیا.", "ننه گفت: رفتم."]), ["ننه: بیا.", "ننه: رفتم."]);
+        // Negated «نمی گفت:» must not trigger affirmative dialogue
+        assert!(said(&["او هرگز نمی گفت: «سلام.»"]).is_empty());
+        // 2nd-person & spaced possessives unify with kin name
+        assert_eq!(said(&["پدرت گفت: بیا.", "پدرتان گفت: برو.", "دده اش گفت: صبر کن."]), ["پدر: بیا.", "پدر: برو.", "دده: صبر کن."]);
+        // 3-way vocative sets addressee for dash reply, and Open::Next preserves `to`
+        let three = [
+            "مادر گفت: شام آماده است.",
+            "پدر گفت: دستت درد نکند.",
+            "اولدوز گفت: سلام.",
+            "مادر به اولدوز گفت:",
+            "کجا بودی؟",
+            "- همین‌جا بودم.",
+        ];
+        assert_eq!(said(&three).last().unwrap(), "اولدوز: همین‌جا بودم.");
+        let voc = [
+            "مادر گفت: شام آماده است.",
+            "پدر گفت: دستت درد نکند.",
+            "اولدوز گفت: سلام.",
+            "مادر گفت: اولدوز، کجا بودی؟",
+            "- همین‌جا بودم.",
+        ];
+        assert_eq!(said(&voc).last().unwrap(), "اولدوز: همین‌جا بودم.");
+        // Unknown subject seeing a known character in a negative clause must not steal speaker
+        let neg = [
+            "کچل‌حمزه گفت: من رفتم.",
+            "صبح دلی مهتر آمد و دید نه دورآت سر جایش است و نه کچل‌حمزه.",
+            "گفت: وای بر من!",
+        ];
+        assert!(!said(&neg).last().unwrap().starts_with("کچلحمزه: وای"));
     }
 }

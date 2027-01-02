@@ -2,7 +2,8 @@ package org.khana.reader.ui
 
 import android.app.AlertDialog
 import android.content.Context
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -15,17 +16,19 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 
 /**
  * Native Kotlin Home & Library Shelf screen:
- *  - Open File (SAF picker), Type/Paste Text (Persian & Finglish), My Files, Listening Playlist, Settings, Lock Now
+ *  - Top bar with Ketab Khan emblem («درباره‌ی کتاب‌خوان»), «راهنما», «تنظیمات», and «قفل»
+ *  - Illustrated Samad & children classroom start hero with interactive Little Black Fish quote & «چند کلمه از اولدوز»
+ *  - Open File (SAF), Type/Paste Text (Persian & Finglish), My Files, Listening List, Speech Practice, and Guide CTA
  *  - Recent Books (with offline encrypted copies)
- *  - Samad Behrangi & Friends 47-book built-in shelf with instant search & historical photo gallery
+ *  - Samad Behrangi portrait + inline 8-photo historical strip + 47-book built-in shelf with instant search
  */
 internal class HomeScreen(
     private val ctx: Context,
@@ -39,6 +42,9 @@ internal class HomeScreen(
     private val onOpenMyFiles: () -> Unit,
     private val onOpenPlaylist: () -> Unit,
     private val onOpenSpeechPractice: () -> Unit,
+    private val onOpenGuide: () -> Unit,
+    private val onOpenAbout: () -> Unit,
+    private val onOpenOlduzBio: () -> Unit,
     private val onOpenSettings: () -> Unit,
     private val onLockNow: () -> Unit,
 ) {
@@ -51,29 +57,84 @@ internal class HomeScreen(
     fun buildView(settings: JSONObject, lockEnabled: Boolean, availableRecentKeys: Set<String>): View {
         settingsObj = settings
         recentCopyKeys = availableRecentKeys
+        val ui = Handler(Looper.getMainLooper())
+        val alive = AtomicBoolean(true)
+        val ownedBitmaps = ArrayList<Bitmap>()
+        val ownedViews = ArrayList<ImageView>()
+        val webDir = File(ctx.filesDir, "app/web")
+
+        fun loadImageAsync(target: ImageView, file: File, maxWidthPx: Int) {
+            if (!file.isFile) return
+            ownedViews.add(target)
+            core.runBg {
+                val bmp = GuideAndAboutDialogs.decodeSafeBitmap(file, maxWidthPx) ?: return@runBg
+                ui.post {
+                    if (!alive.get()) {
+                        bmp.recycle()
+                        return@post
+                    }
+                    ownedBitmaps.add(bmp)
+                    target.setImageBitmap(bmp)
+                }
+            }
+        }
+
         val root = LinearLayout(ctx).apply {
             theme.rtl(this)
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(theme.bg)
+            addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {}
+                override fun onViewDetachedFromWindow(v: View) {
+                    alive.set(false)
+                    for (iv in ownedViews) iv.setImageBitmap(null)
+                    ownedViews.clear()
+                    for (b in ownedBitmaps) if (!b.isRecycled) b.recycle()
+                    ownedBitmaps.clear()
+                }
+            })
         }
 
-        // Top bar
+        // Top bar: brand emblem -> «درباره‌ی کتاب‌خوان», title, «درباره», «راهنما», «تنظیمات», optional «قفل»
         val topBar = LinearLayout(ctx).apply {
             theme.rtl(this)
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(theme.surface)
-            setPadding(theme.dp(14), theme.dp(10), theme.dp(14), theme.dp(10))
+            setPadding(theme.dp(10), theme.dp(8), theme.dp(10), theme.dp(8))
         }
-        val title = theme.label(ctx, "کتاب‌خوان", 20f, boldText = true)
-        topBar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val brandBox = LinearLayout(ctx).apply {
+            theme.rtl(this)
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            contentDescription = "درباره‌ی کتاب‌خوان"
+            setOnClickListener { onOpenAbout() }
+        }
+        val brandFile = File(webDir, "brand-icon.png")
+        if (brandFile.isFile) {
+            val brandImg = ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "درباره‌ی کتاب‌خوان"
+            }
+            loadImageAsync(brandImg, brandFile, theme.dp(40))
+            brandBox.addView(brandImg, LinearLayout.LayoutParams(theme.dp(34), theme.dp(34)).apply {
+                marginEnd = theme.dp(8)
+            })
+        }
+        brandBox.addView(theme.label(ctx, "کتاب‌خوان", 19f, boldText = true))
+        topBar.addView(brandBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val guideBtn = theme.button(ctx, "راهنما") { onOpenGuide() }
+        val settingsBtn = theme.button(ctx, "تنظیمات") { onOpenSettings() }
+        topBar.addView(guideBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = theme.dp(6)
+        })
         if (lockEnabled) {
             val lockBtn = theme.button(ctx, "قفل") { onLockNow() }
             topBar.addView(lockBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 marginStart = theme.dp(6)
             })
         }
-        val settingsBtn = theme.button(ctx, "تنظیمات") { onOpenSettings() }
         topBar.addView(settingsBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginStart = theme.dp(6)
         })
@@ -93,10 +154,72 @@ internal class HomeScreen(
             setPadding(theme.dp(14), theme.dp(12), theme.dp(14), theme.dp(24))
         }
 
-        // Primary action card
+        // 1. Recent books first if returning reader has recent copies
+        val recBox = LinearLayout(ctx).apply {
+            theme.rtl(this)
+            orientation = LinearLayout.VERTICAL
+        }
+        recentContainer = recBox
+        populateRecents()
+        content.addView(recBox)
+
+        // 2. Start-page Samad & Children classroom illustration hero + Little Black Fish quote + Olduz blackboard
+        val heroFile = File(webDir, "welcome-illustrated-clean.jpg")
+        val heroCard = theme.card(ctx)
+        if (heroFile.isFile) {
+            val screenW = ctx.resources.displayMetrics.widthPixels.coerceAtLeast(720)
+            val quoteView = theme.label(
+                ctx,
+                "«البته اگر یک وقتی ناچار با مرگ روبه‌رو شوم که می‌شوم، مهم نیست؛ مهم این است که زندگی یا مرگ من چه اثری در زندگی دیگران داشته باشد.»\n— ماهی سیاه کوچولو",
+                13.5f,
+            ).apply {
+                visibility = View.GONE
+                setLineSpacing(0f, 1.42f)
+                setPadding(theme.dp(10), theme.dp(8), theme.dp(10), theme.dp(8))
+                background = GradientDrawable().apply {
+                    setColor(theme.surfaceAlt)
+                    cornerRadius = theme.dp(10).toFloat()
+                    setStroke(theme.dp(1), theme.border)
+                }
+            }
+            val heroImg = ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                adjustViewBounds = true
+                contentDescription = "تصویر کلاسی در یک خانه‌ی روستایی: صمد بهرنگی و بچه‌ها روی فرش، تخته‌سیاه اولدوز و ماهی سیاه کوچولو؛ برای دیدن جمله‌ی ماهی سیاه کوچولو لمس کنید"
+                background = theme.rounded(theme.surfaceAlt, 10, theme.border, 1)
+                clipToOutline = true
+                setOnClickListener {
+                    quoteView.visibility = if (quoteView.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                }
+            }
+            loadImageAsync(heroImg, heroFile, screenW)
+            heroCard.addView(heroImg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            heroCard.addView(quoteView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = theme.dp(8)
+            })
+            val heroButtons = LinearLayout(ctx).apply {
+                theme.rtl(this)
+                orientation = LinearLayout.HORIZONTAL
+            }
+            val olduzBtn = theme.button(ctx, "چند کلمه از «اولدوز»") { onOpenOlduzBio() }
+            val photosBtn = theme.button(ctx, "عکس‌های صمد و بچه‌ها") { showPhotoGallery(0) }
+            heroButtons.addView(olduzBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = theme.dp(4) })
+            heroButtons.addView(photosBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = theme.dp(4) })
+            heroCard.addView(heroButtons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = theme.dp(8)
+            })
+            content.addView(heroCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = theme.dp(12)
+            })
+        }
+
+        // 3. Primary Welcome & Action Card
         val actionCard = theme.card(ctx)
-        actionCard.addView(theme.label(ctx, "خواندن آفلاین، خصوصی و امن", 16f, boldText = true))
-        actionCard.addView(theme.label(ctx, "PDF، EPUB، Word، عکس، متن و ۴۷ کتاب صمد بهرنگی — ۱۰۰٪ بدون اینترنت", 13f, muted = true).apply {
+        actionCard.addView(theme.label(ctx, "وقت مطالعه ندارید یا تهیه‌ی کتاب برایتان دشوار است؟ شما تنها نیستید.", 16f, boldText = true).apply {
+            setLineSpacing(0f, 1.35f)
+        })
+        actionCard.addView(theme.label(ctx, "کتاب، نوشته یا عکسِ یک صفحه را انتخاب کنید. کتاب‌خوان متن فارسی را برایتان می‌خواند.", 13.5f, muted = true).apply {
+            setLineSpacing(0f, 1.35f)
             setPadding(0, theme.dp(4), 0, theme.dp(12))
         })
 
@@ -104,10 +227,10 @@ internal class HomeScreen(
             theme.rtl(this)
             orientation = LinearLayout.HORIZONTAL
         }
-        val openFileBtn = theme.button(ctx, "باز کردن فایل", primary = true) { onPickFile() }
-        val pasteBtn = theme.button(ctx, "نوشتن / چسباندن متن") { showTypeDialog() }
-        row1.addView(openFileBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = theme.dp(6) })
-        row1.addView(pasteBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = theme.dp(6) })
+        val openFileBtn = theme.button(ctx, "انتخاب متن برای خواندن", primary = true) { onPickFile() }
+        val pasteBtn = theme.button(ctx, "نوشتن متن") { showTypeDialog() }
+        row1.addView(openFileBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f).apply { marginEnd = theme.dp(5) })
+        row1.addView(pasteBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f).apply { marginStart = theme.dp(5) })
         actionCard.addView(row1)
 
         val row2 = LinearLayout(ctx).apply {
@@ -123,30 +246,87 @@ internal class HomeScreen(
         actionCard.addView(row2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = theme.dp(8)
         })
+
+        actionCard.addView(theme.label(ctx, "بدون اینترنت؛ فقط روی همین دستگاه · PDF، Word، EPUB، TXT و عکس صفحه", 12.5f, muted = true).apply {
+            setPadding(0, theme.dp(10), 0, theme.dp(8))
+        })
+
+        val row3 = LinearLayout(ctx).apply {
+            theme.rtl(this)
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val welcomeHelpBtn = theme.button(ctx, "اولین بار است؟ راهنما را ببینید") { onOpenGuide() }
+        val welcomeAboutBtn = theme.button(ctx, "درباره‌ی کتاب‌خوان") { onOpenAbout() }
+        row3.addView(welcomeHelpBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f).apply { marginEnd = theme.dp(4) })
+        row3.addView(welcomeAboutBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { marginStart = theme.dp(4) })
+        actionCard.addView(row3)
+
         content.addView(actionCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = theme.dp(14)
         })
 
-        // Recent books section
-        val recBox = LinearLayout(ctx).apply {
-            theme.rtl(this)
-            orientation = LinearLayout.VERTICAL
-        }
-        recentContainer = recBox
-        populateRecents()
-        content.addView(recBox)
-
-        // Built-in shelf header + photos button + search
+        // 4. Built-in Samad Behrangi shelf header + portrait + inline historical photo strip (starting with Samad & curly-haired child)
         val shelfHeader = LinearLayout(ctx).apply {
             theme.rtl(this)
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, theme.dp(8), 0, theme.dp(8))
+            setPadding(0, theme.dp(4), 0, theme.dp(8))
         }
-        shelfHeader.addView(theme.label(ctx, "طاقچه‌ی صمد بهرنگی و دوستان (۴۷ کتاب)", 17f, boldText = true),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        shelfHeader.addView(theme.button(ctx, "عکس‌ها") { showPhotoGallery() })
+        val samadPortraitFile = File(webDir, "samad-photo.jpg")
+        if (samadPortraitFile.isFile) {
+            val portrait = ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                contentDescription = "عکس صمد بهرنگی (۱۳۱۸ تا ۱۳۴۷)"
+                background = theme.rounded(theme.surfaceAlt, 8, theme.border, 1)
+                clipToOutline = true
+                setOnClickListener { showPhotoGallery(0) }
+            }
+            loadImageAsync(portrait, samadPortraitFile, theme.dp(72))
+            shelfHeader.addView(portrait, LinearLayout.LayoutParams(theme.dp(50), theme.dp(66)).apply {
+                marginEnd = theme.dp(10)
+            })
+        }
+        val shelfTitleCol = LinearLayout(ctx).apply {
+            theme.rtl(this)
+            orientation = LinearLayout.VERTICAL
+        }
+        shelfTitleCol.addView(theme.label(ctx, "طاقچه‌ی صمد بهرنگی و دوستان (۴۷ کتاب)", 16.5f, boldText = true))
+        shelfTitleCol.addView(theme.label(ctx, "صمد بهرنگی · ۱۳۱۸ – ۱۳۴۷ · به ترتیب زمانی از قدیمی به تازه", 12.5f, muted = true))
+        shelfHeader.addView(shelfTitleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         content.addView(shelfHeader)
+
+        // Inline horizontal strip of all 8 Samad & children historical photos (photo-1.jpg first!)
+        val photoStripScroll = HorizontalScrollView(ctx).apply {
+            theme.rtl(this)
+            isHorizontalScrollBarEnabled = false
+        }
+        val photoStrip = LinearLayout(ctx).apply {
+            theme.rtl(this)
+            orientation = LinearLayout.HORIZONTAL
+        }
+        var shownThumbs = 0
+        for ((idx, p) in ShelfCatalog.PHOTOS.withIndex()) {
+            val f = File(webDir, p.file)
+            if (!f.isFile) continue
+            shownThumbs++
+            val thumb = ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                contentDescription = p.desc
+                background = theme.rounded(theme.surfaceAlt, 10, theme.border, 1)
+                clipToOutline = true
+                setOnClickListener { showPhotoGallery(idx) }
+            }
+            loadImageAsync(thumb, f, theme.dp(104))
+            photoStrip.addView(thumb, LinearLayout.LayoutParams(theme.dp(88), theme.dp(88)).apply {
+                marginEnd = theme.dp(8)
+            })
+        }
+        if (shownThumbs > 0) {
+            photoStripScroll.addView(photoStrip)
+            content.addView(photoStripScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = theme.dp(10)
+            })
+        }
 
         val searchInput = theme.secureInput(ctx, "جستجو در نام کتاب‌ها…")
         searchInput.setText(filterText)
@@ -195,7 +375,7 @@ internal class HomeScreen(
         }
         if (items.isEmpty()) return
         items.sortByDescending { it.at }
-        box.addView(theme.label(ctx, "کتاب‌های اخیر", 16f, boldText = true).apply {
+        box.addView(theme.label(ctx, "ادامه‌ی خواندن · کتاب‌های اخیر", 16f, boldText = true).apply {
             setPadding(0, theme.dp(4), 0, theme.dp(8))
         })
         for (item in items.take(8)) {
@@ -269,7 +449,7 @@ internal class HomeScreen(
             }
         }
         addGroups("آثار صمد بهرنگی", ShelfCatalog.SAMAD_GROUPS)
-        addGroups("آثار دوستان و سالشمار", ShelfCatalog.FRIEND_GROUPS)
+        addGroups("آثار دوستان صمد، و درباره‌ی او", ShelfCatalog.FRIEND_GROUPS)
     }
 
     private fun showTypeDialog() {
@@ -312,7 +492,7 @@ internal class HomeScreen(
         )
     }
 
-    private fun showPhotoGallery() {
+    private fun showPhotoGallery(startIndex: Int = 0) {
         val webDir = File(ctx.filesDir, "app/web")
         val scroll = ScrollView(ctx).apply { theme.rtl(this) }
         val col = LinearLayout(ctx).apply {
@@ -335,6 +515,10 @@ internal class HomeScreen(
         val ui = Handler(Looper.getMainLooper())
         val photoGen = AtomicInteger(0)
         var open = true
+        var currentLarge: Bitmap? = null
+        val thumbBitmaps = ArrayList<Bitmap>()
+        val thumbViews = ArrayList<ImageView>()
+        val screenW = ctx.resources.displayMetrics.widthPixels.coerceAtLeast(720)
 
         fun showPhoto(p: ShelfCatalog.Photo) {
             capTitle.text = p.title.ifEmpty { "عکس تاریخی صمد بهرنگی" }
@@ -344,18 +528,16 @@ internal class HomeScreen(
             if (!f.isFile) return
             val gen = photoGen.incrementAndGet()
             core.runBg {
-                val bmp = try {
-                    BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 1 })
-                } catch (_: OutOfMemoryError) {
-                    null
-                }
-                if (bmp == null) return@runBg
+                val bmp = GuideAndAboutDialogs.decodeSafeBitmap(f, screenW) ?: return@runBg
                 ui.post {
                     if (!open || photoGen.get() != gen) {
                         bmp.recycle()
                         return@post
                     }
+                    val prev = currentLarge
+                    currentLarge = bmp
                     largeImg.setImageBitmap(bmp)
+                    if (prev != null && !prev.isRecycled) prev.recycle()
                 }
             }
         }
@@ -369,36 +551,42 @@ internal class HomeScreen(
                 setBackgroundColor(theme.surfaceAlt)
                 setOnClickListener { showPhoto(p) }
             }
+            thumbViews.add(thumb)
             core.runBg {
-                val bmp = try {
-                    BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 4 })
-                } catch (_: OutOfMemoryError) {
-                    null
-                }
-                if (bmp == null) return@runBg
+                val bmp = GuideAndAboutDialogs.decodeSafeBitmap(f, theme.dp(96)) ?: return@runBg
                 ui.post {
                     if (!open) bmp.recycle()
-                    else thumb.setImageBitmap(bmp)
+                    else {
+                        thumbBitmaps.add(bmp)
+                        thumb.setImageBitmap(bmp)
+                    }
                 }
             }
             strip.addView(thumb, LinearLayout.LayoutParams(theme.dp(76), theme.dp(76)).apply { marginEnd = theme.dp(8) })
         }
         row.addView(strip)
         col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = theme.dp(12) })
-        col.addView(largeImg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, theme.dp(260)))
+        col.addView(largeImg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, theme.dp(280)))
         col.addView(capTitle)
         col.addView(capBody)
         scroll.addView(col)
-        ShelfCatalog.PHOTOS.firstOrNull()?.let { showPhoto(it) }
+        val initial = ShelfCatalog.PHOTOS.getOrNull(startIndex) ?: ShelfCatalog.PHOTOS.firstOrNull()
+        initial?.let { showPhoto(it) }
 
         DialogGuard.show(
             AlertDialog.Builder(ctx)
-                .setTitle("عکس‌های طاقچه")
+                .setTitle("عکس‌های صمد بهرنگی و بچه‌ها")
                 .setView(scroll)
                 .setPositiveButton("بستن", null),
             onDismiss = {
                 open = false
                 largeImg.setImageBitmap(null)
+                currentLarge?.let { if (!it.isRecycled) it.recycle() }
+                currentLarge = null
+                for (tv in thumbViews) tv.setImageBitmap(null)
+                thumbViews.clear()
+                for (tb in thumbBitmaps) if (!tb.isRecycled) tb.recycle()
+                thumbBitmaps.clear()
             },
         )
     }

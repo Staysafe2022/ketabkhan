@@ -764,9 +764,12 @@ async function stopRecording(save) {
   r.stream.getTracks().forEach(t => t.stop());
   r.ctx.close().catch(() => {});
   $("recBtn").textContent = "● ضبط صدای من"; $("recTime").hidden = true;
-  if (!save) return;
-  if ((Date.now() - r.t0) < 4000) { $("myStatus").textContent = "ضبط خیلی کوتاه بود. دست‌کم ۵ ثانیه صحبت کنید."; return; }
-  useMyVoice(wavBlob(r.chunks, r.ctx.sampleRate), "recording.wav");
+  const zeroChunks = () => { for (const c of r.chunks) c.fill(0); r.chunks.length = 0; };
+  if (!save) { zeroChunks(); return; }
+  if ((Date.now() - r.t0) < 4000) { zeroChunks(); $("myStatus").textContent = "ضبط خیلی کوتاه بود. دست‌کم ۵ ثانیه صحبت کنید."; return; }
+  const blob = wavBlob(r.chunks, r.ctx.sampleRate);
+  zeroChunks();
+  useMyVoice(blob, "recording.wav");
 }
 // The microphone, with a sound context for it, asked for once at a time: a second tap while it was still being given opened it twice, and one of
 // the two stayed on. null: it is being asked for already, or its window was shut meanwhile. An error: it was refused.

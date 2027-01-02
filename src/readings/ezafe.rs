@@ -341,8 +341,8 @@ fn wrong(words: &[&str], key: &[String], pw: &[String], i: usize) -> bool {
     if UP.contains(&next) && GOES.contains(then) && !stop(words[i + 1]) {
         return !STOREY.contains(me);
     }
-    // «در راه مرد و او ماند»: died, not «the man of the road»
-    if next == "مرد" && pw[i + 1] == "mord" {
+    // «در راه مرد و او ماند», «از ترس مردم!»: verb «died», not a noun taking ezafe
+    if next == "مرد" && pw[i + 1] == "mord" || next == "مردم" && pw[i + 1] == "mordam" {
         return true;
     }
     if matches!(next, "مرا" | "ترا" | "تورا") {

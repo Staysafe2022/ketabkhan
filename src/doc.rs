@@ -1475,7 +1475,10 @@ pub struct CheckedPage {
 /// on them): that one is read from its pages as always.
 pub fn checked_text(web: &std::path::Path, name: &str, pages: &[(Vec<LayoutItem>, f64, f64, bool)]) -> Option<Vec<CheckedPage>> {
     let title = name.strip_suffix(".pdf")?;
-    let (_, _, file, scan) = CHECKED_TEXTS.iter().find(|(t, n, ..)| *t == title && *n == pages.len())?;
+    let (_, _, file, scan) = CHECKED_TEXTS.iter().find(|(t, n, f, _)| {
+        let stem = f.rsplit('/').next().and_then(|s| s.strip_suffix(".json")).unwrap_or("");
+        (*t == title || stem == title) && *n == pages.len()
+    })?;
     // (samad-30 has a layer of Latin rubbish behind its pictures: only Persian letters are a text)
     let letters = |s: &str| s.chars().filter(|c| matches!(c, '\u{0621}'..='\u{06cc}' | '\u{fb50}'..='\u{fefc}')).count();
     let printed: Vec<usize> = pages.iter().map(|p| p.0.iter().map(|i| letters(&i.s)).sum()).collect();

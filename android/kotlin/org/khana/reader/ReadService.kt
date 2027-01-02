@@ -757,23 +757,36 @@ internal class ReadService : Service() {
                                 SpeechPieces.clauses(text, s.piece, beginning, pieceIndex < 4).mapIndexed { k, c -> SpeechPieces.Said(c, s.voice, s.turn && k == 0) }
                             }
                             val said = if (times > 1) Said() else null
-                            parts.forEachIndexed { k, s ->
-                                val piece = s.piece
-                                // (another one speaks inside the sentence: a little longer than at a comma)
-                                val gap = if (s.turn && !beginning && !paragraphStart) 0.3 * pauseScale else naturalPause(beginning, paragraphStart, title, afterTitle, k > 0, prevText, pauseScale)
-                                if (beginning) {
-                                    r.phase = "synthesizing"
-                                    r.waitProgress = -1
-                                    r.waitReason = if (r.startReason == "در حال آماده‌سازی صدا…") "آماده‌سازی صدا…" else r.startReason
+                            var repeated = false
+                            try {
+                                parts.forEachIndexed { k, s ->
+                                    if (r.cancelled) return@forEachIndexed
+                                    val piece = s.piece
+                                    // (another one speaks inside the sentence: a little longer than at a comma)
+                                    val gap = if (s.turn && !beginning && !paragraphStart) 0.3 * pauseScale else naturalPause(beginning, paragraphStart, title, afterTitle, k > 0, prevText, pauseScale)
+                                    if (beginning) {
+                                        r.phase = "synthesizing"
+                                        r.waitProgress = -1
+                                        r.waitReason = if (r.startReason == "در حال آماده‌سازی صدا…") "آماده‌سازی صدا…" else r.startReason
+                                    }
+                                    submit(r, piece.text, page, p, piece, gap, pieceIndex < 4, SpeechPieces.near(texts, p, piece.start, piece.end), s.voice, said)
+                                    pieceIndex++
+                                    prevText = piece.text
+                                    beginning = false
+                                    paragraphStart = false
+                                    afterTitle = false
                                 }
-                                submit(r, piece.text, page, p, piece, gap, pieceIndex < 4, SpeechPieces.near(texts, p, piece.start, piece.end), s.voice, said)
-                                pieceIndex++
-                                prevText = piece.text
-                                beginning = false
-                                paragraphStart = false
-                                afterTitle = false
+                                if (said != null && !r.cancelled) {
+                                    repeated = true
+                                    repeatSentence(r, said, page, p, times, rest)
+                                }
+                            } finally {
+                                if (said != null && !repeated) {
+                                    said.parts.forEach { part ->
+                                        part.wav.whenComplete { wav, _ -> wav?.fill(0) }
+                                    }
+                                }
                             }
-                            if (said != null) repeatSentence(r, said, page, p, times, rest)
                         }
                         afterTitle = title
                         fedPara = p + 1

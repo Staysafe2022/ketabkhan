@@ -58,10 +58,11 @@ internal object SpeechPracticeDialogs {
         meterRunning.set(false)
         synchronized(activeAudioLock) {
             val t = activeTrack
-            activeTrack = null
             if (t != null) {
+                // Only pause/flush/stop here; the owning playback thread releases the AudioTrack in its finally block.
+                try { t.pause() } catch (_: RuntimeException) { }
+                try { t.flush() } catch (_: RuntimeException) { }
                 try { t.stop() } catch (_: RuntimeException) { }
-                try { t.release() } catch (_: RuntimeException) { }
             }
         }
     }

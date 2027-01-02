@@ -23,7 +23,7 @@ concurrency:
 env:
   ENGINES: https://github.com/Staysafe2022/ketabkhan/releases/download/v2.05/KetabKhan-Mac-lite.dmg
   # (change it together with the address)
-  ENGINES_SHA256: 6d5ca0fd57e5a6d9509fe830116ceaaec0db50c409785b951642d6b0e234c1a8
+  ENGINES_SHA256: 7a1a6d726a3308fdfe90a179dcfc4087abd9f53b7ea082d8ad55570e17a5a876
 
 jobs:
   mac:

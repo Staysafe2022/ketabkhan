@@ -65,7 +65,6 @@ const SLIPS: &str = "
 تهش taheS tahaS
 همهش hameS hamaS
 اوهو ohu oho
-ترکید terakid tarkid
 تایش tAyeS tAyaS
 تماشایش tamASAyeS tamASAyaS
 تویش tuyeS tuyaS
@@ -189,7 +188,6 @@ const SLIPS: &str = "
 گوئی guyi gu?i
 گوتز gotez gotz
 گوتز gutz gotz
-بیخودی bikhudi bixodi
 تلنبار telanbAr talanbAr
 مناسبی monAsabi monAsebi
 جلوتر jelutar jelotar
@@ -347,7 +345,6 @@ const SLIPS: &str = "
 محل mahale1 mahalle1
 ضد zede1 zedde1
 رد rade1 radde1
-سد sade1 sadde1
 فن fane1 fanne1
 مث mess mes
 برین berin barin
@@ -399,7 +396,7 @@ const SLIPS: &str = "
 پیشنهاد piSnehAd piSnahAd
 آخیرجان AxeyrjAn AxirjAn
 اونا una unA
-ترکید terekid tarkid
+ترکید tarkid terekid
 شعرش Se?reS Se?raS
 شلوارش SalvareS SalvAraS
 نامبرده nAmbordeh nAmborde
@@ -985,8 +982,6 @@ const SLIPS: &str = "
 شدیدا Sodidan Sadidan
 کفشهاش kafSAS kafShAS
 شپشهاش SepeSAS SepeShAS
-گریزها gori;A gorizhA
-زروزیوری ;eroziori zarozivari
 خوشهها xoSehA xuSehA
 درم darm daram
 بستانت bastAnat bostAnat

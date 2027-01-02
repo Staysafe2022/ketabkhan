@@ -392,8 +392,6 @@
     --page-edge: rgba(255, 255, 255, 0.72);
     --bar-bg: rgba(255, 255, 255, 0.58);
     --dock-bg: rgba(255, 255, 255, 0.62);
-    --glass: rgba(255, 255, 255, 0.62);
-    --glass-edge: rgba(255, 255, 255, 0.72);
     --ink: #141B29;
     --muted: #4C586E;
     --line: rgba(255, 255, 255, 0.68);
@@ -424,8 +422,6 @@
     --page-edge: rgba(255, 255, 255, 0.15);
     --bar-bg: rgba(22, 26, 38, 0.60);
     --dock-bg: rgba(26, 31, 44, 0.66);
-    --glass: rgba(26, 31, 44, 0.66);
-    --glass-edge: rgba(255, 255, 255, 0.18);
     --ink: #EFF2F8;
     --muted: #B4BFD2;
     --line: rgba(255, 255, 255, 0.16);

@@ -1,10 +1,10 @@
 package org.khana.reader.ui
 
+import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
@@ -13,7 +13,6 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
-import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -34,6 +33,7 @@ import org.khana.reader.Server
  */
 internal object ToolsAndSettingsDialogs {
     private val ui = Handler(Looper.getMainLooper())
+    @Volatile private var activeJobId: String? = null
 
     fun showExportDialog(
         ctx: Context,
@@ -239,6 +239,8 @@ internal object ToolsAndSettingsDialogs {
     }
 
     fun showJobMonitor(ctx: Context, theme: Theme, core: CoreClient, jobId: String, pdf: PdfSandbox? = null, pdfId: Int = 0, docId: String = "") {
+        if (activeJobId == jobId) return
+        activeJobId = jobId
         val box = LinearLayout(ctx).apply {
             theme.rtl(this)
             orientation = LinearLayout.VERTICAL
@@ -265,6 +267,7 @@ internal object ToolsAndSettingsDialogs {
         if (pdf != null && pdfId > 0) MainActivity.drawPages(MainActivity.MAKING_A_FILE, true)
         fun stopDrawing() {
             jobActive = false
+            if (activeJobId == jobId) activeJobId = null
             if (pdf != null && pdfId > 0) MainActivity.drawPages(MainActivity.MAKING_A_FILE, false)
         }
         val dlg = DialogGuard.show(
@@ -304,54 +307,65 @@ internal object ToolsAndSettingsDialogs {
         }
 
         fun poll() {
-            if (!jobActive || Server.isLocked()) {
+            val dead = (ctx as? Activity)?.isDestroyed == true
+            if (!jobActive || dead || Server.isLocked()) {
                 stopDrawing()
                 return
             }
             core.getJson("/api/job", "id=${core.enc(jobId)}") { res ->
-                if (!jobActive || Server.isLocked()) {
+                val deadNow = (ctx as? Activity)?.isDestroyed == true
+                if (!jobActive || deadNow || Server.isLocked()) {
                     stopDrawing()
                     return@getJson
                 }
                 val j = res.json
-                if (res.ok && j != null) {
-                    val st = j.optString("status")
-                    val pct = (j.optDouble("progress", 0.0) * 100.0).toInt().coerceIn(0, 100)
+                if (!res.ok || j == null) {
+                    stopDrawing()
                     if (uiOpen && dlg.isShowing) {
-                        bar.progress = pct
-                        val fname = j.optString("filename")
-                        detailLbl.text = if (fname.isNotEmpty()) "$fname — ${Theme.faDigits(pct)}٪" else "${Theme.faDigits(pct)}٪"
+                        statusLbl.text = res.error ?: "وضعیت ساخت فایل در دسترس نیست."
                     }
-                    when (st) {
-                        "done" -> {
-                            stopDrawing()
-                            if (uiOpen && dlg.isShowing) {
-                                bar.progress = 100
-                                statusLbl.text = "فایل آماده شد."
-                                saveBtn.visibility = View.VISIBLE
-                            }
-                            return@getJson
+                    return@getJson
+                }
+                val st = j.optString("status")
+                val pct = (j.optDouble("progress", 0.0) * 100.0).toInt().coerceIn(0, 100)
+                if (uiOpen && dlg.isShowing) {
+                    bar.progress = pct
+                    val fname = j.optString("filename")
+                    detailLbl.text = if (fname.isNotEmpty()) "$fname — ${Theme.faDigits(pct)}٪" else "${Theme.faDigits(pct)}٪"
+                }
+                when (st) {
+                    "done" -> {
+                        stopDrawing()
+                        if (uiOpen && dlg.isShowing) {
+                            bar.progress = 100
+                            statusLbl.text = "فایل آماده شد."
+                            saveBtn.visibility = View.VISIBLE
                         }
-                        "error" -> {
-                            stopDrawing()
-                            if (uiOpen && dlg.isShowing) {
-                                statusLbl.text = j.optString("error").ifEmpty { "ساخت فایل با خطا متوقف شد." }
-                            }
-                            return@getJson
+                        return@getJson
+                    }
+                    "error" -> {
+                        stopDrawing()
+                        if (uiOpen && dlg.isShowing) {
+                            statusLbl.text = j.optString("error").ifEmpty { "ساخت فایل با خطا متوقف شد." }
                         }
-                        "cancelled" -> {
-                            stopDrawing()
-                            if (uiOpen && dlg.isShowing) {
-                                statusLbl.text = "ساخت فایل متوقف شد."
-                                if (j.optString("saved").isNotEmpty()) saveBtn.visibility = View.VISIBLE
-                            }
-                            return@getJson
+                        return@getJson
+                    }
+                    "cancelled" -> {
+                        stopDrawing()
+                        if (uiOpen && dlg.isShowing) {
+                            statusLbl.text = "ساخت فایل متوقف شد."
+                            if (j.optString("saved").isNotEmpty()) saveBtn.visibility = View.VISIBLE
                         }
-                        "running" -> {
-                            val curPg = j.optInt("currentPage", 0)
-                            val jobDoc = j.optString("docId").ifEmpty { docId }
-                            if (curPg > 0) pumpScannedPage(jobDoc, curPg)
-                        }
+                        return@getJson
+                    }
+                    "running" -> {
+                        val curPg = j.optInt("currentPage", 0)
+                        val jobDoc = j.optString("docId").ifEmpty { docId }
+                        if (curPg > 0) pumpScannedPage(jobDoc, curPg)
+                    }
+                    else -> {
+                        stopDrawing()
+                        return@getJson
                     }
                 }
                 // Keep pumping scanned pages in background even if the monitor dialog was dismissed.
@@ -593,6 +607,8 @@ internal object ToolsAndSettingsDialogs {
         onImportLexiconPick: () -> Unit,
         onEditLexiconWord: (String) -> Unit,
         onOpenVoices: () -> Unit = {},
+        onOpenGuide: () -> Unit = {},
+        onOpenAbout: () -> Unit = {},
         voices: JSONArray = JSONArray(),
         onLockNow: () -> Unit,
         onForgotten: () -> Unit,
@@ -658,7 +674,14 @@ internal object ToolsAndSettingsDialogs {
             isChecked = settings.optBoolean("lowVision", false)
             setOnCheckedChangeListener { _, v -> patch("lowVision" to v) }
         }
+        val boldTextSw = Switch(ctx).apply {
+            theme.rtl(this); text = "نوشته‌ی ضخیم‌تر (کمک به خوانایی و تمرکز)"
+            setTextColor(theme.ink); typeface = theme.regular
+            isChecked = settings.optBoolean("boldText", false)
+            setOnCheckedChangeListener { _, v -> patch("boldText" to v) }
+        }
         col.addView(lowVis)
+        col.addView(boldTextSw)
 
         val fontLbl = theme.label(ctx, "اندازه‌ی خط: ${Theme.faDigits(settings.optInt("fontSize", 19))}", 13f, muted = true)
         val fontSeek = SeekBar(ctx).apply {
@@ -927,6 +950,22 @@ internal object ToolsAndSettingsDialogs {
         col.addView(utilRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = theme.dp(8) })
 
         col.addView(theme.divider(ctx))
+        val infoRow = LinearLayout(ctx).apply {
+            theme.rtl(this)
+            orientation = LinearLayout.HORIZONTAL
+        }
+        infoRow.addView(theme.button(ctx, "راهنما") {
+            dlg?.dismiss()
+            onOpenGuide()
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = theme.dp(4) })
+        infoRow.addView(theme.button(ctx, "درباره‌ی کتاب‌خوان") {
+            dlg?.dismiss()
+            onOpenAbout()
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = theme.dp(4) })
+        col.addView(infoRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = theme.dp(10)
+        })
+
         col.addView(theme.label(
             ctx,
             "کتاب‌خوان نسخه‌ی $version — هسته‌ی Rust + رابط بومی Kotlin + موتور ایزوله‌ی PDF.js (معماری GrapheneOS، بدون اینترنت، بدون ذخیره‌ی کلید یا گزارش).",

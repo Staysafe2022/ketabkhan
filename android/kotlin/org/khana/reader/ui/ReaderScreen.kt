@@ -270,7 +270,7 @@ internal class ReaderScreen(
 
         val pills = LinearLayout(ctx).apply { theme.rtl(this); orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         voiceBtn = trackBtn(currentVoiceLabel()) { onOpenVoicePicker() }
-        speedBtn = trackBtn(currentSpeedLabel()) { cycleSpeed() }
+        speedBtn = trackBtn(currentSpeedLabel()) { showSpeedDialog() }
         sleepBtn = trackBtn("خواب") { showSleepDialog() }
         repeatBtn = trackBtn(currentRepeatLabel()) { cycleRepeat() }
         pills.addView(voiceBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = theme.dp(3) })
@@ -613,7 +613,7 @@ internal class ReaderScreen(
             val tv = TextView(ctx).apply {
                 theme.rtl(this)
                 text = txt
-                typeface = theme.regular
+                typeface = theme.bookTypeface()
                 textSize = theme.bookTextSp()
                 setTextColor(theme.ink)
                 setLineSpacing(0f, theme.bookLineMult())
@@ -1011,16 +1011,23 @@ internal class ReaderScreen(
         }
     }
 
-    private fun cycleSpeed() {
+    private fun showSpeedDialog() {
         val stops = doubleArrayOf(0.75, 0.9, 1.0, 1.15, 1.25, 1.5, 1.75, 2.0)
         val cur = settingsProvider().optDouble("speed", 1.0)
-        val next = stops.firstOrNull { it > cur + 0.02 } ?: stops[0]
-        core.postJson("/api/settings", JSONObject().put("speed", next)) { res ->
-            if (res.ok && res.json != null) {
-                onUpdateSettings(res.json)
-                speedBtn.text = currentSpeedLabel()
-                updateProgressLabel()
-                syncPlaybackIfActive()
+        val labels = stops.map { s ->
+            val mark = if (kotlin.math.abs(s - cur) < 0.03) "✓ " else ""
+            val tag = if (kotlin.math.abs(s - 1.0) < 0.01) " (عادی)" else ""
+            "$mark${ToolsAndSettingsDialogs.formatSpeed(s)}×$tag"
+        }
+        theme.showThemedList(ctx, "سرعت خواندن", labels) { i ->
+            val next = stops[i]
+            core.postJson("/api/settings", JSONObject().put("speed", next)) { res ->
+                if (res.ok && res.json != null) {
+                    onUpdateSettings(res.json)
+                    speedBtn.text = currentSpeedLabel()
+                    updateProgressLabel()
+                    syncPlaybackIfActive()
+                }
             }
         }
     }
@@ -1482,7 +1489,10 @@ internal class ReaderScreen(
         paraViews = emptyList()
         if (::paraContainer.isInitialized) paraContainer.removeAllViews()
         if (::zoomView.isInitialized) zoomView.clearBitmap()
-        synchronized(pageBitmaps) { pageBitmaps.clear() }
+        synchronized(pageBitmaps) {
+            for (b in pageBitmaps.values) if (!b.isRecycled) b.recycle()
+            pageBitmaps.clear()
+        }
     }
 
     /** Hardware-accelerated pure-Android PDF page canvas with pinch zoom, pan, double-tap, and highlight boxes. */
