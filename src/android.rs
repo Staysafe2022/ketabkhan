@@ -11,6 +11,7 @@ fn app() -> &'static App {
 }
 
 pub fn init(data: String, save: String, web: String, models: String, ort: String) {
+    crate::vocab::lock_env_overrides();
     set_dirs(Dirs { data: data.into(), save: save.into(), web: web.into(), models: models.into(), ort: ort.into() });
     crate::ffi::lower_priority();
     app();

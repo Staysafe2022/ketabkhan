@@ -15,6 +15,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -22,8 +23,10 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import java.io.File
 import java.io.FileInputStream
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.min
@@ -35,6 +38,7 @@ import org.json.JSONObject
 internal class AudioFileService : Service() {
     private val ui = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
+    private var loudnessFx: LoudnessEnhancer? = null
     // (the number Android gave the last start received here)
     private var startReceived = 0
     private var wake: PowerManager.WakeLock? = null
@@ -48,6 +52,8 @@ internal class AudioFileService : Service() {
     private var durationMs = 0
     private var resumeOnFocusGain = false
     private var duckScale = 1f
+    private var sleepFade = 1f
+    private var lastActivityMs = 0L
 
     // Only while playing: on a paused player, setPlaybackParams with a speed would start it. A paused file gets
     // the speed when it goes on.
@@ -142,8 +148,27 @@ internal class AudioFileService : Service() {
         if (Server.isLocked()) {
             end()
         } else if (player != null && !paused && prepared) {
+            if (sleepAt > 0L) {
+                val left = sleepAt - SystemClock.elapsedRealtime()
+                if (left <= 0L) {
+                    sleepAt = 0L
+                    sleepFade = 1f
+                    setPaused(true)
+                    return
+                } else if (left < 15_000L) {
+                    sleepFade = max(0.05f, left / 15_000f)
+                    applyVolume()
+                }
+            }
             holdWake()
             updatePlaybackState()
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastActivityMs >= 25_000L) {
+                lastActivityMs = now
+                activityWorker.execute {
+                    try { Native.withToken { tok -> Native.send("POST", "/api/activity", "", tok, null)?.fill(0) } } catch (_: Throwable) { }
+                }
+            }
         }
     }
 
@@ -237,7 +262,24 @@ internal class AudioFileService : Service() {
 
     @Synchronized
     private fun applyVolume() {
-        try { player?.setVolume(duckScale, duckScale) } catch (_: IllegalStateException) { }
+        val v = duckScale * sleepFade
+        try { player?.setVolume(v, v) } catch (_: IllegalStateException) { }
+    }
+
+    @Synchronized
+    private fun applyLoudness() {
+        val p = player ?: return
+        if (!prepared) return
+        try {
+            if (loudnessEnabled) {
+                val fx = loudnessFx ?: LoudnessEnhancer(p.audioSessionId).also { loudnessFx = it }
+                fx.setTargetGain(450)
+                fx.enabled = true
+            } else {
+                loudnessFx?.enabled = false
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     private fun giveUp(error: String) {
@@ -283,6 +325,7 @@ internal class AudioFileService : Service() {
         p.start()
         applySpeed()
         applyVolume()
+        applyLoudness()
         getSystemService(NotificationManager::class.java).notify(3, notification(false))
         updatePlaybackState()
     }
@@ -329,10 +372,14 @@ internal class AudioFileService : Service() {
     private fun releasePlayer() {
         val mp = player
         player = null
+        try { loudnessFx?.release() } catch (_: Throwable) { }
+        loudnessFx = null
         prepared = false
         paused = false
         resumeOnFocusGain = false
         duckScale = 1f
+        sleepFade = 1f
+        sleepAt = 0L
         currentName = ""
         durationMs = 0
         if (mp != null) {
@@ -355,8 +402,10 @@ internal class AudioFileService : Service() {
                 dur = max(dur, p.duration)
             }
         } catch (_: IllegalStateException) { }
+        val sleepLeftMs = if (sleepAt > 0L) max(0L, sleepAt - SystemClock.elapsedRealtime()) else 0L
         out.put("active", true).put("name", currentName).put("paused", paused).put("positionMs", pos)
             .put("durationMs", max(0, dur)).put("speed", wantedSpeed.toDouble())
+            .put("loudness", loudnessEnabled).put("sleepLeftMs", sleepLeftMs)
     }
 
     override fun onDestroy() {
@@ -387,10 +436,13 @@ internal class AudioFileService : Service() {
         @Volatile private var lastError = ""
         // listening speed, 0.5-2.5; MediaPlayer keeps the pitch while it changes the speed
         @Volatile private var wantedSpeed = 1f
+        @Volatile private var loudnessEnabled = false
+        @Volatile private var sleepAt = 0L
         // In-process handoff so library filenames never cross Binder IPC to system_server.
         private val pendingLock = Any()
         private var pendingTurn = -1
         private var pendingName: String? = null
+        private val activityWorker = Executors.newSingleThreadExecutor()
 
         private fun takePendingName(expectedTurn: Int): String? = synchronized(pendingLock) {
             if (pendingTurn != expectedTurn) null
@@ -401,7 +453,7 @@ internal class AudioFileService : Service() {
             wantedSpeed = clampSpeed(speed)
             lastError = ""
             ReadService.stop()
-            val t = turn.get()
+            val t = turn.incrementAndGet()
             synchronized(pendingLock) {
                 pendingTurn = t
                 pendingName = name
@@ -439,6 +491,31 @@ internal class AudioFileService : Service() {
 
         fun seek(ms: Int) {
             live?.let { s -> s.ui.post { s.seekTo(ms) } }
+        }
+
+        fun skipBy(deltaMs: Int) {
+            live?.let { s ->
+                s.ui.post {
+                    synchronized(s) {
+                        val p = s.player ?: return@post
+                        if (!s.prepared) return@post
+                        val cur = try { p.currentPosition } catch (_: IllegalStateException) { 0 }
+                        s.seekTo(cur + deltaMs)
+                    }
+                }
+            }
+        }
+
+        fun setLoudness(enabled: Boolean) {
+            loudnessEnabled = enabled
+            live?.let { s -> s.ui.post { s.applyLoudness() } }
+        }
+
+        fun isLoudness(): Boolean = loudnessEnabled
+
+        fun setSleep(seconds: Long) {
+            sleepAt = if (seconds > 0L) SystemClock.elapsedRealtime() + min(seconds, 24L * 3600L) * 1000L else 0L
+            live?.let { s -> s.ui.post { synchronized(s) { s.sleepFade = 1f; s.applyVolume() } } }
         }
 
         fun status(): String {

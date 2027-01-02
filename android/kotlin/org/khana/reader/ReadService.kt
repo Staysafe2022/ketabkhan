@@ -24,7 +24,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
-import android.util.Log
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -670,8 +669,7 @@ internal class ReadService : Service() {
         lines
     } catch (e: InterruptedException) {
         throw e
-    } catch (e: Exception) {
-        Log.w("KhanaRead", "speakers: " + e.javaClass.simpleName)
+    } catch (_: Exception) {
         null
     }
 
@@ -791,8 +789,7 @@ internal class ReadService : Service() {
                 mark(r, Sound(endOfBook = true))
             }
         } catch (_: InterruptedException) {
-        } catch (e: Exception) {
-            Log.w("KhanaRead", "feed error: " + e.javaClass.simpleName)
+        } catch (_: Exception) {
             fail(r)
         } finally {
             MainActivity.drawPages(MainActivity.READING, false) // (a reading begun meanwhile asks again by itself)
@@ -853,7 +850,6 @@ internal class ReadService : Service() {
                     waiting(r, initialBuffer, if (initialBuffer) "در حال آماده‌سازی صدای شروع…" else "در حال آماده‌سازی جمله‌ی بعدی روی دستگاه…")
                 } catch (e: Exception) {
                     if (e !is ExecutionException && e !is CancellationException) throw e
-                    if (!r.cancelled) Log.w("KhanaRead", "skipping failed clause: " + e.javaClass.simpleName)
                     break
                 }
             }
@@ -1103,7 +1099,7 @@ internal class ReadService : Service() {
                             if (!r.cancelled) Thread.sleep(700) // (the way to the headphones)
                         }
                         val goesOn = r.request.optBoolean("autoNext", true)
-                        if (goesOn && r.request.optBoolean("announceEnd", true) && hasNext(r.request.optString("key"))) awaitNext(r)
+                        if (goesOn && hasNext(r.request.optString("key"))) awaitNext(r)
                         if (r.cancelled) break
                         if (goesOn) lastRequest = null
                         lastStopReason = if (goesOn) "خواندن متن به پایان رسید." else "خواندن این صفحه به پایان رسید (ادامه‌ی خودکار به صفحه‌ی بعد خاموش است)."
@@ -1171,9 +1167,8 @@ internal class ReadService : Service() {
                 while (r.finishing && SystemClock.elapsedRealtime() < deadline && (r.head() ?: frames) < frames) Thread.sleep(15)
             }
         } catch (_: InterruptedException) {
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             if (!r.cancelled) {
-                Log.w("KhanaRead", "play error: " + e.javaClass.simpleName)
                 fail(r)
             }
         } finally {
@@ -1307,13 +1302,16 @@ internal class ReadService : Service() {
     private fun begin(q: JSONObject?) {
         duckScale = 1f
         resumeOnFocusGain = false
+        SLEEP.removeCallbacks(SLEEP_TICK)
+        noShake()
+        sleepFade = 1f
         // (between two readings there is none: the page, which may ask just then, is told that the next one is on its way)
         changing = true
         try {
             val finishing = cancel(q != null && q.optBoolean("exact"))
             lastError = ""
             if (q == null || q.getString("doc").length > 128 || q.getInt("page") < 1 || q.getInt("page") > q.getInt("pages") || q.getInt("pages") > 1000000 ||
-                q.optInt("para") < 0 || q.optInt("start") < 0 || q.getDouble("speed") !in 0.5..2.0) throw Exception("Invalid reading request")
+                q.optInt("para") < 0 || q.optInt("start") < 0 || q.getDouble("speed") !in 0.5..2.5) throw Exception("Invalid reading request")
             val r = Run(q)
             r.previous = finishing
             synchronized(stateLock) { run = r }
@@ -1325,8 +1323,7 @@ internal class ReadService : Service() {
             r.player = Thread({ play(r) }, "khana-read-play")
             r.feeder?.start()
             r.player?.start()
-        } catch (e: Exception) {
-            Log.w("KhanaRead", "start error: " + e.javaClass.simpleName)
+        } catch (_: Exception) {
             lastError = "خواندن شروع نشد. دوباره تلاش کنید."
             end()
         } finally {
@@ -1392,8 +1389,6 @@ internal class ReadService : Service() {
             lastStart = start
         }
 
-        /** Read-together: the reader reads aloud along with a quieter voice (1 = full). */
-        @Volatile private var guideVolume = 1f
         /** The sleep timer: at sleepAt (elapsedRealtime; 0 = off) the voice has faded out and the reading pauses; or, with
          *  sleepUntilPage, it pauses where that page (the next chapter) begins. Kept here, not in the page: with the screen off
          *  the page's timers do not run. */
@@ -1448,7 +1443,7 @@ internal class ReadService : Service() {
         }
 
         private fun applyVolume(r: Run?) {
-            try { r?.track?.setVolume(guideVolume * sleepFade * duckScale) } catch (_: RuntimeException) { }
+            try { r?.track?.setVolume(sleepFade * duckScale) } catch (_: RuntimeException) { }
         }
 
         private fun sleepTick() {
@@ -1504,7 +1499,7 @@ internal class ReadService : Service() {
                 s.ui.post { if (turn.get() == asked) s.takeNext(request) }
                 return
             }
-            val t = turn.get()
+            val t = turn.incrementAndGet()
             synchronized(pendingLock) {
                 pendingTurn = t
                 pendingRequest = request
@@ -1530,16 +1525,18 @@ internal class ReadService : Service() {
             if (lastRequest == null || Server.isLocked()) return
             try {
                 context.startForegroundService(Intent(context, ReadService::class.java).setAction("continue").putExtra("turn", turn.get()))
-            } catch (e: RuntimeException) {
-                Log.w("KhanaRead", "continue refused: " + e.javaClass.simpleName)
+            } catch (_: RuntimeException) {
             }
         }
 
         /** The book was closed, changed or locked away: nothing is left to continue. */
         fun forget(context: Context) {
+            SLEEP.removeCallbacks(SLEEP_TICK)
+            noShake()
             lastRequest = null
             sleepUntilPage = 0
             sleepAt = 0
+            sleepFade = 1f
             Media.show(false, false, 0)
             Widget.refresh(context)
         }
@@ -1555,11 +1552,6 @@ internal class ReadService : Service() {
             val s = live ?: return
             s.cancel()
             s.ui.post { if (turn.get() == stoppedTurn) s.end() }
-        }
-
-        fun setVolume(value: Float) {
-            guideVolume = value.coerceIn(0f, 1f)
-            applyVolume(current())
         }
 
         fun pause(value: Boolean) {
@@ -1578,8 +1570,7 @@ internal class ReadService : Service() {
             NAV.execute {
                 try {
                     s.skipTo(dir.coerceIn(-1, 1), by)
-                } catch (e: Exception) {
-                    Log.w("KhanaRead", "skip: " + e.javaClass.simpleName)
+                } catch (_: Exception) {
                 }
             }
         }

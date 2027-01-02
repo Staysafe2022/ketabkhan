@@ -57,16 +57,23 @@ export CXX_aarch64_linux_android="$NDKB/aarch64-linux-android$API-clang++"
 export AR_aarch64_linux_android="$NDKB/llvm-ar"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDKB/aarch64-linux-android$API-clang"
 mkdir -p "$OUT/jniLibs/arm64-v8a"
-bash "$ROOT/tools/check_engines.sh" "$HERE/prebuilt/arm64-v8a/"*.so
-cp "$HERE/prebuilt/arm64-v8a/"*.so "$OUT/jniLibs/arm64-v8a/"
-# (paths of this Mac left out of the library: the source and cargo folders by fixed names; full RELRO + immediate binding)
-export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$ROOT=/khana"$'\x1f'"--remap-path-prefix=$HOME/.cargo=/cargo"$'\x1f'"--remap-path-prefix=$HOME/.rustup=/rustup"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,relro"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,now"
+bash "$ROOT/tools/check_engines.sh" "$HERE/prebuilt/arm64-v8a/"libonnxruntime.so "$HERE/prebuilt/arm64-v8a/"libvosk.so
+cp "$HERE/prebuilt/arm64-v8a/libonnxruntime.so" "$HERE/prebuilt/arm64-v8a/libvosk.so" "$OUT/jniLibs/arm64-v8a/"
+# (paths of this Mac left out of the library: $HOME first, then more specific source/cargo/rustup prefixes; full RELRO + immediate binding + 16 KB ELF page alignment)
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"$'\x1f'"--remap-path-prefix=$ROOT=/khana"$'\x1f'"--remap-path-prefix=$HOME/.cargo=/cargo"$'\x1f'"--remap-path-prefix=$HOME/.rustup=/rustup"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,relro"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,now"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,max-page-size=16384"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,common-page-size=16384"
 VENDOR_ARGS=()
 if [ -d "$ROOT/vendor/crates" ]; then
   VENDOR_ARGS=(--offline --config "source.crates-io.replace-with='vendored-sources'" --config "source.vendored-sources.directory='$ROOT/vendor/crates'")
 fi
 (cd "$ROOT" && cargo rustc --locked --release --lib --target aarch64-linux-android --crate-type cdylib "${VENDOR_ARGS[@]+"${VENDOR_ARGS[@]}"}")
 "$NDKB/llvm-strip" --strip-unneeded -o "$OUT/jniLibs/arm64-v8a/libkhana.so" "$ROOT/target/aarch64-linux-android/release/libkhana.so"
+# Verify 16 KB (0x4000) ELF LOAD segment alignment required for Android 15+ 16 KB page-size devices
+BAD_ALIGN=$("$NDKB/llvm-readelf" -lW "$OUT/jniLibs/arm64-v8a/libkhana.so" | awk '$1 == "LOAD" && $NF != "0x4000" { print }')
+if [ -n "$BAD_ALIGN" ]; then
+  echo "error: libkhana.so does not have 16 KB (0x4000) LOAD alignment:" >&2
+  echo "$BAD_ALIGN" >&2
+  exit 1
+fi
 
 # 3. the Kotlin shell
 rm -rf "$OUT/classes" "$OUT/dex"
@@ -96,7 +103,7 @@ rm -rf "$A"
 mkdir -p "$A/app/web" "$A/fonts"
 cp -Rc "$ROOT/web/pdfjs" "$A/app/web/pdfjs"
 cp -Rc "$ROOT/web/books" "$A/app/web/books"
-for img in "$ROOT"/web/photo-*.jpg "$ROOT/web/samad-photo.jpg" "$ROOT/web/brand-icon.png" "$ROOT/web/voice-icon.png" "$ROOT/web/welcome-illustrated-clean.jpg"; do
+for img in "$ROOT"/web/photo-*.jpg; do
   [ -f "$img" ] && cp "$img" "$A/app/web/"
 done
 # (the project's own voice samples are kept in voices/ because they are small: put them where the models are, if missing)
@@ -146,7 +153,7 @@ fi
 (cd "$ROOT" && cargo build --locked --release --bin khana-tools "${VENDOR_ARGS[@]+"${VENDOR_ARGS[@]}"}")
 KHANA_TOOLS="$ROOT/target/release/khana-tools"
 [ -f "$OUT/fonts/Vazirmatn.ttf" ] || { mkdir -p "$OUT/fonts"; "$KHANA_TOOLS" woff2-to-ttf "$ROOT/web/Vazirmatn.woff2" "$OUT/fonts/Vazirmatn.ttf"; }
-cp "$OUT/fonts/Vazirmatn.ttf" "$A/fonts/"
+cp "$OUT/fonts/Vazirmatn.ttf" "$ROOT/web/NotoNaskhArabic-Regular.ttf" "$ROOT/web/NotoNaskhArabic-Bold.ttf" "$A/fonts/"
 (cd "$A/app" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do printf '%s\t%s\n' "$f" "$(stat -f %z "$f")"; done) > "$A/app.files"
 
 # 5. the APK

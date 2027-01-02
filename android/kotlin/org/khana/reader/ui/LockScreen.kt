@@ -28,11 +28,10 @@ internal class LockScreen(
 ) {
     private val ui = Handler(Looper.getMainLooper())
     private var passInput: EditText? = null
-    private var curInput: EditText? = null
     private var errLabel: TextView? = null
     private var waitRunnable: Runnable? = null
 
-    fun buildView(upgradeMode: Boolean = false): View {
+    fun buildView(initialWaitSec: Int = 0): View {
         val scroll = ScrollView(ctx).apply {
             theme.rtl(this)
             isFillViewport = true
@@ -47,13 +46,12 @@ internal class LockScreen(
         val card = theme.card(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        val title = theme.label(ctx, if (upgradeMode) "ارتقای رمز قفل برنامه" else "کتاب‌خوان قفل است", 20f, boldText = true).apply {
+        val title = theme.label(ctx, "کتاب‌خوان قفل است", 20f, boldText = true).apply {
             gravity = Gravity.CENTER
         }
         val sub = theme.label(
             ctx,
-            if (upgradeMode) "رمز قبلی شما کوتاه است. لطفاً رمز فعلی و یک رمز تازه (دست‌کم ۸ نویسه) وارد کنید."
-            else "برای باز کردن کتاب‌ها و تنظیمات، رمز قفل برنامه را وارد کنید.",
+            "برای باز کردن کتاب‌ها و تنظیمات، رمز قفل برنامه را وارد کنید.",
             14f,
             muted = true
         ).apply {
@@ -63,16 +61,7 @@ internal class LockScreen(
         card.addView(title)
         card.addView(sub)
 
-        curInput = null
-        if (upgradeMode) {
-            val cur = theme.secureInput(ctx, "رمز فعلی", password = true)
-            curInput = cur
-            card.addView(cur, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = theme.dp(10)
-            })
-        }
-
-        val pw = theme.secureInput(ctx, if (upgradeMode) "رمز تازه (دست‌کم ۸ نویسه)" else "رمز عبور", password = true)
+        val pw = theme.secureInput(ctx, "رمز عبور", password = true)
         passInput = pw
         card.addView(pw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = theme.dp(8)
@@ -89,7 +78,6 @@ internal class LockScreen(
                 pw.inputType = mode
                 pw.typeface = theme.regular
                 pw.setSelection(pw.text.length)
-                curInput?.let { c -> c.inputType = mode; c.typeface = theme.regular; c.setSelection(c.text.length) }
             }
         }
         card.addView(showCheck)
@@ -102,8 +90,8 @@ internal class LockScreen(
         errLabel = err
         card.addView(err)
 
-        val unlockBtn = theme.button(ctx, if (upgradeMode) "ذخیره‌ی رمز تازه و باز کردن" else "باز کردن قفل", primary = true) {
-            if (upgradeMode) submitUpgrade() else submitUnlock()
+        val unlockBtn = theme.button(ctx, "باز کردن قفل", primary = true) {
+            submitUnlock()
         }
         card.addView(unlockBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = theme.dp(12)
@@ -116,6 +104,7 @@ internal class LockScreen(
 
         box.addView(card)
         scroll.addView(box)
+        if (initialWaitSec > 0) startCooldown(initialWaitSec)
         return scroll
     }
 
@@ -123,7 +112,6 @@ internal class LockScreen(
         waitRunnable?.let { ui.removeCallbacks(it) }
         waitRunnable = null
         passInput?.setText("")
-        curInput?.setText("")
     }
 
     private fun submitUnlock() {
@@ -148,27 +136,6 @@ internal class LockScreen(
                     scrubInputs()
                     onUnlocked()
                 }
-            } else {
-                showRefusal(j)
-            }
-        }
-    }
-
-    private fun submitUpgrade() {
-        val cur = curInput?.text?.toString() ?: ""
-        val pw = passInput?.text?.toString() ?: ""
-        if (cur.isEmpty() || pw.length < 8) {
-            errLabel?.text = "رمز فعلی و رمز تازه (دست‌کم ۸ نویسه) را وارد کنید."
-            return
-        }
-        errLabel?.text = "در حال به‌روزرسانی رمز…"
-        core.postJson("/api/lock_upgrade", JSONObject().put("current", cur).put("password", pw)) { res ->
-            curInput?.setText("")
-            passInput?.setText("")
-            val j = res.json
-            if (res.ok && j != null && !j.optBoolean("locked", true)) {
-                scrubInputs()
-                onUnlocked()
             } else {
                 showRefusal(j)
             }

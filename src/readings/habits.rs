@@ -2350,7 +2350,7 @@ fn sense(before: &str, key: &str, next: &str, cur: &str) -> Option<String> {
         "علم\u{200c}های" if bare.starts_with("elmhA") || bare.starts_with("?elmhA") => matches!(next, "افراشته\u{200c}اش" | "سیاه" | "عزا").then(|| "?alamhAye1".into()),
         "نمی\u{200c}کند" | "می\u{200c}کند" => None,
         // «توی زندگیش» tuy, «با صدای بلند» sedAy: the «-e» is part of the word here
-        "توی" | "صدای" | "هوای" | "لای" | "بوی" | "آقای" | "تماشای" | "کوچولوی" | "دعای" | "دخترهای" if !next.is_empty() && cur.ends_with('y') && !(key == "لای" && next == "و") && !(key == "بوی" && next == "و") => Some(format!("{cur}e1")),
+        "توی" | "صدای" | "هوای" | "لای" | "بوی" | "آقای" | "تماشای" | "کوچولوی" | "دعای" | "دخترهای" if !next.is_empty() && cur.ends_with('y') && !(key == "لای" && (before == "و" || matches!(next, "و" | "را" | "شد" | "شده" | "است" | "بود" | "شود" | "می‌شود" | "کرد"))) && !(key == "بوی" && next == "و") => Some(format!("{cur}e1")),
         _ => None,
     }
 }

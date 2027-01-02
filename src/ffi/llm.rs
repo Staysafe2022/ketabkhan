@@ -107,8 +107,8 @@ mod lib {
     #[cfg(windows)]
     fn library(name: &str) -> Option<*mut c_void> {
         let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
-        // (what it needs itself comes from its own folder or from Windows, never from the folder the program was started in)
-        const OWN_FOLDER_AND_SYSTEM: u32 = 0x100 | 0x1000;
+        // (what it needs itself comes from its own folder or System32, never from the current directory or PATH)
+        const OWN_FOLDER_AND_SYSTEM: u32 = 0x100 | 0x800;
         // SAFETY: a whole path to the app's own library, ending in 0, that lives through the call.
         Some(unsafe { LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), OWN_FOLDER_AND_SYSTEM) }).filter(|h| !h.is_null())
     }
@@ -169,7 +169,10 @@ mod lib {
         pub fn ask(&mut self, text: &str, max_new: usize) -> Option<String> {
             let text = CString::new(text).ok()?;
             // SAFETY: self.0 is a loaded model; the text lives through the call.
-            let r = NonNull::new(unsafe { (self.1.ask)(self.0.as_ptr(), text.as_ptr(), max_new.clamp(1, 1500) as c_int) })?;
+            let r = NonNull::new(unsafe { (self.1.ask)(self.0.as_ptr(), text.as_ptr(), max_new.clamp(1, 1500) as c_int) });
+            let mut tb = text.into_bytes_with_nul();
+            crate::ffi::wipe::bytes(&mut tb);
+            let r = r?;
             // SAFETY: the shim returns a NUL-terminated malloc'd string; it is copied, then freed once.
             let out = unsafe { CStr::from_ptr(r.as_ptr()) }.to_string_lossy().into_owned();
             unsafe { (self.1.free_str)(r.as_ptr()) };
@@ -199,9 +202,14 @@ fn place(dir: &Path) -> Option<(PathBuf, u64, u64)> {
     if whole.is_file() {
         return Some((whole, 0, 0));
     }
-    let at = std::fs::read_to_string(dir.join("model.gguf.at")).ok()?;
-    let mut l = at.lines();
-    let (file, from, len) = (PathBuf::from(l.next()?), l.next()?.parse::<u64>().ok()?, l.next()?.parse::<u64>().ok()?);
-    let size = std::fs::metadata(&file).ok()?.len();
-    (len > 0 && from.checked_add(len).is_some_and(|end| end <= size)).then_some((file, from, len))
+    #[cfg(any(target_os = "android", test))]
+    {
+        let at = std::fs::read_to_string(dir.join("model.gguf.at")).ok()?;
+        let mut l = at.lines();
+        let (file, from, len) = (PathBuf::from(l.next()?), l.next()?.parse::<u64>().ok()?, l.next()?.parse::<u64>().ok()?);
+        let size = std::fs::metadata(&file).ok()?.len();
+        (len > 0 && from.checked_add(len).is_some_and(|end| end <= size)).then_some((file, from, len))
+    }
+    #[cfg(not(any(target_os = "android", test)))]
+    None
 }

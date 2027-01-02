@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.InputType
@@ -15,17 +16,23 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import java.util.Locale
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Central tracker and window-security guard for every native AlertDialog:
+ * Central tracker, theming pass, and window-security guard for every native AlertDialog:
  *  - Applies FLAG_SECURE + tapjacking + Android 14+ accessibility protection to dialog Windows
  *    (Android AlertDialogs create separate Windows and do not inherit Activity FLAG_SECURE).
+ *  - Styles the dialog window surface, title, message, action buttons, and list items to match
+ *    the active Theme so Light/Sepia/Dark/Night/Black/High-Contrast modes always maintain high contrast.
  *  - Dismisses every open dialog immediately on App Lock or Activity destroy.
  */
 internal object DialogGuard {
     @Volatile var screenSecure: Boolean = true
+    @Volatile var currentTheme: Theme? = null
     private val active = ArrayList<AlertDialog>()
 
     fun show(builder: AlertDialog.Builder, forceSecure: Boolean = false, onDismiss: (() -> Unit)? = null): AlertDialog {
@@ -35,7 +42,6 @@ internal object DialogGuard {
             active.remove(dlg)
             onDismiss?.invoke()
         }
-        dlg.show()
         dlg.window?.let { w ->
             if (secure) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             else w.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -46,8 +52,60 @@ internal object DialogGuard {
                 )
             }
         }
+        dlg.show()
+        currentTheme?.let { applyThemeToDialog(dlg, it) }
         active.add(dlg)
         return dlg
+    }
+
+    private fun applyThemeToDialog(dlg: AlertDialog, t: Theme) {
+        try {
+            dlg.window?.let { w ->
+                w.setBackgroundDrawable(t.rounded(t.surface, 16, t.border, if (t.lowVision) 2 else 1))
+                w.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            val titleId = dlg.context.resources.getIdentifier("alertTitle", "id", "android")
+            if (titleId != 0) {
+                (dlg.findViewById<View>(titleId) as? TextView)?.apply {
+                    setTextColor(t.ink)
+                    typeface = t.bold
+                    textSize = t.uiTextSp(17f)
+                    textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                }
+            }
+            (dlg.findViewById<View>(android.R.id.message) as? TextView)?.apply {
+                setTextColor(t.ink)
+                typeface = t.regular
+                textSize = t.uiTextSp(15f)
+                textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+            }
+            for (which in intArrayOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)) {
+                dlg.getButton(which)?.apply {
+                    setTextColor(if (which == AlertDialog.BUTTON_POSITIVE) t.accent else t.ink)
+                    typeface = t.bold
+                    isAllCaps = false
+                    textSize = t.uiTextSp(14f)
+                }
+            }
+            dlg.listView?.let { lv ->
+                lv.setBackgroundColor(t.surface)
+                lv.divider = ColorDrawable(t.border)
+                lv.dividerHeight = t.dp(1)
+                lv.layoutDirection = View.LAYOUT_DIRECTION_RTL
+                lv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    for (i in 0 until lv.childCount) {
+                        val tv = lv.getChildAt(i) as? TextView ?: continue
+                        tv.setTextColor(t.ink)
+                        tv.typeface = t.regular
+                        tv.textSize = t.uiTextSp(15f)
+                        tv.textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+                        tv.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     fun dismissAll() {
@@ -61,23 +119,30 @@ internal object DialogGuard {
 
 /**
  * Pure-Android RTL Persian design system for Ketab Khan:
- * 5 accessible themes (light, sepia, dark, black, high-contrast black-yellow),
- * Low-Vision mode, dynamic font size & line height, Vazirmatn typeface,
+ * 6 accessible themes (light, sepia, dark, night, black OLED, high-contrast black-yellow),
+ * Vazirmatn (variable weight) + Noto Naskh Arabic + system fonts,
+ * Low-Vision mode, dynamic font size & line height,
  * and GrapheneOS View-level privacy/tapjacking defaults on every control.
  */
 internal class Theme(ctx: Context) {
-    val regular: Typeface = try {
-        Typeface.createFromAsset(ctx.assets, "fonts/Vazirmatn.ttf")
-    } catch (_: RuntimeException) {
-        Typeface.DEFAULT
-    }
-    val bold: Typeface = Typeface.create(regular, Typeface.BOLD)
+    private val appCtx = ctx.applicationContext
+    private val vazirReg: Typeface = loadVazirWeight(400)
+    private val vazirBold: Typeface = loadVazirWeight(700)
+    private val vazirMed: Typeface = loadVazirWeight(600)
+    private val vazirHeavy: Typeface = loadVazirWeight(800)
+    private val vazirLight: Typeface = loadVazirWeight(300)
+    private val naskhReg: Typeface = loadAssetFont("fonts/NotoNaskhArabic-Regular.ttf", vazirReg)
+    private val naskhBold: Typeface = loadAssetFont("fonts/NotoNaskhArabic-Bold.ttf", vazirBold)
+
+    var regular: Typeface = vazirReg
+    var bold: Typeface = vazirBold
+    var fontName: String = "vazir"
     val density: Float = ctx.resources.displayMetrics.density
 
-    var name: String = "dark"
     var lowVision: Boolean = false
     var fontSizeSp: Float = 19f
     var lineMult: Float = 1.7f
+    var isLightBg: Boolean = false
 
     var bg: Int = Color.rgb(18, 22, 29)
     var surface: Int = Color.rgb(27, 33, 43)
@@ -88,59 +153,126 @@ internal class Theme(ctx: Context) {
     var accentInk: Int = Color.rgb(12, 18, 28)
     var border: Int = Color.rgb(52, 62, 80)
     var highlightBg: Int = Color.argb(72, 79, 163, 255)
-    var highlightWordBg: Int = Color.argb(140, 255, 200, 64)
+    var highlightWordBg: Int = Color.rgb(255, 206, 64)
+    var highlightWordInk: Int = Color.BLACK
     var danger: Int = Color.rgb(239, 98, 98)
-    var ok: Int = Color.rgb(76, 196, 128)
+    var dangerInk: Int = Color.BLACK
 
-    fun apply(themeName: String, lowVis: Boolean, fontSp: Float, lineH: Float) {
-        name = themeName
+    private fun loadAssetFont(path: String, fallback: Typeface): Typeface = try {
+        Typeface.createFromAsset(appCtx.assets, path)
+    } catch (_: RuntimeException) {
+        fallback
+    }
+
+    private fun loadVazirWeight(weight: Int): Typeface = try {
+        Typeface.Builder(appCtx.assets, "fonts/Vazirmatn.ttf")
+            .setFontVariationSettings("'wght' $weight")
+            .build()
+    } catch (_: RuntimeException) {
+        try {
+            val base = Typeface.createFromAsset(appCtx.assets, "fonts/Vazirmatn.ttf")
+            if (weight >= 650) Typeface.create(base, Typeface.BOLD) else base
+        } catch (_: RuntimeException) {
+            if (weight >= 650) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+    }
+
+    fun applyFont(name: String) {
+        fontName = name.lowercase(Locale.ROOT)
+        when (fontName) {
+            "vazirbold" -> { regular = vazirMed; bold = vazirHeavy }
+            "vazirlight" -> { regular = vazirLight; bold = vazirMed }
+            "naskh" -> { regular = naskhReg; bold = naskhBold }
+            "system" -> { regular = Typeface.DEFAULT; bold = Typeface.DEFAULT_BOLD }
+            else -> { fontName = "vazir"; regular = vazirReg; bold = vazirBold }
+        }
+    }
+
+    fun apply(
+        themeName: String,
+        lowVis: Boolean,
+        fontSp: Float,
+        lineH: Float,
+        isNight: Boolean = false,
+        font: String = fontName
+    ) {
+        applyFont(font)
         lowVision = lowVis
-        fontSizeSp = fontSp.coerceIn(14f, 38f)
-        lineMult = lineH.coerceIn(1.25f, 2.3f)
-        when (themeName) {
-            "light" -> {
+        fontSizeSp = fontSp.coerceIn(14f, 44f)
+        lineMult = lineH.coerceIn(1.25f, 3.0f)
+        val raw = themeName.lowercase(Locale.ROOT)
+        val resolved = if (raw == "auto" || raw.isEmpty()) {
+            if (isNight) "dark" else "light"
+        } else {
+            raw
+        }
+        when (resolved) {
+            "light", "modern", "glass", "depth" -> {
+                isLightBg = true
                 bg = Color.rgb(248, 248, 246)
                 surface = Color.WHITE
                 surfaceAlt = Color.rgb(236, 239, 244)
                 ink = Color.rgb(24, 28, 34)
-                inkMuted = Color.rgb(94, 102, 114)
-                accent = Color.rgb(26, 108, 208)
+                inkMuted = Color.rgb(86, 94, 106)
+                accent = Color.rgb(163, 32, 58)
                 accentInk = Color.WHITE
-                border = Color.rgb(212, 218, 226)
-                highlightBg = Color.argb(56, 26, 108, 208)
-                highlightWordBg = Color.argb(130, 255, 215, 70)
-                danger = Color.rgb(198, 40, 40)
-                ok = Color.rgb(34, 134, 72)
+                border = Color.rgb(206, 212, 222)
+                highlightBg = Color.argb(46, 163, 32, 58)
+                highlightWordBg = Color.rgb(255, 222, 89)
+                highlightWordInk = Color.BLACK
+                danger = Color.rgb(185, 28, 28)
+                dangerInk = Color.WHITE
             }
             "sepia" -> {
+                isLightBg = true
                 bg = Color.rgb(244, 236, 220)
                 surface = Color.rgb(250, 244, 232)
                 surfaceAlt = Color.rgb(233, 222, 202)
                 ink = Color.rgb(46, 36, 24)
-                inkMuted = Color.rgb(112, 95, 72)
-                accent = Color.rgb(146, 86, 34)
+                inkMuted = Color.rgb(104, 86, 64)
+                accent = Color.rgb(142, 74, 26)
                 accentInk = Color.WHITE
-                border = Color.rgb(212, 197, 173)
-                highlightBg = Color.argb(54, 146, 86, 34)
-                highlightWordBg = Color.argb(130, 242, 192, 68)
-                danger = Color.rgb(184, 48, 40)
-                ok = Color.rgb(52, 126, 68)
+                border = Color.rgb(206, 190, 164)
+                highlightBg = Color.argb(52, 146, 86, 34)
+                highlightWordBg = Color.rgb(246, 200, 76)
+                highlightWordInk = Color.BLACK
+                danger = Color.rgb(176, 36, 32)
+                dangerInk = Color.WHITE
             }
-            "black" -> {
+            "night" -> {
+                isLightBg = false
+                bg = Color.rgb(27, 24, 21)
+                surface = Color.rgb(38, 33, 29)
+                surfaceAlt = Color.rgb(50, 43, 37)
+                ink = Color.rgb(237, 227, 212)
+                inkMuted = Color.rgb(178, 164, 146)
+                accent = Color.rgb(229, 169, 106)
+                accentInk = Color.rgb(26, 20, 14)
+                border = Color.rgb(72, 62, 53)
+                highlightBg = Color.argb(66, 229, 169, 106)
+                highlightWordBg = Color.rgb(244, 196, 84)
+                highlightWordInk = Color.BLACK
+                danger = Color.rgb(242, 112, 104)
+                dangerInk = Color.BLACK
+            }
+            "black", "modernblack" -> {
+                isLightBg = false
                 bg = Color.BLACK
                 surface = Color.rgb(16, 16, 18)
                 surfaceAlt = Color.rgb(28, 28, 32)
                 ink = Color.rgb(235, 235, 235)
-                inkMuted = Color.rgb(156, 156, 164)
-                accent = Color.rgb(96, 176, 255)
+                inkMuted = Color.rgb(160, 160, 168)
+                accent = Color.rgb(242, 139, 156)
                 accentInk = Color.BLACK
-                border = Color.rgb(48, 48, 56)
-                highlightBg = Color.argb(72, 96, 176, 255)
-                highlightWordBg = Color.argb(148, 255, 206, 64)
-                danger = Color.rgb(242, 102, 102)
-                ok = Color.rgb(86, 206, 134)
+                border = Color.rgb(54, 54, 62)
+                highlightBg = Color.argb(72, 242, 139, 156)
+                highlightWordBg = Color.rgb(255, 212, 74)
+                highlightWordInk = Color.BLACK
+                danger = Color.rgb(248, 113, 113)
+                dangerInk = Color.BLACK
             }
-            "hc", "highContrast", "blackYellow" -> {
+            "hc", "highcontrast", "blackyellow" -> {
+                isLightBg = false
                 bg = Color.BLACK
                 surface = Color.rgb(14, 14, 14)
                 surfaceAlt = Color.rgb(28, 28, 0)
@@ -150,30 +282,40 @@ internal class Theme(ctx: Context) {
                 accentInk = Color.BLACK
                 border = Color.rgb(255, 234, 48)
                 highlightBg = Color.argb(90, 255, 234, 48)
-                highlightWordBg = Color.argb(190, 0, 220, 255)
-                danger = Color.rgb(255, 112, 112)
-                ok = Color.rgb(112, 255, 148)
+                highlightWordBg = Color.rgb(0, 224, 255)
+                highlightWordInk = Color.BLACK
+                danger = Color.rgb(255, 116, 116)
+                dangerInk = Color.BLACK
             }
             else -> {
+                isLightBg = false
                 bg = Color.rgb(18, 22, 29)
                 surface = Color.rgb(27, 33, 43)
                 surfaceAlt = Color.rgb(36, 44, 58)
                 ink = Color.rgb(236, 240, 246)
-                inkMuted = Color.rgb(160, 172, 190)
-                accent = Color.rgb(79, 163, 255)
-                accentInk = Color.rgb(12, 18, 28)
-                border = Color.rgb(52, 62, 80)
-                highlightBg = Color.argb(72, 79, 163, 255)
-                highlightWordBg = Color.argb(140, 255, 200, 64)
-                danger = Color.rgb(239, 98, 98)
-                ok = Color.rgb(76, 196, 128)
+                inkMuted = Color.rgb(164, 176, 194)
+                accent = Color.rgb(242, 139, 156)
+                accentInk = Color.rgb(22, 12, 16)
+                border = Color.rgb(54, 64, 82)
+                highlightBg = Color.argb(66, 242, 139, 156)
+                highlightWordBg = Color.rgb(255, 212, 74)
+                highlightWordInk = Color.BLACK
+                danger = Color.rgb(248, 113, 113)
+                dangerInk = Color.BLACK
             }
         }
+        DialogGuard.currentTheme = this
     }
 
     fun dp(v: Int): Int = (v * density).roundToInt()
 
     fun uiTextSp(base: Float): Float = if (lowVision) base + 3f else base
+
+    /** Book reading text size: enforces at least 28sp in Low-Vision mode. */
+    fun bookTextSp(): Float = if (lowVision) max(fontSizeSp, 28f) else fontSizeSp
+
+    /** Book line-height multiplier: enforces comfortable spacing in Low-Vision mode. */
+    fun bookLineMult(): Float = if (lowVision) max(lineMult, 2.2f) else lineMult
 
     fun rounded(fill: Int, radiusDp: Int = 12, strokeColor: Int = border, strokeDp: Int = 1): GradientDrawable =
         GradientDrawable().apply {
@@ -195,7 +337,7 @@ internal class Theme(ctx: Context) {
             textSize = uiTextSp(sp)
             typeface = if (boldText) bold else regular
             setTextColor(if (muted) inkMuted else ink)
-            textDirection = View.TEXT_DIRECTION_RTL
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
         }
 
     fun button(ctx: Context, text: String, primary: Boolean = false, dangerBtn: Boolean = false, onClick: () -> Unit): Button =
@@ -211,7 +353,7 @@ internal class Theme(ctx: Context) {
                 else -> surfaceAlt
             }
             val fg = when {
-                dangerBtn -> Color.WHITE
+                dangerBtn -> dangerInk
                 primary -> accentInk
                 else -> ink
             }
@@ -224,6 +366,37 @@ internal class Theme(ctx: Context) {
             minWidth = dp(44)
             setOnClickListener { onClick() }
         }
+
+    /** Shows a fully themed, accessible RTL list picker dialog (replaces unstyled PopupMenu/setItems). */
+    fun showThemedList(ctx: Context, title: String, items: List<String>, onPick: (Int) -> Unit): AlertDialog {
+        val scroll = ScrollView(ctx).apply { rtl(this); setBackgroundColor(surface) }
+        val col = LinearLayout(ctx).apply {
+            rtl(this)
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        scroll.addView(col)
+        var dlgRef: AlertDialog? = null
+        items.forEachIndexed { idx, item ->
+            val btn = button(ctx, item) {
+                dlgRef?.dismiss()
+                onPick(idx)
+            }.apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+            }
+            col.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6)
+            })
+        }
+        dlgRef = DialogGuard.show(
+            AlertDialog.Builder(ctx)
+                .setTitle(title)
+                .setView(scroll)
+                .setNegativeButton("بستن", null)
+        )
+        return dlgRef
+    }
 
     fun secureInput(ctx: Context, hint: String, password: Boolean = false, multiline: Boolean = false): EditText =
         EditText(ctx).apply {
@@ -243,7 +416,7 @@ internal class Theme(ctx: Context) {
             imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             if (Build.VERSION.SDK_INT >= 30) importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
-            textDirection = if (password) View.TEXT_DIRECTION_LTR else View.TEXT_DIRECTION_RTL
+            textDirection = if (password) View.TEXT_DIRECTION_LTR else View.TEXT_DIRECTION_FIRST_STRONG_RTL
             gravity = if (multiline) (Gravity.TOP or Gravity.START) else (Gravity.CENTER_VERTICAL or Gravity.START)
         }
 

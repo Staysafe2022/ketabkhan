@@ -86,7 +86,8 @@ fn read_all(files: &[PathBuf]) -> Result<Vec<u8>, &'static str> {
         // (a folder, a device or a pipe is not opened)
         let about = std::fs::metadata(file).ok().filter(|m| m.is_file()).ok_or("read")?;
         sizes.push(about.len());
-        if sizes.iter().sum::<u64>() > MAX_BYTES {
+        let total = sizes.iter().try_fold(0u64, |acc, &sz| acc.checked_add(sz)).ok_or("size")?;
+        if total > MAX_BYTES {
             return Err("size");
         }
     }

@@ -44,6 +44,8 @@ impl Translator {
         let prefix = CString::new(target_prefix).ok()?;
         // SAFETY: self.0 is a loaded model; both strings live through the call.
         let r = unsafe { ct2_translate(self.0.as_ptr(), tokens.as_ptr(), prefix.as_ptr(), o.beam, o.max_batch, o.max_len, o.repetition_penalty) };
+        let mut tb = tokens.into_bytes_with_nul();
+        crate::ffi::wipe::bytes(&mut tb);
         let r = NonNull::new(r)?;
         // SAFETY: the shim returns a NUL-terminated malloc'd string; it is copied, then freed once.
         let out = unsafe { CStr::from_ptr(r.as_ptr()) }.to_string_lossy().into_owned();

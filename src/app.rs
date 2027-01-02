@@ -6,6 +6,7 @@ use crate::tts::{self, Engine};
 use crate::vocab::models_dir;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -29,15 +30,16 @@ pub struct VoiceInfo {
 pub const APP_VERSION: &str = "2.05";
 
 /// The first voice is the default for a new install. The list holds the reader's own voice (14: a 5-second clip of the
-/// owner, dedicated to the public domain under CC0) and three CC0 donated voices from Kyutai (`donated_andrea.wav`,
-/// `donated_lara.wav`, `donated_andrea_es.wav`: 1 man + 3 women, all verified free of any rights restrictions and
-/// passing Persian ASR clarity & pitch stability checks). The fourth is read from `andrea_fa.wav`: a Persian sentence that
-/// this same voice said in the app, because the Spanish of the donated clip made it slur more Persian words.
+/// owner, dedicated to the public domain under CC0) and four CC0 donated voices from Kyutai (`donated_andrea.wav`,
+/// `donated_lara.wav`, `andrea_fa.wav`, `louis_fa.wav`: 2 men + 3 women, all verified free of any rights restrictions and
+/// passing Persian ASR clarity & pitch stability checks). Voices 4 and 5 are read from Persian sentences (`andrea_fa.wav`,
+/// `louis_fa.wav`) spoken by those CC0 voices through the app's engine so zero foreign-language slurring occurs.
 pub const VOICES: &[VoiceInfo] = &[
     VoiceInfo { id: "seda14", wav: "seda14.wav", name: "صدای ۱", gender: "مرد", group: "best", extra: false, tempo: 1.25 },
     VoiceInfo { id: "seda2", wav: "donated_andrea.wav", name: "صدای ۲", gender: "زن", group: "best", extra: false, tempo: 1.0 },
     VoiceInfo { id: "seda3", wav: "donated_lara.wav", name: "صدای ۳", gender: "زن", group: "best", extra: false, tempo: 1.0 },
     VoiceInfo { id: "seda4", wav: "andrea_fa.wav", name: "صدای ۴", gender: "زن", group: "best", extra: false, tempo: 1.0 },
+    VoiceInfo { id: "seda5", wav: "louis_fa.wav", name: "صدای ۵", gender: "مرد", group: "best", extra: false, tempo: 1.0 },
 ];
 
 pub fn data_dir() -> PathBuf {
@@ -89,6 +91,30 @@ pub fn wipe_book_copies() {
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// On Android (`cfg!(shell)`), wipes transient unsaved staging exports (`.pdf`, `.epub`, `.md`, `.json`, `.khana-backup`)
+/// inside private `saved/` when App Lock engages or its key changes. Desktop `save_dir()` is the user's Downloads folder and is never touched.
+pub(crate) fn wipe_transient_exports() {
+    if !cfg!(shell) {
+        return;
+    }
+    let dir = save_dir();
+    let Ok(rd) = std::fs::read_dir(&dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.starts_with('.')
+            && is_regular_file(&p)
+            && (name.ends_with(".pdf")
+                || name.ends_with(".epub")
+                || name.ends_with(".md")
+                || name.ends_with(".json")
+                || name.ends_with(".khana-backup"))
+        {
+            crate::private_fs::wipe_and_remove(&p);
+        }
     }
 }
 
@@ -185,7 +211,8 @@ fn clean_misread(v: &Value) -> Vec<Value> {
 }
 
 fn library_dir() -> Option<PathBuf> {
-    if let Ok(d) = std::env::var("KHANA_LIBRARY_DIR") {
+    if crate::vocab::env_overrides_allowed()
+        && let Ok(d) = std::env::var("KHANA_LIBRARY_DIR") {
         return Some(PathBuf::from(d));
     }
     if cfg!(shell) { Some(save_dir()) } else { None }
@@ -221,8 +248,8 @@ fn rhythm_pace(settings: &serde_json::Map<String, serde_json::Value>) -> f64 {
     let cp = settings.get("commaPause").and_then(|v| v.as_str()).unwrap_or("short");
     let sp = settings.get("sentencePause").and_then(|v| v.as_str()).unwrap_or("normal");
     match (cp, sp) {
-        ("tight", "short") => 1.10,
-        ("wide", "long") => 0.92,
+        ("tight" | "short", "short") => 1.10,
+        ("wide" | "long", "long") => 0.92,
         _ => 1.0,
     }
 }
@@ -232,8 +259,8 @@ fn rhythm_gaps(settings: &serde_json::Map<String, serde_json::Value>) -> f64 {
     let cp = settings.get("commaPause").and_then(|v| v.as_str()).unwrap_or("short");
     let sp = settings.get("sentencePause").and_then(|v| v.as_str()).unwrap_or("normal");
     match (cp, sp) {
-        ("tight", "short") => 0.5,
-        ("wide", "long") => 1.4,
+        ("tight" | "short", "short") => 0.5,
+        ("wide" | "long", "long") => 1.4,
         _ => 1.0,
     }
 }
@@ -305,6 +332,7 @@ fn default_settings() -> Map<String, Value> {
     m.insert("strongMark".into(), json!(false));
     m.insert("skipNoise".into(), json!(true));
     m.insert("poetryMode".into(), json!(false));
+    m.insert("announceEnd".into(), json!(true));
     m
 }
 
@@ -360,8 +388,9 @@ fn save_settings(new: &Map<String, Value>) -> Result<Map<String, Value>, String>
             Value::String(x) => x.clone(),
             other => other.to_string(),
         };
-        if !strip(w).is_empty() {
-            clean.insert(w.chars().take(60).collect(), Value::String(ps.chars().take(120).collect()));
+        let nw = crate::text::repair_default(w.trim().trim_matches(|c: char| "«»()[]{}،؛:.!?؟\"'-–—".contains(c)));
+        if !strip(&nw).is_empty() {
+            clean.insert(nw.chars().take(60).collect(), Value::String(ps.chars().take(120).collect()));
         }
     }
     s.insert("lexicon".into(), Value::Object(clean));
@@ -442,7 +471,7 @@ impl Speech {
             let v = all.iter().find(|v| v.id == voice_id).or(all.first()).ok_or("no voices")?;
             (v.id.to_string(), voice_path(v), v.tempo)
         };
-        let user_speed = speed.clamp(0.5, 2.0);
+        let user_speed = speed.clamp(0.5, 2.5);
         let speed = (user_speed * tempo).clamp(0.5, 2.5);
         let eng = self.engine()?;
         self.reading.fetch_add(1, Ordering::SeqCst);
@@ -458,7 +487,7 @@ impl Speech {
         let cleaned_in = if poetry { tts::speech_poetry(&cleaned_in) } else { cleaned_in };
         let text = tts::speech_clean(&cleaned_in);
         let text = if poetry { tts::speech_poetry(&text) } else { text };
-        let user_speed = (user_speed * rhythm_pace(&settings) * if poetry { 0.9 } else { 1.0 }).clamp(0.5, 2.0);
+        let user_speed = (user_speed * rhythm_pace(&settings) * if poetry { 0.9 } else { 1.0 }).clamp(0.5, 2.5);
         let speed = (speed * rhythm_pace(&settings) * if poetry { 0.9 } else { 1.0 }).clamp(0.5, 2.5);
         let mut pairs = lexicon_pairs(&settings);
         if let Some((w, sp)) = extra_lex {
@@ -521,7 +550,7 @@ impl Speech {
     }
 
     fn voice_spec(id: &str, wav: PathBuf, tempo: f64, speed: f64) -> (String, PathBuf, f64) {
-        let eff_speed = (speed.clamp(0.5, 2.0) * tempo).clamp(0.5, 2.5);
+        let eff_speed = (speed.clamp(0.5, 2.5) * tempo).clamp(0.5, 2.5);
         (id.to_string(), wav, eff_speed)
     }
 
@@ -598,16 +627,18 @@ impl Drop for Turn<'_> {
 
 
 fn make_my_voice(data: &[u8], ext: &str) -> Result<f64, String> {
-    let (keep, rate) = voice_sample(data, ext)?;
+    let (mut keep, rate) = voice_sample(data, ext)?;
     std::fs::create_dir_all(data_dir()).map_err(|e| e.to_string())?;
+    let secs = (keep.len() as f64 / rate as f64 * 10.0).round() / 10.0;
     let mut wav = audio::wav_bytes(&keep, rate as u32);
+    crate::ffi::wipe::f32s(&mut keep);
     let res = crate::vault::write_bytes(&my_voice(), &wav).map_err(|e| e.to_string());
     crate::ffi::wipe::bytes(&mut wav);
     res?;
     if let Ok(e) = speech().engine() {
         e.forget_pace("mine");
     }
-    Ok((keep.len() as f64 / rate as f64 * 10.0).round() / 10.0)
+    Ok(secs)
 }
 
 fn decode_16k(data: &[u8], ext: &str) -> Result<Vec<f32>, String> {
@@ -830,7 +861,6 @@ struct Mp3Req {
     chapters: Vec<crate::chapters::Chapter>,
 }
 
-/// The chapters found in each open book's printed contents, by document id: found once, they serve every export
 /// The vowel versions of the word in the pronunciation panel, as the reference voices say them,
 /// to tell which short vowels a reader said into the microphone (see vowels.rs).
 struct VowelRefs {
@@ -843,9 +873,9 @@ static VOWEL_REFS: Mutex<Option<Arc<VowelRefs>>> = Mutex::new(None);
 static VOWEL_MAKING: Mutex<()> = Mutex::new(());
 /// The word whose versions are wanted now: making them stops when the panel closes or moves on
 static VOWEL_WANTED: Mutex<String> = Mutex::new(String::new());
-/// The reference voices of the pronunciation microphone check: the reader's own voice and the woman's voice. (With four voices,
-/// the owner's three and voice 2, 44 of 60 test versions were right; with two voices, 39 of 60.)
-const VOWEL_VOICES: &[&str] = &["seda14", "seda2"];
+/// The reference voices of the pronunciation microphone check: our two native-Persian-prompted voices
+/// plus the two core voices so vowel contrast stays sharp across speakers.
+const VOWEL_VOICES: &[&str] = &["seda4", "seda5", "seda14", "seda2"];
 /// How much nearer the best version must be than the next before the app fills in the marks
 /// (right 96% of the time over 11 voices x 10 words), or offers them as a guess (about 79%)
 const VOWEL_SURE: f32 = 0.10;
@@ -869,9 +899,12 @@ fn vowel_refs(word: &str) -> Result<Arc<VowelRefs>, String> {
     let eng = speech().engine()?;
     let (versions, spellings) = {
         let _pg = speech().plan_lock.lock().unwrap();
-        eng.g2p.set_lexicon(&lexicon_pairs(&load_settings()));
+        // Compute base candidates without the user's possibly-broken override for `word`.
+        eng.g2p.set_lexicon(&[]);
         let of = |s: &str| eng.g2p.spelling_phonemes(s).ok().map(|p| p.replace(' ', "")).filter(|p| !p.is_empty());
-        let base = of(word).ok_or("این کلمه خوانده نمی‌شود.")?;
+        let base = eng.g2p.phonemise(word, false).ok().map(|p| p.replace(' ', "")).filter(|p| !p.is_empty())
+            .or_else(|| of(word))
+            .ok_or("این کلمه خوانده نمی‌شود.")?;
         let mut cands = crate::vowels::variants(&base);
         for alt in crate::readings::lookalikes::readings(word) {
             let a = alt.trim_end_matches('1').to_string();
@@ -890,11 +923,18 @@ fn vowel_refs(word: &str) -> Result<Arc<VowelRefs>, String> {
         }
         (versions, spellings)
     };
+    let installed = voices();
+    let ref_voices: Vec<&str> = VOWEL_VOICES.iter().copied().filter(|id| installed.iter().any(|v| v.id == *id)).collect();
+    let ref_voices: Vec<&str> = if ref_voices.is_empty() {
+        installed.first().map(|v| vec![v.id]).unwrap_or_default()
+    } else {
+        ref_voices
+    };
     let mut takes = Vec::new();
-    for voice in VOWEL_VOICES {
+    for voice in ref_voices {
         let mut row = Vec::new();
         for sp in &spellings {
-            let (a, rate) = speech().synthesize_with_lexicon(word, voice, 1.0, true, None, Some((word.to_string(), sp.clone())), ("", ""), &dropped)?;
+            let (a, rate) = speech().synthesize_with_lexicon(word, voice, 1.0, false, None, Some((word.to_string(), sp.clone())), ("", ""), &dropped)?;
             row.push(if rate == 24000 { audio::resample_poly(&a, 2, 3) } else { a });
         }
         takes.push(row);
@@ -914,7 +954,10 @@ fn vowels_heard(word: &str, pcm: &[i16]) -> Result<Value, String> {
     let (best, d) = crate::vowels::nearest(&a, &refs.takes);
     let mut sorted = d.clone();
     sorted.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
-    let margin = (sorted[1] - sorted[0]) / sorted[0].max(1e-3);
+    if !sorted[0].is_finite() || sorted[0] >= f32::MAX * 0.25 {
+        return Ok(json!({"silent": true}));
+    }
+    let margin = if sorted[1].is_finite() { (sorted[1] - sorted[0]) / sorted[0].max(1e-3) } else { VOWEL_SURE };
     Ok(json!({
         "spelling": refs.spellings[best],
         "sounds": crate::vowels::readable(&refs.versions[best]),
@@ -923,6 +966,7 @@ fn vowels_heard(word: &str, pcm: &[i16]) -> Result<Value, String> {
     }))
 }
 
+/// The chapters found in each open book's printed contents, by document id: found once, they serve every export.
 static BOOK_CHAPTERS: Mutex<Option<(String, Arc<Vec<crate::chapters::Chapter>>)>> = Mutex::new(None);
 
 fn book_chapters(d: &Arc<Document>) -> Arc<Vec<crate::chapters::Chapter>> {
@@ -973,7 +1017,8 @@ fn spoken_lines(d: &Arc<Document>, n: usize, paras: &[String], narrator: &str, o
     let (said, voice): (Vec<_>, VoiceLookup) = match whole {
         Some(cast) => {
             let of = cast.voices(&sexes);
-            (cast.page(n.saturating_sub(1), &before, &here), Box::new(move |who| of.get(who).copied()))
+            let lines = cast.page(n.saturating_sub(1), &before, &here);
+            (lines, Box::new(move |who| of.get(who).copied().or_else(|| cast.voice_by_name(who, &sexes))))
         }
         // (a scan or a translation: only these pages are known)
         None => {
@@ -1157,7 +1202,7 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
     *job.path.lock().unwrap() = Some(path.clone());
     let _awake = crate::platform::awake(c"Ketab Khan is saving an MP3");
     let res = (|| -> Result<(), String> {
-        let cancel = || job.cancelled.load(Ordering::SeqCst);
+        let cancel = || job.cancelled.load(Ordering::SeqCst) || crate::vault::is_locked();
         *job.total_chars.lock().unwrap() = (r.last - r.first + 1).saturating_mul(1000).max(1);
         let mut voice_specs: Vec<(String, PathBuf, f64)> = Vec::new();
         if !r.voices.is_empty() && !r.cast {
@@ -1182,7 +1227,7 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
         let cast_ids: Vec<String> = if r.cast { voice_specs.iter().map(|s| s.0.clone()).collect() } else { Vec::new() };
         let gap_scale = rhythm_gaps(&load_settings());
         let pace = rhythm_pace(&load_settings());
-        let user_speed = (r.speed.clamp(0.5, 2.0) * pace).clamp(0.5, 2.0);
+        let user_speed = (r.speed.clamp(0.5, 2.5) * pace).clamp(0.5, 2.5);
         for spec in voice_specs.iter_mut() {
             spec.2 = (spec.2 * pace).clamp(0.5, 2.5);
         }
@@ -1197,9 +1242,10 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
         // When each page's sound begins in the file, for the chapter marks
         let mut page_start: std::collections::BTreeMap<usize, f64> = std::collections::BTreeMap::new();
         let eng = speech().engine()?;
-        let (pause_scale, skip_noise) = {
+        let (pause_scale, skip_noise, export_lex) = {
             let _pg = speech().plan_lock.lock().unwrap();
             let settings = load_settings();
+            crate::translate::set_accurate(settings.get("trQuality").and_then(|v| v.as_str()) == Some("accurate"));
             let pairs = lexicon_pairs(&settings);
             eng.g2p.set_lexicon(&pairs);
             eng.natural.store(settings.get("naturalTone").and_then(|v| v.as_bool()).unwrap_or(true), Ordering::Relaxed);
@@ -1213,7 +1259,7 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
                 Some("xlong") => 2.6,
                 _ => 1.0,
             };
-            (p_scale, skip_noise)
+            (p_scale, skip_noise, pairs)
         };
         let mut out = std::io::BufWriter::new(std::fs::File::create(&path).map_err(|e| e.to_string())?);
         use std::io::{Seek, SeekFrom, Write};
@@ -1327,7 +1373,7 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
                                 }) + if cast.get(at).is_some_and(|g| !g.opens) { " " } else { "" }
                             } else { page_groups[..at].join("\n") };
                             let _pg = speech().plan_lock.lock().unwrap();
-                            eng_ref.g2p.set_lexicon(&lexicon_pairs(&load_settings()));
+                            eng_ref.g2p.set_lexicon(&export_lex);
                             eng_ref.plan_text_near(&cleaned, crate::tense::tail(&before), page_groups.get(at + 1).map_or("", |s| s.as_str()))
                         };
                         for (gap, _, _) in &mut sentences { *gap *= pause_scale; }
@@ -1397,10 +1443,15 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
                         if cancel_ref() || abort_ref.load(Ordering::Relaxed) { return Ok(true); }
                         let step = match pstep {
                             PlannedStep::PageDone(done) => ExportStep::PageDone(done),
-                            PlannedStep::Batch { sentences, done_chars, voice_idx, gap } => {
+                            PlannedStep::Batch { mut sentences, done_chars, voice_idx, gap } => {
                                 tts::wait_for_power(cancel_ref);
                                 if cancel_ref() || abort_ref.load(Ordering::Relaxed) { return Ok(true); }
                                 let (vid, vwav, vspeed) = &voice_specs_ref[voice_idx % voice_specs_ref.len()];
+                                // Keep inter-sentence pauses governed by user_speed rather than per-voice tempo calibration.
+                                let gap_ratio = *vspeed / user_speed;
+                                if (gap_ratio - 1.0).abs() > 1e-4 {
+                                    for (sgap, _, _) in sentences.iter_mut().skip(1) { *sgap *= gap_ratio; }
+                                }
                                 let (mut pcm, rate) = match speech().synthesize_export_planned(eng_ref, &sentences, vid.as_str(), vwav.as_path(), *vspeed, export_speech, cancel_ref) {
                                     Ok(audio) => audio,
                                     Err(_) if cancel_ref() => {
@@ -1517,6 +1568,7 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
         out.flush().map_err(|e| e.to_string())?;
         drop(out);
         let _publication = job.publication.lock().unwrap();
+        if crate::vault::is_locked() { return Err("cancelled".into()); }
         if cancel() && (!job.keep_partial.load(Ordering::SeqCst) || job.discard_partial.load(Ordering::SeqCst)) { return Err("cancelled".into()); }
         let partial = partial || cancel();
         let mut from = path.clone();
@@ -1533,12 +1585,8 @@ fn run_job(job: Arc<Job>, r: Mp3Req) {
             let name = std::path::Path::new(&job.filename);
             format!("{} - ناقص.{}", name.file_stem().unwrap_or_default().to_string_lossy(), name.extension().unwrap_or_default().to_string_lossy())
         } else { job.filename.clone() };
-        let saved = unique_path(save_dir().join(filename));
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
         let mut source = std::fs::File::open(&from).map_err(|e| e.to_string())?;
-        let mut destination = options.open(&saved).map_err(|e| e.to_string())?;
+        let (saved, mut destination) = create_unique_export(save_dir().join(filename))?;
         // Each chapter starts where the sound of its first page with words starts
         let marks: Vec<(u32, String)> = chapters.iter().filter_map(|c| {
             page_start.range(c.page..).next().map(|(_, &t)| ((t * 1000.0) as u32, c.title.clone()))
@@ -1605,6 +1653,7 @@ fn fa_digits(n: usize) -> String {
     n.to_string().chars().map(|d| char::from_u32('۰' as u32 + d.to_digit(10).unwrap_or(0)).unwrap_or(d)).collect()
 }
 
+#[cfg(not(target_os = "android"))]
 static VAZIRMATN: &[u8] = include_bytes!("../web/Vazirmatn.woff2");
 
 fn run_pdf_job(job: Arc<Job>, doc: Arc<Document>, first: usize, last: usize, opts: Opts) {
@@ -1612,18 +1661,29 @@ fn run_pdf_job(job: Arc<Job>, doc: Arc<Document>, first: usize, last: usize, opt
     let _ends = EndsOnPanic(job.clone());
     let _awake = crate::platform::awake(c"Ketab Khan is saving a translated PDF");
     let res = (|| -> Result<(), String> {
+        let stopped = || job.cancelled.load(Ordering::SeqCst) || crate::vault::is_locked();
+        crate::translate::set_accurate(load_settings().get("trQuality").and_then(|v| v.as_str()) == Some("accurate"));
         *job.total_chars.lock().unwrap() = last + 1 - first;
         let title = doc.spoken_title(opts);
         let sub = format!("ترجمه\u{200c}ی ماشینی (روی همین دستگاه) از «{}»، صفحه\u{200c}های {} تا {}", doc.name, fa_digits(first), fa_digits(last));
         let mut pages: Vec<(String, Vec<String>)> = Vec::new();
+        let mut partial = false;
         for n in first..=last {
-            if job.cancelled.load(Ordering::SeqCst) {
+            if stopped() {
+                if !crate::vault::is_locked() && job.keep_partial.load(Ordering::SeqCst) && !job.discard_partial.load(Ordering::SeqCst) && !pages.is_empty() {
+                    partial = true;
+                    break;
+                }
                 return Err("cancelled".into());
             }
             job.current_page.store(n, Ordering::Relaxed);
-            tts::wait_for_power(&|| job.cancelled.load(Ordering::SeqCst));
+            tts::wait_for_power(&stopped);
             tts::cool_down();
-            if !doc.wait_for_picture(n, &|| job.cancelled.load(Ordering::SeqCst)) {
+            if !doc.wait_for_picture(n, &stopped) {
+                if !crate::vault::is_locked() && job.keep_partial.load(Ordering::SeqCst) && !job.discard_partial.load(Ordering::SeqCst) && !pages.is_empty() {
+                    partial = true;
+                    break;
+                }
                 return Err("cancelled".into());
             }
             let paras: Vec<String> = doc.page_text(n, opts).into_iter().filter(|p| p != crate::doc::PICTURE_PAGE).collect();
@@ -1640,7 +1700,7 @@ fn run_pdf_job(job: Arc<Job>, doc: Arc<Document>, first: usize, last: usize, opt
             blocks.push(Block::Heading(head));
             blocks.extend(paras.iter().map(|p| Block::Paragraph(p)));
         }
-        if last >= doc.n_pages {
+        if !partial && last >= doc.n_pages {
             blocks.push(Block::Paragraph(END_WORD));
         }
         #[cfg(not(target_os = "android"))]
@@ -1648,10 +1708,15 @@ fn run_pdf_job(job: Arc<Job>, doc: Arc<Document>, first: usize, last: usize, opt
         #[cfg(target_os = "android")]
         let font: Vec<u8> = Vec::new();
         let _publication = job.publication.lock().unwrap();
-        if job.cancelled.load(Ordering::SeqCst) {
+        if crate::vault::is_locked() || (stopped() && (!job.keep_partial.load(Ordering::SeqCst) || job.discard_partial.load(Ordering::SeqCst))) {
             return Err("cancelled".into());
         }
-        let (saved, mut file) = create_unique_export(save_dir().join(&job.filename))?;
+        let partial = partial || stopped();
+        let filename = if partial {
+            let name = std::path::Path::new(&job.filename);
+            format!("{} - ناقص.pdf", name.file_stem().unwrap_or_default().to_string_lossy())
+        } else { job.filename.clone() };
+        let (saved, mut file) = create_unique_export(save_dir().join(&filename))?;
         if let Err(e) = crate::platform::farsi_pdf(&blocks, &font, &mut file) {
             drop(file);
             crate::private_fs::wipe_and_remove(&saved);
@@ -1659,6 +1724,7 @@ fn run_pdf_job(job: Arc<Job>, doc: Arc<Document>, first: usize, last: usize, opt
         }
         crate::platform::saved(&saved, "pdf");
         *job.saved.lock().unwrap() = Some(saved);
+        if partial { return Err("cancelled".into()); }
         Ok(())
     })();
     job.finish(res);
@@ -1668,41 +1734,59 @@ fn run_epub_job(job: Arc<Job>, doc: Arc<Document>, first: usize, last: usize, op
     let _ends = EndsOnPanic(job.clone());
     let _awake = crate::platform::awake(c"Ketab Khan is saving an EPUB");
     let res = (|| -> Result<(), String> {
+        let stopped = || job.cancelled.load(Ordering::SeqCst) || crate::vault::is_locked();
+        crate::translate::set_accurate(load_settings().get("trQuality").and_then(|v| v.as_str()) == Some("accurate"));
         *job.total_chars.lock().unwrap() = last + 1 - first;
         let title = doc.spoken_title(opts);
+        let rtl = (opts.translate && doc.can_translate()) || matches!(doc.lang(), "fa" | "azb");
+        let lang = if opts.translate && doc.can_translate() { "fa" } else { doc.lang() };
         let mut pages: Vec<(String, Vec<String>)> = Vec::new();
+        let mut partial = false;
         for n in first..=last {
-            if job.cancelled.load(Ordering::SeqCst) {
+            if stopped() {
+                if !crate::vault::is_locked() && job.keep_partial.load(Ordering::SeqCst) && !job.discard_partial.load(Ordering::SeqCst) && !pages.is_empty() {
+                    partial = true;
+                    break;
+                }
                 return Err("cancelled".into());
             }
             job.current_page.store(n, Ordering::Relaxed);
-            tts::wait_for_power(&|| job.cancelled.load(Ordering::SeqCst));
+            tts::wait_for_power(&stopped);
             tts::cool_down();
-            if !doc.wait_for_picture(n, &|| job.cancelled.load(Ordering::SeqCst)) {
+            if !doc.wait_for_picture(n, &stopped) {
+                if !crate::vault::is_locked() && job.keep_partial.load(Ordering::SeqCst) && !job.discard_partial.load(Ordering::SeqCst) && !pages.is_empty() {
+                    partial = true;
+                    break;
+                }
                 return Err("cancelled".into());
             }
             let paras: Vec<String> = doc.page_text(n, opts).into_iter().filter(|p| p != crate::doc::PICTURE_PAGE).collect();
             if !paras.is_empty() {
-                pages.push((format!("صفحه {}", fa_digits(n)), paras));
+                let heading = if rtl { format!("صفحه {}", fa_digits(n)) } else { format!("Page {n}") };
+                pages.push((heading, paras));
             }
             *job.done_chars.lock().unwrap() = n + 1 - first;
         }
         if pages.is_empty() {
             return Err("در این صفحه\u{200c}ها متنی نیست.".into());
         }
-        let rtl = (opts.translate && doc.can_translate()) || matches!(doc.lang(), "fa" | "azb");
-        let lang = if rtl { "fa" } else { doc.lang() };
         let _publication = job.publication.lock().unwrap();
-        if job.cancelled.load(Ordering::SeqCst) {
+        if crate::vault::is_locked() || (stopped() && (!job.keep_partial.load(Ordering::SeqCst) || job.discard_partial.load(Ordering::SeqCst))) {
             return Err("cancelled".into());
         }
-        let (saved, file) = create_unique_export(save_dir().join(&job.filename))?;
+        let partial = partial || stopped();
+        let filename = if partial {
+            let name = std::path::Path::new(&job.filename);
+            format!("{} - ناقص.epub", name.file_stem().unwrap_or_default().to_string_lossy())
+        } else { job.filename.clone() };
+        let (saved, file) = create_unique_export(save_dir().join(&filename))?;
         if let Err(e) = crate::ebook::write_epub(&title, lang, rtl, &pages, file) {
             crate::private_fs::wipe_and_remove(&saved);
             return Err(e);
         }
         crate::platform::saved(&saved, "epub");
         *job.saved.lock().unwrap() = Some(saved);
+        if partial { return Err("cancelled".into()); }
         Ok(())
     })();
     job.finish(res);
@@ -1729,13 +1813,12 @@ const FRAME_CONNECT: &str = "https://khana-pdf.invalid/pdfjs/ https://khana-pdf.
 const FRAME_ANCESTOR: &str = "'none'";
 #[cfg(not(any(target_os = "android", windows)))]
 const FRAME_CONNECT: &str = "khana:";
-#[cfg(target_os = "android")]
-const INDEX_FRAME_SRC: &str = "'none'";
 
 pub const FALLBACK_CSP: &str = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 pub const LOCKED_POWERS: &str = "accelerometer=(), ambient-light-sensor=(), attribution-reporting=(), autoplay=(), battery=(), bluetooth=(), browsing-topics=(), camera=(), clipboard-read=(), clipboard-write=(), compute-pressure=(), display-capture=(), document-domain=(), encrypted-media=(), fullscreen=(), gamepad=(), geolocation=(), gyroscope=(), hid=(), identity-credentials-get=(), idle-detection=(), interest-cohort=(), keyboard-map=(), local-fonts=(), magnetometer=(), microphone=(), midi=(), otp-credentials=(), payment=(), picture-in-picture=(), private-aggregation=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), speaker-selection=(), storage-access=(), sync-xhr=(), usb=(), web-share=(), window-management=(), xr-spatial-tracking=()";
 
+#[cfg(not(target_os = "android"))]
 const PAGE_PERMISSIONS: &str = "accelerometer=(), ambient-light-sensor=(), attribution-reporting=(), autoplay=(self), battery=(), bluetooth=(), browsing-topics=(), camera=(), clipboard-read=(), clipboard-write=(self), compute-pressure=(), display-capture=(), document-domain=(), encrypted-media=(), fullscreen=(), gamepad=(), geolocation=(), gyroscope=(), hid=(), identity-credentials-get=(), idle-detection=(), interest-cohort=(), keyboard-map=(), local-fonts=(), magnetometer=(), microphone=(self), midi=(), otp-credentials=(), payment=(), picture-in-picture=(), private-aggregation=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), speaker-selection=(), storage-access=(), sync-xhr=(), usb=(), web-share=(), window-management=(), xr-spatial-tracking=()";
 
 pub struct Reply {
@@ -1761,7 +1844,7 @@ fn bad<E: ToString>(e: E) -> ApiError {
     ApiError::Bad(e.to_string())
 }
 
-const LOCK_OK: &[&str] = &["lock_status_get", "unlock_post", "lock_upgrade_post", "lock_now_post", "forget_post", "close_post", "heat_post", "power_post"];
+const LOCK_OK: &[&str] = &["lock_status_get", "unlock_post", "lock_upgrade_post", "lock_now_post", "forget_post", "close_post", "heat_post", "power_post", "trim_memory_post"];
 
 fn take_text(b: &mut Map<String, Value>, key: &str) -> String {
     match b.remove(key) {
@@ -1776,7 +1859,7 @@ fn lock_status_json(s: &crate::lock::Status) -> Value {
 }
 
 fn lock_refusal(e: crate::lock::LockError) -> Reply {
-    Reply { status: e.status(), ..reply_json(&json!({"error": e.message()})) }
+    Reply { status: e.status(), ..reply_json(&json!({"error": e.message(), "wait": e.wait()})) }
 }
 
 pub struct App {
@@ -1879,7 +1962,54 @@ impl App {
         Opts { reversed: tf(q, "rev", b("reversed")), persian_yeh: tf(q, "yeh", b("persianYeh")), translate: tf(q, "tr", b("translate")) }
     }
 
+    fn cancel_pdfjs_jobs(&self, doc_id: &str) {
+        let jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        for j in jobs.values() {
+            if j.doc_id == doc_id {
+                j.cancelled.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
+    fn replace_doc(&self, next: Arc<Document>) {
+        if let Some(prev) = self.docs.lock().unwrap_or_else(|e| e.into_inner()).replace(next) {
+            prev.mark_closed();
+            if prev.pdfjs {
+                self.cancel_pdfjs_jobs(&prev.id);
+            }
+        }
+    }
+
     fn purge_on_lock(&self) {
+        TTS_GEN.fetch_add(1, Ordering::SeqCst);
+        tts::wake_waiters();
+        speech().wake_waiters();
+        self.opened.clear();
+        if cfg!(shell)
+            && let Some(prev) = self.docs.lock().unwrap_or_else(|e| e.into_inner()).take()
+        {
+            prev.mark_closed();
+            if prev.pdfjs {
+                self.cancel_pdfjs_jobs(&prev.id);
+            }
+        }
+        {
+            let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+            for j in jobs.values() {
+                let _publication = j.publication.lock().unwrap_or_else(|e| e.into_inner());
+                j.discard_partial.store(true, Ordering::SeqCst);
+                j.cancelled.store(true, Ordering::SeqCst);
+                j.cleanup();
+            }
+            jobs.clear();
+        }
+        *BOOK_CAST.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        if let Some((mut id, mut ch)) = BOOK_CHAPTERS.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            crate::ffi::wipe::string(&mut id);
+            if let Some(list) = Arc::get_mut(&mut ch) {
+                for c in list.iter_mut() { crate::ffi::wipe::string(&mut c.title); }
+            }
+        }
         if let Some(eng) = speech().engine.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             eng.g2p.clear_all();
             eng.clear_voice_memo();
@@ -1890,6 +2020,8 @@ impl App {
         crate::vocab::clear_english_ph();
         crate::translate::clear_session();
         crate::asr::clear();
+        wipe_transient_exports();
+        crate::ffi::purge_allocator();
     }
 
     pub fn lock_now_and_purge(&self) {
@@ -1920,6 +2052,7 @@ impl App {
 
     pub fn handle(&self, method: &str, path: &str, qs: &str, token: Option<&str>, body: &[u8], web: &Path) -> Reply {
         let q = query(qs);
+        #[cfg(not(target_os = "android"))]
         if method == "GET" && (path == "/" || path == "/index.html") {
             let html = std::fs::read_to_string(web.join("index.html")).unwrap_or_default().replace("__KHANA_TOKEN__", &self.token);
             return Reply {
@@ -1943,7 +2076,7 @@ impl App {
                 Some("html") => "text/html; charset=utf-8",
                 _ => "application/octet-stream",
             };
-            let mut headers = vec![("Access-Control-Allow-Origin".to_string(), "*".to_string())];
+            let mut headers = Vec::new();
             if ctype.starts_with("text/html") {
                 headers.push(("Content-Security-Policy".into(),
                     format!("default-src 'none'; script-src {o} blob:; worker-src {o} blob:; connect-src {c}; img-src {o} blob:; \
@@ -1954,6 +2087,7 @@ impl App {
             }
             return Reply { status: 200, ctype, body, headers };
         }
+        #[cfg(not(target_os = "android"))]
         if method == "GET" && (path == "/app.js" || path == "/lock.js" || path == "/listening.js" || path == "/app.css") {
             let ctype = if path.ends_with(".js") { "text/javascript; charset=utf-8" } else { "text/css; charset=utf-8" };
             return match std::fs::read(web.join(&path[1..])) {
@@ -1962,6 +2096,7 @@ impl App {
             };
         }
         // the books that come with the app (web/books), opened from the shelf on the start page
+        #[cfg(not(target_os = "android"))]
         if method == "GET" && path.starts_with("/books/") {
             let found = fullmatch(r"/books/[a-z]+-[0-9]{2}\.pdf", path).then(|| std::fs::read(web.join(&path[1..])).ok()).flatten();
             return match found {
@@ -1969,9 +2104,11 @@ impl App {
                 None => Reply { status: 404, ctype: "text/plain", body: Vec::new(), headers: Vec::new() },
             };
         }
+        #[cfg(not(target_os = "android"))]
         if method == "GET" && path == "/Vazirmatn.woff2" {
             return Reply { status: 200, ctype: "font/woff2", body: VAZIRMATN.to_vec(), headers: Vec::new() };
         }
+        #[cfg(not(target_os = "android"))]
         if method == "GET" {
             let (file, ctype) = match path {
                 "/welcome-illustrated-clean.jpg" => ("welcome-illustrated-clean.jpg", "image/jpeg"),
@@ -1995,12 +2132,14 @@ impl App {
                 };
             }
         }
+        #[cfg(not(target_os = "android"))]
         if method == "GET" && path == "/NotoNaskhArabic-Regular.ttf" {
             return match std::fs::read(web.join("NotoNaskhArabic-Regular.ttf")) {
                 Ok(body) => Reply { status: 200, ctype: "font/ttf", body, headers: Vec::new() },
                 Err(_) => Reply { status: 404, ctype: "text/plain", body: Vec::new(), headers: Vec::new() },
             };
         }
+        #[cfg(not(target_os = "android"))]
         if method == "GET" && path == "/NotoNaskhArabic-Bold.ttf" {
             return match std::fs::read(web.join("NotoNaskhArabic-Bold.ttf")) {
                 Ok(body) => Reply { status: 200, ctype: "font/ttf", body, headers: Vec::new() },
@@ -2180,28 +2319,15 @@ impl App {
             }
             "forget_post" => {
                 let _switching = crate::vault::switching();
-                *self.docs.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                *BOOK_CAST.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                if let Some((mut id, mut ch)) = BOOK_CHAPTERS.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                    crate::ffi::wipe::string(&mut id);
-                    if let Some(list) = Arc::get_mut(&mut ch) {
-                        for c in list.iter_mut() { crate::ffi::wipe::string(&mut c.title); }
+                if let Some(prev) = self.docs.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    prev.mark_closed();
+                    if prev.pdfjs {
+                        self.cancel_pdfjs_jobs(&prev.id);
                     }
                 }
-                self.opened.clear();
                 self.purge_on_lock();
                 if let Some(eng) = speech().engine.lock().unwrap().as_ref() {
                     eng.clear_stats();
-                }
-                {
-                    let mut jobs = self.jobs.lock().unwrap();
-                    for j in jobs.values() {
-                        let _publication = j.publication.lock().unwrap();
-                        j.discard_partial.store(true, Ordering::SeqCst);
-                        j.cancelled.store(true, Ordering::SeqCst);
-                        j.cleanup();
-                    }
-                    jobs.clear();
                 }
                 let edits_dir = data_dir().join("edits");
                 if let Ok(d) = std::fs::read_dir(&edits_dir) {
@@ -2233,11 +2359,26 @@ impl App {
                 }
                 sweep_temp(true);
                 self.lock.erase();
+                crate::ffi::purge_allocator();
+                Ok(reply_json(&json!({"ok": true})))
+            }
+            "trim_memory_post" => {
+                if let Some(eng) = speech().engine.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                    eng.g2p.clear_caches();
+                }
+                crate::vocab::clear_english_ph();
+                crate::translate::clear_session();
+                crate::asr::clear();
+                crate::ffi::purge_allocator();
                 Ok(reply_json(&json!({"ok": true})))
             }
             "close_post" => {
                 // (the book it names, or whichever is open: coming late, it must not take the book opened after that one)
                 if let Some(closed) = self.docs.lock().unwrap().take_if(|d| q.get("doc").is_none_or(|id| *id == d.id)) {
+                    closed.mark_closed();
+                    if closed.pdfjs {
+                        self.cancel_pdfjs_jobs(&closed.id);
+                    }
                     // (its characters and chapters are forgotten with it)
                     BOOK_CAST.lock().unwrap_or_else(|e| e.into_inner()).take_if(|c| c.0 == closed.id);
                     if let Some((mut id, mut ch)) = BOOK_CHAPTERS.lock().unwrap_or_else(|e| e.into_inner()).take_if(|c| c.0 == closed.id) {
@@ -2252,6 +2393,7 @@ impl App {
                 }
                 crate::vocab::clear_english_ph();
                 crate::translate::clear_session();
+                crate::ffi::purge_allocator();
                 Ok(reply_json(&json!({"ok": true})))
             }
             // the file another program handed over (src/opened.rs): the page takes what waits, it cannot name a path
@@ -2274,7 +2416,7 @@ impl App {
                 };
                 crate::vocab::set_finglish(finglish);
                 crate::vocab::set_source_lang(if finglish { "fa" } else { d.lang() });
-                *self.docs.lock().unwrap() = Some(d.clone());
+                self.replace_doc(d.clone());
                 Ok(reply_json(&doc_info(&d)))
             }
             "ocr_image_post" => {
@@ -2312,7 +2454,7 @@ impl App {
                 let d = crate::doc::open_pages(&name, pages, self.engines.clone());
                 crate::vocab::set_finglish(false);
                 crate::vocab::set_source_lang(d.lang());
-                *self.docs.lock().unwrap() = Some(d.clone());
+                self.replace_doc(d.clone());
                 Ok(reply_json(&doc_info(&d)))
             }
             "open_layout_post" => {
@@ -2343,7 +2485,7 @@ impl App {
                 };
                 crate::vocab::set_finglish(false);
                 crate::vocab::set_source_lang(d.lang());
-                *self.docs.lock().unwrap() = Some(d.clone());
+                self.replace_doc(d.clone());
                 Ok(reply_json(&doc_info(&d)))
             }
             "page_picture_post" => {
@@ -2442,7 +2584,10 @@ impl App {
                     if let Some(dir) = f.parent() {
                         let _ = std::fs::create_dir_all(dir);
                     }
-                    crate::vault::write_bytes(&f, json!({"words": words}).to_string().as_bytes()).map_err(|e| ApiError::Internal(e.to_string()))?;
+                    let mut payload = json!({"words": words}).to_string();
+                    let wr = crate::vault::write_bytes(&f, payload.as_bytes()).map_err(|e| ApiError::Internal(e.to_string()));
+                    crate::ffi::wipe::string(&mut payload);
+                    wr?;
                 }
                 Ok(reply_json(&json!({"ok": true})))
             }
@@ -2513,7 +2658,7 @@ impl App {
                 if body.len() < 3200 || body.len() > 60 * 16000 * 2 || !body.len().is_multiple_of(2) {
                     return Err(bad("صدای ضبط‌شده درست نیست."));
                 }
-                let pcm: Vec<i16> = body.as_chunks::<2>().0.iter().map(|&b| i16::from_le_bytes(b)).collect();
+                let mut pcm: Vec<i16> = body.as_chunks::<2>().0.iter().map(|&b| i16::from_le_bytes(b)).collect();
                 let mode = q.get("mode").map(|m| m.as_str()).unwrap_or("free");
                 let phrases = |l: &[&str]| -> Vec<String> { l.iter().map(|x| x.to_string()).chain(["[unk]".to_string()]).collect() };
                 let grammar: Option<Vec<String>> = match mode {
@@ -2536,17 +2681,6 @@ impl App {
                         Some(ws.into_iter().chain(["[unk]".to_string()]).collect())
                     }
                     "yes" => Some(phrases(&["بله","آره", "درست", "درست است", "تایید", "باشه", "خیر", "نه", "لغو", "نادرست", "غلط"])),
-                    "page" => {
-                        let d = self.doc(q)?;
-                        let mut g = phrases(&["صفحه بعد", "صفحه بعدی", "بعدی", "بعد", "صفحه قبل", "صفحه قبلی", "قبلی", "قبل", "اول", "صفحه اول", "آخر", "صفحه آخر", "شکل بعد", "شکل بعدی", "شکل قبل", "شکل قبلی", "تصویر بعدی", "تصویر قبلی"]);
-                        for n in 1..=d.n_pages.min(3000) {
-                            let w = crate::normfa::number_to_words(n as u64);
-                            g.push(format!("صفحه {w}"));
-                            g.push(format!("برو صفحه {w}"));
-                            g.push(w);
-                        }
-                        Some(g)
-                    }
                     "book" => {
                         let d = self.doc(q)?;
                         let st = d.st.lock().unwrap();
@@ -2577,13 +2711,6 @@ impl App {
                         text = free;
                     }
                 }
-                let go = if mode == "page" {
-                    let d = self.doc(q)?;
-                    let t = text.replace("برو", " ").replace("صفحه", " ").replace("[unk]", " ");
-                    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-                    if (t.contains("شکل") || t.contains("تصویر")) && t.contains("بعد") { json!("fnext") } else if (t.contains("شکل") || t.contains("تصویر")) && t.contains("قبل") { json!("fprev") } else if t.contains("بعد") { json!("next") } else if t.contains("قبل") { json!("prev") } else if t == "اول" { json!(1) } else if t == "آخر" { json!(d.n_pages) }
-                    else { (1..=d.n_pages.min(3000)).find(|n| crate::normfa::number_to_words(*n as u64) == t).map(|n| json!(n)).unwrap_or(Value::Null) }
-                } else { Value::Null };
                 let cmd = if mode == "cmd" { crate::voice::command_word(&text) } else { None };
                 // the pronunciation panel's word, said again: which short vowels (the recogniser writes none)
                 let letters = |t: &str| -> String { t.chars().filter(|c| c.is_alphabetic() && !('\u{064b}'..='\u{0655}').contains(c)).map(|c| match c { 'ي' => 'ی', 'ك' => 'ک', 'ة' => 'ه', c => c }).collect() };
@@ -2598,7 +2725,9 @@ impl App {
                         vowels_heard(&w, &pcm).unwrap_or(Value::Null),
                     _ => Value::Null,
                 };
-                Ok(reply_json(&json!({"text": text, "go": go, "cmd": cmd, "yes": crate::voice::is_yes(&text), "vowels": vowels})))
+                pcm.fill(0);
+                std::sync::atomic::compiler_fence(Ordering::SeqCst);
+                Ok(reply_json(&json!({"text": text, "cmd": cmd, "yes": crate::voice::is_yes(&text), "vowels": vowels})))
             }
             "stt_start_post" => {
                 if !crate::stt::available() {
@@ -2706,7 +2835,7 @@ impl App {
                     .and_then(|v| v.as_array())
                     .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).take(12).collect())
                     .unwrap_or_default();
-                let speed = num("speed", s["speed"].as_f64().unwrap_or(1.0)).clamp(0.5, 2.0);
+                let speed = num("speed", s["speed"].as_f64().unwrap_or(1.0)).clamp(0.5, 2.5);
                 let bitrate = (num("bitrate", s["bitrate"].as_f64().unwrap_or(64.0)) as i64).clamp(32, 320) as u32;
                 let opts = Opts { reversed: flag("reversed"), persian_yeh: flag("persianYeh"), translate: flag("translate") };
                 let stem = output_stem(std::path::Path::new(&d.name));
@@ -2726,7 +2855,7 @@ impl App {
                                 let end_word = req.get("endWord").and_then(|v| v.as_bool()).unwrap_or(last == d.n_pages && !d.is_typed.load(Ordering::Relaxed));
                 let poetry = req.get("poetry").and_then(|v| v.as_bool()).unwrap_or(false);
                 // Verse is recited a little slower than prose.
-                let speed = if poetry { (speed * 0.9).clamp(0.5, 2.0) } else { speed };
+                let speed = if poetry { (speed * 0.9).clamp(0.5, 2.5) } else { speed };
                 let chapter_marks = req.get("chapterMarks").and_then(|v| v.as_bool()).unwrap_or(true);
                 let mut chapters: Vec<crate::chapters::Chapter> = req.get("chapters").and_then(|v| v.as_array()).map(|a| a.iter().take(255).filter_map(|c| {
                     let page = c.get("page")?.as_u64()? as usize;
@@ -2753,6 +2882,9 @@ impl App {
                         _ => return Err(ApiError::NotFound("سند پیدا نشد. فایل را دوباره باز کنید.".into())),
                     };
                     if !d.can_translate() {
+                        if d.lang() != "fa" {
+                            return Err(bad("این نسخه بدون مدل ترجمه ساخته شده است."));
+                        }
                         return Err(bad("این سند فارسی است و ترجمه لازم ندارد."));
                     }
                     let num = |k: &str, dflt: usize| req.get(k).and_then(|v| v.as_f64()).map(|x| x.max(0.0) as usize).unwrap_or(dflt);
@@ -2850,8 +2982,10 @@ impl App {
                     return Err(bad("این کتاب برای نگه داشتن در برنامه خیلی بزرگ است."));
                 }
                 let dir = copies_dir(q);
-                let others: u64 = std::fs::read_dir(&dir).map(|d| d.flatten().filter(|e| e.file_name() != key).filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum()).unwrap_or(0);
-                if others + body.len() as u64 > COPIES_MAX {
+                let others: u64 = std::fs::read_dir(&dir)
+                    .map(|d| d.flatten().filter(|e| e.file_name() != key).filter_map(|e| e.metadata().ok()).fold(0u64, |acc, m| acc.saturating_add(m.len())))
+                    .unwrap_or(0);
+                if others.saturating_add(body.len() as u64) > COPIES_MAX {
                     return Err(bad("برای نسخه‌ی این کتاب جا نیست: کتاب‌های این فهرست روی هم بیشتر از ۱ گیگابایت می‌شوند. اول یکی را بردارید."));
                 }
                 crate::vault::write_bytes(&dir.join(key), body).map_err(|e| ApiError::Internal(e.to_string()))?;
@@ -2878,7 +3012,11 @@ impl App {
             }
             "marks_get" => {
                 let f = marks_file(q.get("key").map(|s| s.as_str()).unwrap_or("")).ok_or_else(|| bad("کتاب شناخته نشد."))?;
-                let marks = crate::vault::read_bytes(&f).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).map(|v| clean_marks(&v)).unwrap_or_default();
+                let marks = crate::vault::read_bytes(&f).ok().and_then(|mut b| {
+                    let parsed = serde_json::from_slice::<Value>(&b).ok();
+                    crate::ffi::wipe::bytes(&mut b);
+                    parsed
+                }).map(|v| clean_marks(&v)).unwrap_or_default();
                 Ok(reply_json(&json!({"marks": marks})))
             }
             "marks_post" => {
@@ -2890,7 +3028,10 @@ impl App {
                     if let Some(dir) = f.parent() {
                         let _ = std::fs::create_dir_all(dir);
                     }
-                    crate::vault::write_bytes(&f, json!({"marks": marks}).to_string().as_bytes()).map_err(|e| ApiError::Internal(e.to_string()))?;
+                    let mut payload = json!({"marks": marks}).to_string();
+                    let wr = crate::vault::write_bytes(&f, payload.as_bytes()).map_err(|e| ApiError::Internal(e.to_string()));
+                    crate::ffi::wipe::string(&mut payload);
+                    wr?;
                 }
                 Ok(reply_json(&json!({"ok": true})))
             }
@@ -2909,10 +3050,15 @@ impl App {
                 let lex = s.get("lexicon").cloned().unwrap_or_else(|| json!({}));
                 let mut payload = serde_json::to_vec_pretty(&json!({"lexicon": lex})).map_err(|e| ApiError::Internal(e.to_string()))?;
                 std::fs::create_dir_all(save_dir()).map_err(|e| ApiError::Internal(e.to_string()))?;
-                let p = unique_path(save_dir().join("khana-lexicon.json"));
-                let wr = crate::private_fs::write_new_private(&p, &payload);
+                let (p, mut file) = create_unique_export(save_dir().join("khana-lexicon.json")).map_err(ApiError::Internal)?;
+                let wr = file.write_all(&payload).and_then(|_| file.sync_all());
                 crate::ffi::wipe::vec_u8(&mut payload);
-                wr.map_err(|e| ApiError::Internal(e.to_string()))?;
+                if let Err(e) = wr {
+                    drop(file);
+                    crate::private_fs::wipe_and_remove(&p);
+                    return Err(ApiError::Internal(e.to_string()));
+                }
+                drop(file);
                 crate::platform::reveal(&p);
                 Ok(reply_json(&json!({"ok": true})))
             }
@@ -2928,8 +3074,13 @@ impl App {
                     .map(|s| format!("{s}-notes.md"))
                     .unwrap_or_else(|| "khana-notes.md".to_string());
                 std::fs::create_dir_all(save_dir()).map_err(|e| ApiError::Internal(e.to_string()))?;
-                let p = unique_path(save_dir().join(&stem));
-                crate::private_fs::write_new_private(&p, text.as_bytes()).map_err(|e| ApiError::Internal(e.to_string()))?;
+                let (p, mut file) = create_unique_export(save_dir().join(&stem)).map_err(ApiError::Internal)?;
+                if let Err(e) = file.write_all(text.as_bytes()).and_then(|_| file.sync_all()) {
+                    drop(file);
+                    crate::private_fs::wipe_and_remove(&p);
+                    return Err(ApiError::Internal(e.to_string()));
+                }
+                drop(file);
                 crate::platform::reveal(&p);
                 let out_name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(stem);
                 Ok(reply_json(&json!({"ok": true, "file": out_name})))
@@ -2970,22 +3121,32 @@ impl App {
                         if edits.len() >= 2000 { break; }
                         let name = entry.file_name().to_string_lossy().into_owned();
                         if !valid_edit_filename(&name) || !is_regular_file(&entry.path()) { continue; }
-                        if let Ok(raw) = crate::vault::read_bytes(&entry.path())
-                            && let Ok(text) = String::from_utf8(raw) {
-                            edits.insert(name, Value::String(text));
+                        if let Ok(mut raw) = crate::vault::read_bytes(&entry.path()) {
+                            if let Ok(text) = std::str::from_utf8(&raw) {
+                                edits.insert(name, Value::String(text.to_string()));
+                            }
+                            crate::ffi::wipe::bytes(&mut raw);
                         }
                     }
                 }
                 let edits_count = edits.len();
                 let mut payload = serde_json::to_vec(&json!({"v": 1, "settings": settings, "edits": edits}))
                     .map_err(|e| ApiError::Internal(e.to_string()))?;
+                for (_, val) in edits.iter_mut() {
+                    if let Value::String(s) = val { crate::ffi::wipe::string(s); }
+                }
                 let enc_res = crate::vault::encrypt_backup(&pw, &payload);
                 crate::ffi::wipe::string(&mut pw);
                 crate::ffi::wipe::bytes(&mut payload);
                 let encrypted = enc_res.map_err(bad)?;
                 std::fs::create_dir_all(save_dir()).map_err(|e| ApiError::Internal(e.to_string()))?;
-                let p = unique_path(save_dir().join("khana-backup.khana-backup"));
-                crate::private_fs::write_new_private(&p, &encrypted).map_err(|e| ApiError::Internal(e.to_string()))?;
+                let (p, mut file) = create_unique_export(save_dir().join("khana-backup.khana-backup")).map_err(ApiError::Internal)?;
+                if let Err(e) = file.write_all(&encrypted).and_then(|_| file.sync_all()) {
+                    drop(file);
+                    crate::private_fs::wipe_and_remove(&p);
+                    return Err(ApiError::Internal(e.to_string()));
+                }
+                drop(file);
                 crate::platform::reveal(&p);
                 Ok(reply_json(&json!({"ok": true, "edits": edits_count})))
             }
@@ -3042,24 +3203,13 @@ impl App {
     pub fn shutdown(&self) {
         // (with a lock, nothing is written open by what still runs)
         if self.lock.enabled() { crate::vault::shut(); }
-        *self.docs.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        self.opened.clear();
-        *BOOK_CAST.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        if let Some((mut id, mut ch)) = BOOK_CHAPTERS.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            crate::ffi::wipe::string(&mut id);
-            if let Some(list) = Arc::get_mut(&mut ch) {
-                for c in list.iter_mut() { crate::ffi::wipe::string(&mut c.title); }
+        if let Some(prev) = self.docs.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            prev.mark_closed();
+            if prev.pdfjs {
+                self.cancel_pdfjs_jobs(&prev.id);
             }
         }
         self.purge_on_lock();
-        let mut jobs = self.jobs.lock().unwrap();
-        for j in jobs.values() {
-            let _publication = j.publication.lock().unwrap();
-            j.discard_partial.store(true, Ordering::SeqCst);
-            j.cancelled.store(true, Ordering::SeqCst);
-            j.cleanup();
-        }
-        jobs.clear();
     }
 }
 
@@ -3198,6 +3348,7 @@ mod tests {
 
     #[test]
     fn an_opened_file_waits_behind_the_app_lock_and_the_page_names_no_path() {
+        let _guard = crate::vault::test_lock();
         let dir = crate::private_fs::TempDir::new().unwrap();
         let file = dir.join("book.txt");
         std::fs::write(&file, "متن").unwrap();
@@ -3222,6 +3373,7 @@ mod tests {
         // (taken; and a path in the request is not looked at)
         let path = file.to_string_lossy();
         assert_eq!(ask(&open, "token", &format!("name={path}&path={path}"), path.as_bytes()), (200, "{\"files\":[]}\n".into()));
+        crate::vault::clear_key();
     }
 
     use crate::asr;

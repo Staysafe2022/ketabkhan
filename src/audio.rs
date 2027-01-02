@@ -203,7 +203,7 @@ pub fn voice_quality_thirds(x: &[f32], rate: usize) -> (Option<f64>, Option<f64>
     let n = (rate as f64 * 0.04) as usize;
     let hop = (rate as f64 * 0.01) as usize;
     let lo = rate / 400;
-    let hi = rate / 70;
+    let hi = rate / 55;
     if rate < 400 || x.len() < n * 3 || n == 0 || hop == 0 || lo == 0 || hi <= lo || hi > 2 * n {
         return (None, None, None, None, 0.0);
     }
@@ -211,12 +211,18 @@ pub fn voice_quality_thirds(x: &[f32], rate: usize) -> (Option<f64>, Option<f64>
     let fwd = planner.plan_fft_forward(2 * n);
     let inv = planner.plan_fft_inverse(2 * n);
     let mut pitches = Vec::new();
+    let mut first = Vec::new();
+    let mut mid = Vec::new();
+    let mut tail = Vec::new();
     let mut frames = 0usize;
     let mut start = 0;
+    let third1 = x.len() / 3;
+    let third2 = (x.len() * 2) / 3;
     let mut buf = fwd.make_input_vec();
     let mut spec = fwd.make_output_vec();
     let mut ac = inv.make_output_vec();
     while start < x.len() - n {
+        let frame_pos = start;
         let fr = &x[start..start + n];
         start += hop;
         let mean = fr.iter().map(|v| *v as f64).sum::<f64>() / n as f64;
@@ -243,8 +249,25 @@ pub fn voice_quality_thirds(x: &[f32], rate: usize) -> (Option<f64>, Option<f64>
                 best = l;
             }
         }
+        // Prefer the earliest clear local peak within 85% of the global max to avoid octave-halving (f0/2).
         if ac[0] != 0.0 && ac[best] / ac[0] > 0.45 {
-            pitches.push(rate as f64 / best as f64);
+            let thresh = ac[best] * 0.85;
+            let mut pick = best;
+            for l in (lo + 1)..best.min(hi.saturating_sub(1)) {
+                if ac[l] >= thresh && ac[l] >= ac[l - 1] && ac[l] >= ac[l + 1] {
+                    pick = l;
+                    break;
+                }
+            }
+            let f0 = rate as f64 / pick as f64;
+            pitches.push(f0);
+            if frame_pos < third1 {
+                first.push(f0);
+            } else if frame_pos < third2 {
+                mid.push(f0);
+            } else {
+                tail.push(f0);
+            }
         }
     }
     let voiced_frac = if frames == 0 { 0.0 } else { pitches.len() as f64 / frames as f64 };
@@ -252,11 +275,11 @@ pub fn voice_quality_thirds(x: &[f32], rate: usize) -> (Option<f64>, Option<f64>
         return (None, None, None, None, voiced_frac);
     }
     let (first_part, mid_part, tail_part) = if pitches.len() >= 12 {
-        let m = pitches.len();
-        let mut first = pitches[..m / 3].to_vec();
-        let mut mid = pitches[m / 3..(m * 2) / 3].to_vec();
-        let mut tail = pitches[(m * 2) / 3..].to_vec();
-        (Some(median(&mut first)), Some(median(&mut mid)), Some(median(&mut tail)))
+        (
+            (first.len() >= 2).then(|| median(&mut first)),
+            (mid.len() >= 2).then(|| median(&mut mid)),
+            (tail.len() >= 2).then(|| median(&mut tail)),
+        )
     } else {
         (None, None, None)
     };

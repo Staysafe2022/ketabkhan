@@ -13,7 +13,7 @@ pub(crate) mod lookalikes;
 const STEMS: &[(&str, &str)] = &[
     ("سیبکم", "sibakam"), ("بزاز", "bazzAz"), ("چهچهه", "CahCahe"), ("سطوت", "satvat"), ("صنما", "sanamA"), ("میخکم", "mixakam"),
     ("شکرستان", "SekarestAn"), ("نرویید", "naruyid"), ("یالمان", "yAlemAn"), ("زلفش", "zolfaS"), ("زلفم", "zolfam"), ("زلفت", "zolfat"), ("زلفان", "zolfAn"), ("راگبی", "rAgbi"), ("دلارام", "delArAm"), ("دلارا", "delArA"), ("متل", "matal"), ("تگرگ", "tagarg"), ("پرتوش", "partovaS"), ("پایبند", "pAyband"), ("کردار", "kerdAr"), ("سخا", "saxA"), ("سخای", "saxAye1"), ("ترکیدن", "tarkidan"), ("شیهه", "Seyhe"), ("قیل", "qil"), ("زنهار", "zenhAr"), ("فلوس", "folus"), ("ابروان", "?abrovAn"), ("نعلبکی", "na?lbaki"), ("بلبلم", "bolbolam"), ("شیخنا", "SeyxanA"), ("رزومه", "rezume"), ("سوء", "su?"), ("قدقد", "qodqod"),
-    ("نحوست", "nohusat"), ("صومعه", "some?e"),
+    ("نحوست", "nohusat"), ("صومعه", "sowme?e"),
     // verbs
     ("رفت", "raft"), ("رفتم", "raftam"), ("رفته", "rafte"), ("رفتی", "rafti"), ("رفتیم", "raftim"), ("رفتید", "raftid"), ("رفتند", "raftand"), ("نشست", "neSast"), ("نشسته", "neSaste"), ("می‌رفت", "miraft"), ("می‌رفتم", "miraftam"), ("می‌رفتی", "mirafti"), ("می‌رفتیم", "miraftim"), ("می‌رفتید", "miraftid"), ("می‌رفتند", "miraftand"),
     ("نمی‌رفت", "nemiraft"), ("نمی‌رفتم", "nemiraftam"), ("نمی‌رفتی", "nemirafti"), ("نمی‌رفتیم", "nemiraftim"), ("نمی‌رفتید", "nemiraftid"), ("نمی‌رفتند", "nemiraftand"),
@@ -481,8 +481,8 @@ fn listed(key: &str, cur: &str) -> Option<String> {
     None
 }
 
-const NUMBERS: &[&str] = &["یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده", "دوازده", "پانزده", "بیست", "سی", "چهل", "پنجاه", "شصت",
-    "هفتاد", "هشتاد", "نود", "صد", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد", "هفتصد", "هشتصد", "نهصد", "هزار", "میلیون", "میلیارد", "چند"];
+const NUMBERS: &[&str] = &["یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده", "بیست", "سی", "چهل", "پنجاه", "شصت",
+    "هفتاد", "هشتاد", "نود", "صد", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد", "هفتصد", "هشتصد", "نهصد", "هزار", "میلیون", "میلیارد", "چند", "نیم"];
 const UNITS: &[&str] = &["تا", "نفر", "نفری", "سال", "ساله", "سالم", "سالش", "سالگی", "روز", "روزه", "روزی", "روزمان", "روزش", "دقیقه", "دقیقه‌ای", "ثانیه", "ساعت",
     "ماه", "ماهه", "هفته", "متر", "متری", "کیلومتر", "کیلومتری", "کیلو", "گرم", "سیر", "تومان", "تومن", "تومانی", "ریال", "ریالی", "شاهی", "قران", "بار", "برابر",
     "درصد", "قدم", "جلد", "صفحه", "شماره", "منبع", "نوع", "کتاب", "برگ", "فرسخ", "فرسنگ", "نامه", "دفعه", "اصل", "فرمان", "درجه"];
@@ -519,9 +519,9 @@ pub(crate) fn you(before: &str, after: &str) -> bool {
 
 /// «بیست و دومِ بهمن‌ماهِ ۱۳۵۷», «اکتبرِ ۱۹۱۷»: the day is joined to its month and the month to its year
 /// (the sentence is cut at the month, and the «-e» gets lost there)
-pub(crate) fn dates(ph: String) -> String {
+pub(crate) fn dates(ph: String, skip: &dyn Fn(&str) -> bool) -> String {
     // («علَم‌ها» with the writer's own mark: the banner; no word begins with "?elam")
-    let ph = if ph.contains("?elam") { ph.replace("?elam", "?alam") } else { ph };
+    let ph = if ph.contains("?elam") && !skip("علم") { ph.replace("?elam", "?alam") } else { ph };
     const MONTHS: &[&str] = &["farvardin", "?ordibeheSt", "xordAd", "tir", "mordAd", "Sahrivar", "mehr", "?AbAn", "?Azar", "dey", "bahman", "?esfand", ";Anviye", "fevriye", "mArs", "?Avril", "meh", ";u?an",
         ";u?iye", "?ut", "septAmbr", "?oktobr", "novAmbr", "desAmbr"];
     let month = |t: &str| MONTHS.contains(&t.strip_suffix("mAh").unwrap_or(t));
@@ -629,6 +629,8 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
             let deh_ezafe = is(n1, &["دیگر", "ما", "من", "خودمان", "خودش", "خودشان", "دورافتاده", "دور", "کوچک", "بزرگ", "علی", "جنت"]);
             let say_deh = || if deh_ezafe { set("dehe1") } else { keep("deh") };
             // «تو ده غریبه», «یک کوره ده», «اهل ده تا خرخره»: the village whatever follows
+            let explicit_kasra_deh = words[i].ends_with('\u{0650}') && !is(n1, UNITS)
+                && !is(n1, &["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند", "محرم", "صفر", "رمضان", "شوال", "رجب", "شعبان"]);
             if bare.starts_with("dehy") { Some(keep_ezafe(cur, "deh")) }
             // «با آب آخرین ده برابر است»: as much as the last village's, not ten times
             else if n1 == "برابر" && is(b1, &["آخرین", "نخستین", "اولین"]) || is(b1, &["کوره", "اهل", "اهالی", "مدرسه\u{200c}ی", "خود"])
@@ -640,6 +642,7 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
             {
                 say_deh()
             }
+            else if explicit_kasra_deh { set("dehe1") }
             else if number { keep("dah") } else if village { say_deh() } else { None }
         }
         // «در دهی» (a village), «سازمان دهی» (the giving), «انجام دهی» (you give): all «dehi», as the owner says it
@@ -786,7 +789,7 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
         "مهر" if bare.starts_with("mohr") && (words[i].ends_with(':') && b1.is_empty() || is(b1, &["اواخر", "اوایل", "اواسط", "ماه", "اول", "آخر", "دوم", "دهم", "بیستم"])) => Some(cur.replacen("mohr", "mehr", 1)),
         "قسم" if bare == "qesm" && (n1 == "به" || starts(n1, &["خور", "می‌خور", "نخور", "بخور", "یاد"])) && !is(b1, NUMBERS) && !is(b1, &["چند", "این", "آن", "هر"]) => Some(keep_ezafe(cur, "qasam")),
         "گرم" if bare == "garm" && (is(b1, NUMBERS) || b1.chars().all(char::is_numeric) && !b1.is_empty()) && !matches!(n1, "" | "است" | "بود" | "شد" | "و" | "تر" | "کرد") => Some("geram".into()),
-        "گرم" if bare == "giram" => Some(if is(b1, NUMBERS) { "geram" } else { "garm" }.into()),
+        "گرم" if bare == "giram" => Some(if is(b1, NUMBERS) || (!b1.is_empty() && b1.chars().all(char::is_numeric)) { "geram" } else { "garm" }.into()),
         // «دور گردن»: round it; «از دور»: far off, with no «e»
         "دور" if bare == "dure" && b1 == "از" && !is(n1, &["کمر", "گردن"]) => Some("dur".into()),
         "دور" if bare == "dure" && !n1.starts_with("دست") && (is(n1, &["من", "او", "خم", "گل", "سر", "خود", "آن‌ها", "آنها"])
@@ -972,7 +975,8 @@ fn in_context(words: &[String], i: usize, cur: &str) -> Option<String> {
         "انس" if b1 == "و" && b2 == "جن" => set("?ens"),
         "بخور" if bare == "buxur" && b1 != "کندر" => Some("boxor".into()),
         "سحر" if is(b1, &["به", "و"]) && n1 == "و" && is(n2, &["طلسم", "جادو", "افسون"]) || key == "سحر" && b1 == "و" && is(b2, &["طلسم", "جادو"]) => set("sehr"),
-        "گرمی" if bare.starts_with("geram") => Some(keep_ezafe(cur, "garmi")),
+        "گرمی" if bare.starts_with("geram") && !is(b1, NUMBERS) && !(b1.chars().all(char::is_numeric) && !b1.is_empty()) => Some(keep_ezafe(cur, "garmi")),
+        "گرمی" if (bare.starts_with("garm") || bare == "rami" || bare == "germi") && (is(b1, NUMBERS) || (!b1.is_empty() && b1.chars().all(char::is_numeric))) => Some(keep_ezafe(cur, "gerami")),
         "چپ" if n1 == "چپ" || b1 == "چپ" => set("Cap"),
         "کارت" if (is(b1, &["دنبال", "پی", "سر"]) || is(n1, &["برس", "برسی", "باش"])) && !is(n1, &["عروسی", "دعوت", "ملی", "بانکی"]) => set("kArat"),
         // «گلوله هم بهم زده», «بهم گفت»: to me; «بهم زدن»: together
@@ -1075,7 +1079,19 @@ fn object(earlier: &[String]) -> Option<Vec<&str>> {
         return Some(vec![first]);
     }
     if !matches!(first, "را" | "رو") {
-        return None;
+        // Allow up to 2 short adverbials between «را» and the verb («طناب کلفت را به‌آسانی ببرد», «سرش را یکباره ببرد»).
+        let mut hops = 0usize;
+        while hops < 2 && !matches!(first, "که" | "تا" | "اگر" | "چون" | "وقتی" | "و" | "اما" | "ولی" | "داد" | "گفت" | "شد" | "کرد" | "بود") {
+            let nxt = w.next()?;
+            first = nxt;
+            hops += 1;
+            if matches!(first, "را" | "رو") {
+                break;
+            }
+        }
+        if !matches!(first, "را" | "رو") {
+            return None;
+        }
     }
     // («شمشیر می‌کشد که او را بکشد»: him, not the sword)
     let mut o: Vec<&str> = w.take(4).take_while(|w| !matches!(*w, "که" | "تا" | "اگر" | "چون" | "وقتی" | "را" | "داد" | "دادند" | "دادم" | "داده" | "گفت" | "گفتند" | "خواست" | "خواستند")).collect();
@@ -1279,7 +1295,10 @@ fn behead(key: &str, bare: &str, earlier: &[String], next: &str) -> Option<Strin
 /// «با چاقو می‌برد» cuts (not takes); «ناخنش را می‌جوید» was chewing (not seeks)
 fn cut_or_chew(key: &str, bare: &str, earlier: &[String]) -> Option<String> {
     let flat = key.replace('\u{200c}', "");
-    let with_blade = (0..earlier.len()).any(|k| k > 0 && earlier[k] == "با" && ["چاقو", "کارد", "قیچی", "اره", "تبر", "ساطور", "داس", "خنجر", "تیغ", "شمشیر"].iter().any(|x| of(&earlier[k - 1], x)));
+    let with_blade = (0..earlier.len()).any(|k| {
+        k > 0 && earlier[k] == "با"
+            && earlier[k.saturating_sub(2)..k].iter().any(|w| ["چاقو", "کارد", "قیچی", "اره", "تبر", "ساطور", "داس", "خنجر", "تیغ", "شمشیر"].iter().any(|x| of(w, x)))
+    });
     let cloth = object(earlier).is_some_and(|o| o.iter().take(2).any(|w| ["پارچه", "نان", "گوشت", "کاغذ", "شاخه", "چوب"].iter().any(|x| of(w, x))));
     match flat.as_str() {
         // «این چاقو خوب می‌برد»: a blade that cuts, with nothing it takes
@@ -1493,9 +1512,20 @@ pub fn mend(words: &[String], ph: String) -> String {
     changed |= as_often(words, &mut pw);
     for (i, j) in align_words(words, &pw) {
         let key = core(&words[i]).trim_end_matches('\u{0650}').to_string();
-        // the writer's own vowel marks decide (except ezafe kasra and tanwin fathatan «اً», which only marks -an)
+        // the writer's own vowel marks decide (except a trailing ezafe kasra at word end, and tanwin fathatan «اً»)
+        let trimmed = words[i].trim_end_matches(|c: char| !c.is_alphanumeric() && !('\u{064b}'..='\u{0655}').contains(&c));
+        let body_no_ezafe = trimmed.strip_suffix('\u{0650}').unwrap_or(trimmed);
         let deh_ok = key == "ده" && (pw[j].starts_with("dah") || pw[j].starts_with("deh"));
-        if words[i].chars().any(|c| ('\u{064c}'..='\u{0652}').contains(&c) && c != '\u{0650}') || key != "نه" && !deh_ok && !related(&key, &pw[j], least) {
+        let non_kasra_mark = body_no_ezafe.chars().any(|c| ('\u{064c}'..='\u{0652}').contains(&c) && c != '\u{0650}');
+        let internal_kasra = body_no_ezafe.contains('\u{0650}');
+        if non_kasra_mark || key != "نه" && !deh_ok && !related(&key, &pw[j], least) {
+            continue;
+        }
+        if internal_kasra {
+            if let Some(p) = lookalikes::choose(words, i, &pw[j]) {
+                changed |= p != pw[j];
+                pw[j] = p;
+            }
             continue;
         }
         if let Some(p) = joined(&key, &pw[j]).or_else(|| lookalikes::choose(words, i, &pw[j])).or_else(|| in_context(words, i, &pw[j])).or_else(|| listed(&key, &pw[j])).or_else(|| possessive(&key, &pw[j])).or_else(|| ending(&key, &pw[j])) {
@@ -1582,9 +1612,9 @@ pub(crate) fn whole(text: &str, ph: String, skip: &dyn Fn(&str) -> bool) -> Stri
     let mut pw: Vec<String> = ph.split_whitespace().map(str::to_string).collect();
     let least = if words.len() == pw.len() { 0.6 } else { 0.8 };
     let mut changed = false;
-    if words.iter().any(|w| w.contains("دهی") && !skip(&core(w))) && !words.iter().any(|w| w.replace('\u{200c}', "").contains("دهدهی")) {
-        let taught_dehi = words.iter().any(|w| w.contains("دهی") && skip(&core(w)));
-        if !taught_dehi {
+    if words.iter().any(|w| w.contains("دهی") && !skip(&core(w)) && !w.chars().any(|c| ('\u{064c}'..='\u{0652}').contains(&c) && c != '\u{0650}')) && !words.iter().any(|w| w.replace('\u{200c}', "").contains("دهدهی")) {
+        let taught_or_marked_dehi = words.iter().any(|w| w.contains("دهی") && (skip(&core(w)) || w.chars().any(|c| ('\u{064c}'..='\u{0652}').contains(&c) && c != '\u{0650}')));
+        if !taught_or_marked_dehi {
             for p in pw.iter_mut() {
                 if let Some(k) = p.rfind("dahi") {
                     let tail = p[k + 4..].trim_end_matches('1');
@@ -1598,10 +1628,20 @@ pub(crate) fn whole(text: &str, ph: String, skip: &dyn Fn(&str) -> bool) -> Stri
     }
     for (i, j) in align_words(&words, &pw) {
         let key = core(&words[i]).trim_end_matches('\u{0650}').to_string();
-        let marked = words[i].chars().any(|c| ('\u{064c}'..='\u{0652}').contains(&c) && c != '\u{0650}');
+        let trimmed = words[i].trim_end_matches(|c: char| !c.is_alphanumeric() && !('\u{064b}'..='\u{0655}').contains(&c));
+        let body_no_ezafe = trimmed.strip_suffix('\u{0650}').unwrap_or(trimmed);
+        let non_kasra_mark = body_no_ezafe.chars().any(|c| ('\u{064c}'..='\u{0652}').contains(&c) && c != '\u{0650}');
+        let internal_kasra = body_no_ezafe.contains('\u{0650}');
         // (a «به» read «bah» is the cry; «ده» dah/deh has skeleton ratio 0.67 < 0.8 when lengths differ)
         let deh_ok = key == "ده" && (pw[j].starts_with("dah") || pw[j].starts_with("deh"));
-        if marked || skip(&core(&words[i])) || pw[j] == "bah" || key != "نه" && !deh_ok && !related(&key, &pw[j], least) {
+        if non_kasra_mark || skip(&core(&words[i])) || pw[j] == "bah" || key != "نه" && !deh_ok && !related(&key, &pw[j], least) {
+            continue;
+        }
+        if internal_kasra {
+            if let Some(p) = lookalikes::choose(&words, i, &pw[j]).filter(|p| *p != pw[j]) {
+                pw[j] = p;
+                changed = true;
+            }
             continue;
         }
         if let Some(p) = lookalikes::choose(&words, i, &pw[j]).or_else(|| in_context(&words, i, &pw[j])).filter(|p| *p != pw[j]) {

@@ -13,7 +13,7 @@ use std::fs::OpenOptions;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wry::WebViewExtMacOS;
 
@@ -164,17 +164,16 @@ fn install_rules(webview: &wry::WebView, rule_id: &str, rules: &str) {
     // SAFETY: `defaultStore` is called on the main thread (`mtm`).
     let store = unsafe { WKContentRuleListStore::defaultStore(mtm) }.expect("WKContentRuleListStore::defaultStore unavailable");
 
-    let state = Arc::new((Mutex::new((false, None::<RawRuleList>)), Condvar::new()));
+    let state = Arc::new(Mutex::new((false, None::<RawRuleList>)));
     let st_cb = state.clone();
     let handler = RcBlock::new(move |result: *mut WKContentRuleList, err: *mut NSError| {
-        let mut g = st_cb.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = st_cb.lock().unwrap_or_else(|e| e.into_inner());
         if err.is_null() && !result.is_null() {
             // SAFETY: retain `result` inside the completion callback before returning so it outlives the callback.
             let retained: Option<Retained<WKContentRuleList>> = unsafe { Retained::retain(result) };
             g.1 = retained.map(|r| RawRuleList(Retained::into_raw(r)));
         }
         g.0 = true;
-        st_cb.1.notify_all();
     });
 
     let ns_id = NSString::from_str(rule_id);
@@ -191,7 +190,7 @@ fn install_rules(webview: &wry::WebView, rule_id: &str, rules: &str) {
     let deadline = Instant::now() + Duration::from_secs(20);
     let run_loop = NSRunLoop::currentRunLoop();
     loop {
-        if state.0.lock().unwrap_or_else(|e| e.into_inner()).0 || Instant::now() >= deadline {
+        if state.lock().unwrap_or_else(|e| e.into_inner()).0 || Instant::now() >= deadline {
             break;
         }
         let step = NSDate::dateWithTimeIntervalSinceNow(0.05);
@@ -201,7 +200,7 @@ fn install_rules(webview: &wry::WebView, rule_id: &str, rules: &str) {
     }
 
     let compiled = {
-        let mut g = state.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = state.lock().unwrap_or_else(|e| e.into_inner());
         if g.0 { g.1.take() } else { None }
     };
     let raw = compiled.expect("could not compile offline WebKit content rule list");

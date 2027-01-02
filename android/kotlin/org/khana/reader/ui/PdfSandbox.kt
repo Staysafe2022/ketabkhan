@@ -54,14 +54,15 @@ internal class PdfSandbox(private val ctx: Context, private val host: FrameLayou
     private val webDir = File(ctx.filesDir, "app/web")
     private val pdfCounter = AtomicInteger(0)
     private val portGen = AtomicLong(0)
-    private var web: SandboxWebView? = null
-    private var port: WebMessagePort? = null
+    private val portLock = Any()
+    @Volatile private var web: SandboxWebView? = null
+    @Volatile private var port: WebMessagePort? = null
     private var portThread: HandlerThread? = null
     private var away = false
     private var needed = false
-    private var destroyed = false
-    private var lastCrashAt = 0L
-    private var crashStreak = 0
+    @Volatile private var destroyed = false
+    @Volatile private var lastCrashAt = 0L
+    @Volatile private var crashStreak = 0
 
     // Bridge state (mirrors src/pdfview.rs)
     private val lock = ReentrantLock()
@@ -563,10 +564,14 @@ internal class PdfSandbox(private val ctx: Context, private val host: FrameLayou
         }
     }
 
+    private fun closePort() {
+        val old = synchronized(portLock) { port.also { port = null } }
+        try { old?.close() } catch (_: Throwable) { }
+    }
+
     fun reset() {
         portGen.incrementAndGet()
-        port?.close()
-        port = null
+        closePort()
         lock.withLock {
             if (session.isNotEmpty()) {
                 markGoneLocked(session)
@@ -633,8 +638,7 @@ internal class PdfSandbox(private val ctx: Context, private val host: FrameLayou
             wake.signalAll()
         }
         clearReplyBuffers()
-        port?.close()
-        port = null
+        closePort()
         portThread?.quitSafely()
         portThread = null
         ui.post {
@@ -660,8 +664,7 @@ internal class PdfSandbox(private val ctx: Context, private val host: FrameLayou
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             portGen.incrementAndGet()
-            port?.close()
-            port = null
+            closePort()
             clearReplyBuffers()
             view.stopLoading()
             purgeWebView(view)
@@ -709,10 +712,11 @@ internal class PdfSandbox(private val ctx: Context, private val host: FrameLayou
             val headers = Server.noStore()
             if (mime == "text/html") {
                 headers["Content-Security-Policy"] =
-                    "default-src 'none'; script-src 'self' blob:; worker-src 'self' blob:; connect-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+                    "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; img-src 'self' blob:; style-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
+                headers["Permissions-Policy"] = PERMISSIONS_POLICY
             } else if (mime == "text/javascript") {
                 headers["Content-Security-Policy"] =
-                    "default-src 'none'; script-src 'self' blob:; connect-src 'self'"
+                    "default-src 'none'; script-src 'self'; connect-src 'self'"
             }
             return WebResourceResponse(mime, charset, 200, "OK", headers, Server.WipingStream(bytes))
         }
@@ -726,5 +730,13 @@ internal class PdfSandbox(private val ctx: Context, private val host: FrameLayou
         private const val PATIENCE_MS = 180_000L
         private val VALID_KINDS = setOf("json", "png", "jpeg", "gray", "password", "error")
         private val PDFJS_ASSET = Regex("pdfjs/(?:[A-Za-z0-9_\\-]+/)?[A-Za-z0-9_\\-][A-Za-z0-9_.\\-]*\\.(?:mjs|js|html|bcmap|pfb|ttf)")
+        private const val PERMISSIONS_POLICY =
+            "accelerometer=(), ambient-light-sensor=(), autoplay=(), battery=(), camera=(), " +
+                "clipboard-read=(), clipboard-write=(), display-capture=(), document-domain=(), " +
+                "encrypted-media=(), fullscreen=(), gamepad=(), geolocation=(), gyroscope=(), " +
+                "hid=(), idle-detection=(), interest-cohort=(), magnetometer=(), microphone=(), " +
+                "midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), " +
+                "screen-wake-lock=(), serial=(), speaker-selection=(), sync-xhr=(), usb=(), " +
+                "xr-spatial-tracking=()"
     }
 }

@@ -3,6 +3,8 @@ package org.khana.reader.ui
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -16,7 +18,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
 import java.util.Locale
-import org.json.JSONArray
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 
 /**
@@ -36,6 +38,7 @@ internal class HomeScreen(
     private val onAddToPlaylist: (key: String, name: String) -> Unit,
     private val onOpenMyFiles: () -> Unit,
     private val onOpenPlaylist: () -> Unit,
+    private val onOpenSpeechPractice: () -> Unit,
     private val onOpenSettings: () -> Unit,
     private val onLockNow: () -> Unit,
 ) {
@@ -113,8 +116,10 @@ internal class HomeScreen(
         }
         val filesBtn = theme.button(ctx, "فایل‌های من") { onOpenMyFiles() }
         val playBtn = theme.button(ctx, "فهرست شنیدن") { onOpenPlaylist() }
-        row2.addView(filesBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = theme.dp(6) })
-        row2.addView(playBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = theme.dp(6) })
+        val practiceBtn = theme.button(ctx, "تمرین گفتار") { onOpenSpeechPractice() }
+        row2.addView(filesBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = theme.dp(4) })
+        row2.addView(playBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = theme.dp(2); marginEnd = theme.dp(2) })
+        row2.addView(practiceBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = theme.dp(4) })
         actionCard.addView(row2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = theme.dp(8)
         })
@@ -204,7 +209,7 @@ internal class HomeScreen(
                 theme.rtl(this)
                 orientation = LinearLayout.VERTICAL
             }
-            info.addView(theme.label(ctx, item.name, 15f, boldText = true))
+            info.addView(theme.label(ctx, item.name.substringBeforeLast('.').ifEmpty { item.name }, 15f, boldText = true))
             val subText = if (item.pages > 0) "صفحه‌ی ${Theme.faDigits(item.page)} از ${Theme.faDigits(item.pages)}"
             else "صفحه‌ی ${Theme.faDigits(item.page)}"
             info.addView(theme.label(ctx, subText, 12f, muted = true))
@@ -327,16 +332,32 @@ internal class HomeScreen(
         val capTitle = theme.label(ctx, "", 15f, boldText = true).apply { setPadding(0, theme.dp(8), 0, theme.dp(2)) }
         val capBody = theme.label(ctx, "", 13f, muted = true)
 
+        val ui = Handler(Looper.getMainLooper())
+        val photoGen = AtomicInteger(0)
+        var open = true
+
         fun showPhoto(p: ShelfCatalog.Photo) {
-            val f = File(webDir, p.file)
-            if (f.isFile) {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
-                val bmp = BitmapFactory.decodeFile(f.path, opts)
-                largeImg.setImageBitmap(bmp)
-                largeImg.contentDescription = p.desc
-            }
             capTitle.text = p.title.ifEmpty { "عکس تاریخی صمد بهرنگی" }
             capBody.text = p.caption.ifEmpty { p.desc }
+            largeImg.contentDescription = p.desc
+            val f = File(webDir, p.file)
+            if (!f.isFile) return
+            val gen = photoGen.incrementAndGet()
+            core.runBg {
+                val bmp = try {
+                    BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 1 })
+                } catch (_: OutOfMemoryError) {
+                    null
+                }
+                if (bmp == null) return@runBg
+                ui.post {
+                    if (!open || photoGen.get() != gen) {
+                        bmp.recycle()
+                        return@post
+                    }
+                    largeImg.setImageBitmap(bmp)
+                }
+            }
         }
 
         for (p in ShelfCatalog.PHOTOS) {
@@ -345,9 +366,20 @@ internal class HomeScreen(
             val thumb = ImageView(ctx).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 contentDescription = p.desc
-                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                setImageBitmap(BitmapFactory.decodeFile(f.path, opts))
+                setBackgroundColor(theme.surfaceAlt)
                 setOnClickListener { showPhoto(p) }
+            }
+            core.runBg {
+                val bmp = try {
+                    BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 4 })
+                } catch (_: OutOfMemoryError) {
+                    null
+                }
+                if (bmp == null) return@runBg
+                ui.post {
+                    if (!open) bmp.recycle()
+                    else thumb.setImageBitmap(bmp)
+                }
             }
             strip.addView(thumb, LinearLayout.LayoutParams(theme.dp(76), theme.dp(76)).apply { marginEnd = theme.dp(8) })
         }
@@ -364,6 +396,10 @@ internal class HomeScreen(
                 .setTitle("عکس‌های طاقچه")
                 .setView(scroll)
                 .setPositiveButton("بستن", null),
+            onDismiss = {
+                open = false
+                largeImg.setImageBitmap(null)
+            },
         )
     }
 }

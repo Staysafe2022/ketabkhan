@@ -5,7 +5,6 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
-import android.util.Log
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -137,8 +136,7 @@ internal object AudioDecode {
                 }
             }
             return pcm.toWav(rate, channels)
-        } catch (e: Exception) {
-            Log.w("Khana", "decoding the voice sample failed: " + e.javaClass.simpleName)
+        } catch (_: Exception) {
             return null
         } finally {
             pcm.wipe()

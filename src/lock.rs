@@ -257,6 +257,7 @@ mod tests {
 
     #[test]
     fn new_password_requires_eight_characters_and_accepts_eight() {
+        let _guard = crate::vault::test_lock();
         let temp = crate::private_fs::TempDir::new().unwrap();
         let lock = Lock::new(temp.join("lock.json"), 1);
 
@@ -293,6 +294,7 @@ mod tests {
         old_lock.lock_now();
         assert!(matches!(old_lock.unlock("1234", 3), Err(LockError::Wrong { .. })));
         assert!(old_lock.unlock("a-new-long-password", 4).is_ok());
+        crate::vault::clear_key();
     }
 }
 
@@ -324,8 +326,8 @@ impl Stored {
             2 => {
                 let m = self.mem_kib.unwrap_or(0);
                 let p = self.lanes.unwrap_or(0);
-                (8_192..=524_288).contains(&m)
-                    && (1..=32).contains(&self.iter)
+                (8_192..=131_072).contains(&m)
+                    && (1..=16).contains(&self.iter)
                     && (1..=16).contains(&p)
                     && m >= 8 * p
             }
@@ -391,6 +393,14 @@ impl LockError {
             LockError::Wait(_) => 429,
             LockError::Io(_) => 500,
             _ => 400,
+        }
+    }
+
+    pub fn wait(&self) -> u64 {
+        match self {
+            LockError::Wrong { wait, .. } => *wait,
+            LockError::Wait(w) => *w,
+            _ => 0,
         }
     }
 
@@ -689,6 +699,7 @@ impl Lock {
         drop(switching);
         // (the copies of recent books and of the listening list were written with the old key, or none: they are not carried over)
         crate::app::wipe_book_copies();
+        crate::app::wipe_transient_exports();
         let mut s = self.st();
         s.rec = Some(rec);
         s.corrupt = false;
@@ -728,6 +739,7 @@ impl Lock {
         crate::vault::clear_key();
         drop(switching);
         crate::app::wipe_book_copies();
+        crate::app::wipe_transient_exports();
         let mut s = self.st();
         s.rec = None;
         s.corrupt = false;

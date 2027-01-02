@@ -27,6 +27,7 @@ mod imp {
     pub fn saved(_path: &Path, _kind: &str) {}
 
     pub fn reveal(p: &Path) {
+        if std::env::var_os("KHANA_NO_REVEAL").is_some() { return; }
         crate::mac::reveal(p)
     }
 
@@ -95,6 +96,7 @@ mod imp {
     pub fn saved(_path: &Path, _kind: &str) {}
 
     pub fn reveal(p: &Path) {
+        if std::env::var_os("KHANA_NO_REVEAL").is_some() { return; }
         let Ok(canon) = std::fs::canonicalize(p) else { return };
         if !canon.is_file() {
             return;
@@ -112,18 +114,23 @@ mod imp {
     }
 
     pub fn to_wav24k(src: &Path, dst: &Path) -> bool {
-        let Ok((a, rate)) = crate::audio::read_wav(src) else { return false };
+        let Ok((mut a, rate)) = crate::audio::read_wav(src) else { return false };
         let rate = rate as usize;
         if !(4000..=192_000).contains(&rate) {
+            crate::ffi::wipe::f32s(&mut a);
             return false;
         }
-        let g = gcd(rate, 24000);
-        let a = if rate == 24000 { a } else { crate::audio::resample_poly(&a, 24000 / g, rate / g) };
-        std::fs::write(dst, crate::audio::wav_bytes(&a, 24000)).is_ok()
-    }
-
-    fn gcd(a: usize, b: usize) -> usize {
-        if b == 0 { a } else { gcd(b, a % b) }
+        let g = crate::audio::gcd(rate, 24000);
+        let mut out_a = if rate == 24000 { a } else {
+            let r = crate::audio::resample_poly(&a, 24000 / g, rate / g);
+            crate::ffi::wipe::f32s(&mut a);
+            r
+        };
+        let mut wav = crate::audio::wav_bytes(&out_a, 24000);
+        crate::ffi::wipe::f32s(&mut out_a);
+        let ok = std::fs::write(dst, &wav).is_ok();
+        crate::ffi::wipe::bytes(&mut wav);
+        ok
     }
 
     pub fn to_m4a(_src: &Path, _dst: &Path) -> bool {
@@ -221,18 +228,23 @@ mod imp {
     }
 
     pub fn to_wav24k(src: &Path, dst: &Path) -> bool {
-        let Ok((a, rate)) = crate::audio::read_wav(src) else { return false };
+        let Ok((mut a, rate)) = crate::audio::read_wav(src) else { return false };
         let rate = rate as usize;
         if !(4000..=192_000).contains(&rate) {
+            crate::ffi::wipe::f32s(&mut a);
             return false;
         }
-        let g = gcd(rate, 24000);
-        let a = if rate == 24000 { a } else { crate::audio::resample_poly(&a, 24000 / g, rate / g) };
-        std::fs::write(dst, crate::audio::wav_bytes(&a, 24000)).is_ok()
-    }
-
-    fn gcd(a: usize, b: usize) -> usize {
-        if b == 0 { a } else { gcd(b, a % b) }
+        let g = crate::audio::gcd(rate, 24000);
+        let mut out_a = if rate == 24000 { a } else {
+            let r = crate::audio::resample_poly(&a, 24000 / g, rate / g);
+            crate::ffi::wipe::f32s(&mut a);
+            r
+        };
+        let mut wav = crate::audio::wav_bytes(&out_a, 24000);
+        crate::ffi::wipe::f32s(&mut out_a);
+        let ok = std::fs::write(dst, &wav).is_ok();
+        crate::ffi::wipe::bytes(&mut wav);
+        ok
     }
 
     pub fn farsi_pdf(blocks: &[crate::ffi::typeset::Block], _font: &[u8], file: &mut std::fs::File) -> Result<(), String> {

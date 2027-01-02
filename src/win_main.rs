@@ -1,6 +1,7 @@
 use khana::app::App;
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{MenuEvent, MenuItem};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tao::event::{Event, WindowEvent};
@@ -91,6 +92,27 @@ fn allow_shots(app: &App) -> bool {
     !app.locked() && khana::app::load_settings().get("allowScreenshots").and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
+/// Checks lock state (ticking idle timeout) and runs full host cleanup on any transition into locked state,
+/// regardless of whether the transition occurred in an HTTP handler, menu event, or permission check.
+fn sync_host_lock(
+    app: &App,
+    host_locked: &AtomicBool,
+    bridge: &khana::pdfview::Bridge,
+    shots: &tao::event_loop::EventLoopProxy<UserEvent>,
+    pdf_reset: &tao::event_loop::EventLoopProxy<UserEvent>,
+) -> bool {
+    let locked = app.locked();
+    let was = host_locked.swap(locked, Ordering::SeqCst);
+    if locked && !was {
+        khana::ffi::winclip::clear_transient();
+        bridge.cancel_password();
+        bridge.reset();
+        let _ = pdf_reset.send_event(UserEvent::ResetPdf);
+        let _ = shots.send_event(UserEvent::Shots(false));
+    }
+    locked
+}
+
 pub fn run() {
     khana::ffi::harden_dll_search();
     khana::ffi::lower_priority();
@@ -119,6 +141,7 @@ pub fn run() {
 
     // Separate site-isolated WebView2 for untrusted pdf.js (matching macOS `khanapdf://` isolation).
     let bridge = Arc::new(khana::pdfview::Bridge::default());
+    let host_locked = Arc::new(AtomicBool::new(app.lock.is_locked()));
     let req_cap = Arc::new(WorkerPool::new("khana-req", 32, 128));
     let pdf_cap = Arc::new(WorkerPool::new("khana-pdf", 16, 64));
 
@@ -168,10 +191,12 @@ pub fn run() {
 
     let shots = event_loop.create_proxy();
     let pdf_reset = event_loop.create_proxy();
+    let hl_req = host_locked.clone();
     let (a, b, cap_req) = (app.clone(), bridge.clone(), req_cap.clone());
     let handler = move |_id: wry::WebViewId, req: Request<Vec<u8>>, responder: wry::RequestAsyncResponder| {
         let a = a.clone();
         let b = b.clone();
+        let hl = hl_req.clone();
         let web = web.clone();
         let shots = shots.clone();
         let pdf_reset = pdf_reset.clone();
@@ -184,12 +209,11 @@ pub fn run() {
             let qs = req.uri().query().unwrap_or("").to_string();
             let mut token = req.headers().get("X-Khana-Token").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
             let mut req_body = req.into_body();
-            let was_locked = a.lock.is_locked();
             let r = if path.starts_with("/pdfjs/") {
                 // Site isolation: khana.localhost never serves untrusted pdf.js assets.
                 khana::app::Reply { status: 404, ctype: "text/plain", body: Vec::new(), headers: Vec::new() }
             } else if method == "POST" && path == "/api/clip" && khana::app::token_ok(token.as_deref(), &a.token) {
-                if a.locked() {
+                if sync_host_lock(&a, &hl, &b, &shots, &pdf_reset) {
                     khana::app::Reply { status: 423, ctype: "application/json", body: br#"{"error":"locked","locked":true}"#.to_vec(), headers: Vec::new() }
                 } else if req_body.len() > 512 * 1024 {
                     khana::app::Reply { status: 413, ctype: "application/json", body: br#"{"error":"too large"}"#.to_vec(), headers: Vec::new() }
@@ -201,7 +225,7 @@ pub fn run() {
                         khana::app::Reply { status: 500, ctype: "application/json", body: br#"{"error":"clipboard unavailable"}"#.to_vec(), headers: Vec::new() }
                     }
                 }
-            } else if method == "POST" && path == "/api/pdfview" && khana::app::token_ok(token.as_deref(), &a.token) && a.locked() {
+            } else if method == "POST" && path == "/api/pdfview" && khana::app::token_ok(token.as_deref(), &a.token) && sync_host_lock(&a, &hl, &b, &shots, &pdf_reset) {
                 khana::app::Reply { status: 423, ctype: "application/json", body: br#"{"error":"locked","locked":true}"#.to_vec(), headers: Vec::new() }
             } else if method == "POST" && path == "/api/pdfview" && khana::app::token_ok(token.as_deref(), &a.token) {
                 let (status, ctype, headers, body) = b.call(&khana::app::query(&qs), &req_body);
@@ -213,17 +237,17 @@ pub fn run() {
                 khana::ffi::wipe::string(t);
             }
             khana::ffi::wipe::vec_u8(&mut req_body);
-            let just_locked = !was_locked && a.lock.is_locked();
-            if just_locked || r.status == 423 || (method == "POST" && r.status == 200 && matches!(path.as_str(), "/api/close" | "/api/lock_now" | "/api/forget")) {
+            let now_locked = sync_host_lock(&a, &hl, &b, &shots, &pdf_reset);
+            if r.status == 423 || (method == "POST" && r.status == 200 && matches!(path.as_str(), "/api/close" | "/api/lock_now" | "/api/forget")) {
                 khana::ffi::winclip::clear_transient();
-                if just_locked || r.status == 423 || matches!(path.as_str(), "/api/lock_now" | "/api/forget") {
+                if r.status == 423 || matches!(path.as_str(), "/api/lock_now" | "/api/forget") {
                     b.cancel_password();
                 }
             }
-            if just_locked || r.status == 423 || (method == "POST" && r.status == 200 && matches!(path.as_str(), "/api/settings" | "/api/unlock" | "/api/lock_upgrade" | "/api/lock_now" | "/api/forget")) {
+            if now_locked || r.status == 423 || (method == "POST" && r.status == 200 && matches!(path.as_str(), "/api/settings" | "/api/unlock" | "/api/lock_upgrade" | "/api/lock_now" | "/api/forget")) {
                 let _ = shots.send_event(UserEvent::Shots(allow_shots(&a)));
             }
-            if just_locked || r.status == 423 || (method == "POST" && r.status == 200 && matches!(path.as_str(), "/api/close" | "/api/lock_now" | "/api/forget")) {
+            if r.status == 423 || (method == "POST" && r.status == 200 && matches!(path.as_str(), "/api/close" | "/api/lock_now" | "/api/forget")) {
                 b.reset();
                 let _ = pdf_reset.send_event(UserEvent::ResetPdf);
             }
@@ -270,9 +294,16 @@ pub fn run() {
     );
     let mut reader_ctx = WebContext::new(Some(wv_tmp.join("webview-reader")));
     let app_perm = app.clone();
+    let hl_perm = host_locked.clone();
+    let b_perm = bridge.clone();
+    let shots_perm = event_loop.create_proxy();
+    let reset_perm = event_loop.create_proxy();
     let webview = WebViewBuilder::new_with_web_context(&mut reader_ctx)
         .with_initialization_script(format!("{NO_WEBRTC_JS}window.KHANA_PDF_VIEW = true;\n").as_str())
         .with_additional_browser_args(browser_args)
+        .with_browser_accelerator_keys(false)
+        .with_default_context_menus(false)
+        .with_browser_extensions_enabled(false)
         .with_asynchronous_custom_protocol("khana".into(), handler)
         .with_url(START_URL)
         .with_incognito(true)
@@ -281,7 +312,7 @@ pub fn run() {
         .with_download_started_handler(|_url, _path| false)
         .with_drag_drop_handler(|_e| false)
         .with_permission_handler(move |kind| match kind {
-            wry::PermissionKind::Microphone if !app_perm.locked() => wry::PermissionResponse::Allow,
+            wry::PermissionKind::Microphone if !sync_host_lock(&app_perm, &hl_perm, &b_perm, &shots_perm, &reset_perm) => wry::PermissionResponse::Allow,
             _ => wry::PermissionResponse::Deny,
         })
         .with_devtools(cfg!(debug_assertions))
@@ -293,6 +324,9 @@ pub fn run() {
     let pdfview = WebViewBuilder::new_with_web_context(&mut pdf_ctx)
         .with_initialization_script(NO_WEBRTC_JS)
         .with_additional_browser_args(browser_args)
+        .with_browser_accelerator_keys(false)
+        .with_default_context_menus(false)
+        .with_browser_extensions_enabled(false)
         .with_asynchronous_custom_protocol("khanapdf".into(), pdf_handler)
         .with_url(PDF_URL)
         .with_incognito(true)
@@ -312,6 +346,8 @@ pub fn run() {
     let mut wv_tmp = Some(wv_tmp);
     let mut last_min_lock = Instant::now() - Duration::from_secs(60);
     let cleaned = std::sync::Once::new();
+    let shots_loop = event_loop.create_proxy();
+    let reset_loop = event_loop.create_proxy();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -324,7 +360,7 @@ pub fn run() {
             }
             Event::UserEvent(UserEvent::Menu(e)) => {
                 if let Some(wv) = webview.as_ref() {
-                    if app.locked() {
+                    if sync_host_lock(&app, &host_locked, &bridge, &shots_loop, &reset_loop) {
                         let _ = wv.evaluate_script("window.khanaLockHit && window.khanaLockHit();");
                     } else {
                         let id = e.id.0.as_str();
@@ -341,6 +377,7 @@ pub fn run() {
                     && last_min_lock.elapsed() > Duration::from_secs(1)
                 {
                     last_min_lock = Instant::now();
+                    host_locked.store(true, Ordering::SeqCst);
                     app.lock_now_and_purge();
                     bridge.cancel_password();
                     bridge.reset();

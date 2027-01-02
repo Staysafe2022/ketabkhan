@@ -27,6 +27,7 @@ fn main() {
         // (16 KB pages: phones with Android 15 and newer may use them, and then load only libraries
         // aligned for them, as Vosk's and ONNX Runtime's are)
         println!("cargo:rustc-link-arg=-Wl,-z,max-page-size=16384");
+        println!("cargo:rustc-link-arg=-Wl,-z,common-page-size=16384");
         lame(&root, true);
         return;
     }

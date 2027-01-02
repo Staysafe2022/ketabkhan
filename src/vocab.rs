@@ -4,9 +4,21 @@ use crate::spm::SentencePiece;
 use crate::pyre::{QuickMap, QuickSet};
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 static MODELS: OnceLock<PathBuf> = OnceLock::new();
+static LOCK_ENV_OVERRIDES: AtomicBool = AtomicBool::new(false);
+
+/// Disables environment-variable path/model overrides (`KHANA_MODELS`, `KHANA_TRANSLATE_MODEL`, `KHANA_LIBRARY_DIR`)
+/// in packaged GUI applications so an untrusted launcher environment cannot redirect models or exports.
+pub fn lock_env_overrides() {
+    LOCK_ENV_OVERRIDES.store(true, Ordering::SeqCst);
+}
+
+pub fn env_overrides_allowed() -> bool {
+    !LOCK_ENV_OVERRIDES.load(Ordering::SeqCst)
+}
 
 pub fn set_models_dir(p: PathBuf) {
     let _ = MODELS.set(p);
@@ -61,7 +73,8 @@ fn has_tts_model(dir: &std::path::Path) -> bool {
 
 pub fn models_dir() -> &'static PathBuf {
     MODELS.get_or_init(|| {
-        if let Ok(p) = std::env::var("KHANA_MODELS") {
+        if env_overrides_allowed()
+            && let Ok(p) = std::env::var("KHANA_MODELS") {
             return PathBuf::from(p);
         }
         let exe = std::env::current_exe().unwrap_or_default();
@@ -115,7 +128,13 @@ fn has_translator(dir: &std::path::Path) -> bool {
 }
 
 fn resolve_translate_in_dirs(dirs: &[PathBuf]) -> PathBuf {
-    let asked = std::env::var("KHANA_TRANSLATE_MODEL").ok();
+    let asked = if env_overrides_allowed() {
+        std::env::var("KHANA_TRANSLATE_MODEL")
+            .ok()
+            .filter(|n| !n.is_empty() && !n.contains('/') && !n.contains('\\') && !n.contains("..") && !n.chars().any(|c| c.is_control()))
+    } else {
+        None
+    };
     let names: Vec<&str> = match &asked {
         Some(name) => vec![name],
         None => vec![HY_MT, "nllb-200-3.3B", "nllb-200-1.3B", "nllb-200-600M"],
@@ -502,6 +521,7 @@ const NAMES: &[(&str, &str)] = &[
     ("proudhon", "prudon"), ("pushkin", "puSkin"), ("rousseau", "ruso"), ("sartre", "sArtr"), ("savak", "sAvAk"),
     ("schiller", "Siler"), ("stalin", "?estAlin"), ("theodor", "te?odor"), ("tolstoy", "tolstoy"), ("trotsky", "torotski"),
     ("unicef", "yunisef"), ("voltaire", "volter"),
+    ("epub", "?ipAb"), ("docx", "dAks"), ("pptx", "pAvrpoynt"), ("wav", "vev"), ("mp3", "?empitri"), ("ocr", "?osi?Ar"),
 ];
 
 /// The English names of the letters, as a Persian reader says them («بی بی سی»)

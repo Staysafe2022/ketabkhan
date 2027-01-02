@@ -172,10 +172,6 @@
   :root[data-font="naskh"]      { --font: "KhanaNaskh", "Vazirmatn", serif; --book-weight: 400; --book-wght: normal; }
   :root[data-font="system"]     { --font: "Roboto", "Droid Arabic Naskh", "Noto Sans Arabic", system-ui, -apple-system, "Geeza Pro", Tahoma, sans-serif; --book-weight: 400; --book-wght: normal; }
 
-  /* UI Scale */
-  :root[data-ui-scale="1.15"] { --ui-scale: 1.15; }
-  :root[data-ui-scale="1.3"]  { --ui-scale: 1.3; }
-
   /* Soft & Sharp corners options (all 3 corner styles visibly balanced everywhere) */
   :root[data-corners="soft"] {
     --r-s: 7px;
@@ -3487,6 +3483,7 @@
   --shade: rgba(0, 0, 0, .56);
   --mark: #6b531e;
   --mark-ink: #fff8e1;
+  --hl-ring: rgba(255, 248, 225, .42);
   --danger: #ffb4ab;
   --r-s: 12px;
   --r-m: 16px;
@@ -3519,6 +3516,7 @@
   --shade: rgba(0, 0, 0, .72);
   --mark: #6b531e;
   --mark-ink: #fff8e1;
+  --hl-ring: rgba(255, 248, 225, .42);
   --danger: #ffb4ab;
   --r-s: 12px;
   --r-m: 16px;
@@ -4058,6 +4056,7 @@ html:not([data-lowvision="1"]):root[data-theme="glassdark"] :is(.more-menu, .boo
 /* ---- the words of the page: a line of dots under one with a meaning, a wave under a doubtful one of a scan ---- */
 .text .w.hard { text-decoration: underline dotted var(--lapis); text-decoration-thickness: 2px; text-underline-offset: .32em; }
 .text .w.doubt { text-decoration: underline wavy #C2410C; text-decoration-thickness: 1.5px; text-underline-offset: .32em; }
+:root[data-dark="1"] .text .w.doubt { text-decoration-color: #FB923C; }
 .words-list { list-style: none; margin: 8px 0; padding: 0; }
 .words-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 10px; border-block-end: 1px solid var(--line); }
 .words-list li > div:first-child { flex: 1 1 200px; min-inline-size: 0; overflow-wrap: anywhere; }
@@ -4243,7 +4242,7 @@ html[data-simple="1"] :is(#typeBtn, #libBtn, #voiceMeterBtn, #togetherBtn, #pair
 .shelf-niche :is(#shelfBooks, #friendBooks) .shelf-book[data-bind="stapled"]::after { bottom: 4px; }
 .shelf-book .shelf-name {
   writing-mode: vertical-rl; max-width: 100%; max-height: 100%; overflow: hidden;
-  font-family: "Noto Naskh Arabic", "Vazirmatn", serif; font-size: 14px; font-weight: 700; line-height: 1.55; text-align: center;
+  font-family: "KhanaNaskh", "Vazirmatn", serif; font-size: 14px; font-weight: 700; line-height: 1.55; text-align: center;
 }
 .shelf-niche .shelf-book :is(.shelf-pages, .shelf-source) { display: none; }
 

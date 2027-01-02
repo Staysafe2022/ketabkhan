@@ -90,3 +90,25 @@ pub fn harden_dll_search() {
 
 #[cfg(not(windows))]
 pub fn harden_dll_search() {}
+
+/// Prompts the Android bionic allocator (Scudo `M_PURGE_ALL`, falling back to `M_PURGE` for
+/// GrapheneOS `hardened_malloc`, which returns 0 for `M_PURGE_ALL`) to return freed pages to the OS
+/// immediately after locking, closing a book, or receiving `onTrimMemory`.
+#[cfg(target_os = "android")]
+pub fn purge_allocator() {
+    const M_PURGE: libc::c_int = -101;
+    const M_PURGE_ALL: libc::c_int = -104;
+    unsafe extern "C" {
+        fn mallopt(param: libc::c_int, value: libc::c_int) -> libc::c_int;
+    }
+    // SAFETY: `mallopt(M_PURGE_ALL | M_PURGE, 0)` are process-wide allocator hints in Android bionic
+    // with no pointer arguments.
+    unsafe {
+        if mallopt(M_PURGE_ALL, 0) == 0 {
+            let _ = mallopt(M_PURGE, 0);
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn purge_allocator() {}

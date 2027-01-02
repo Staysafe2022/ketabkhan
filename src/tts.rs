@@ -422,11 +422,23 @@ fn spelled_for(voice: &str, chunk: &str) -> String {
     let t = sub(r"ow(?![aeiouA])", "o", &t);
     // («اژدها» was heard as «اشتها» in every voice)
     let t = sub(r"\?e;dehA", "?e;edehA", &t);
+    let add_verb_d = |s: &str| {
+        sub_fn(r"\b([A-Za-z?;]+and)\b", s, |c| {
+            let w = &c[1];
+            let non_verb = matches!(
+                w,
+                "Cand" | "boland" | "farzand" | "band" | "qand" | "mAnand" | "labxand" | "payvand" | "xodAvand"
+                    | "samand" | "kamand" | "pasand" | "pand" | "gand" | "tand" | "fand" | "zand" | "sand" | "land"
+                    | "darband" | "pAband" | "delband" | "sarboland" | "kArmand" | "dAneSmand" | "honarmand"
+            ) || w.ends_with("mand") || w.ends_with("vand") || w.ends_with("band") || w.ends_with("pasand") || w.ends_with("boland") || w.ends_with("xand");
+            if non_verb { w.to_string() } else { format!("{w}d") }
+        })
+    };
     match voice {
         // (this quick voice swallows a «ق» or «خ» that begins the phrase: «قبله», «قصه», «خاله»; «گ», «ک», «قی» and «غذا» gain nothing by it)
-        "seda14" => sub(r"\A(q(?=[eouA])|x(?=[eA]))", "\\1\\1", &sub(r"and\b", "andd", &t)),
-        "seda2" => sub(r"and\b", "andd", &t.replace("dozdh", "dozzdh").replace("qh", "qqh")),
-        "seda3" => sub(r"and\b", "andd", &sub(r"\bdigar\b", "digarr", &t)),
+        "seda14" => sub(r"\A(q(?=[eouA])|x(?=[eA]))", "\\1\\1", &add_verb_d(&t)),
+        "seda2" => add_verb_d(&t.replace("dozdh", "dozzdh").replace("qh", "qqh")),
+        "seda3" => add_verb_d(&sub(r"\bdigar(e1?)?\b", "digarr\\1", &t)),
         "seda4" => t.replace("dozdh", "dozzdh").replace("qh", "qqh"),
         _ => t,
     }
@@ -702,7 +714,7 @@ impl Engine {
             return Err(format!("unusable sample rate {sr}"));
         }
         if sr as usize != RATE {
-            let g = gcd(sr as usize, RATE);
+            let g = crate::audio::gcd(sr as usize, RATE);
             a = audio::resample_poly(&a, RATE / g, sr as usize / g);
         }
         let mut a = audio::dehum(a, RATE);
@@ -1361,7 +1373,7 @@ impl Engine {
         };
         let word_count = words_count_of(chunk);
         let mut best: Option<Vec<f32>> = None;
-        let mut best_key: Option<[f64; 11]> = None;
+        let mut best_key: Option<[f64; 12]> = None;
         let mut best_voiced = false;
         let mut best_complete = false;
         let mut best_same_voice = false;
@@ -1507,15 +1519,21 @@ impl Engine {
             let voiced_ok = dur < 0.65 || (pitch.is_some() && voiced_frac >= 0.08);
             let whole_voice_ok = match (pitch, usual) {
                 (Some(p), Some(u)) => (p / u).log2().abs() < pitch_tol,
-                (None, Some(_)) if dur >= 0.30 => false,
+                (None, Some(_)) if dur >= 0.65 => false,
                 _ => voiced_ok,
             };
             let tail_tol = (pitch_tol + 0.08).min(0.34);
             let segs: Vec<f64> = [pitch_start, pitch_mid, pitch_tail].into_iter().flatten().collect();
             let intra_voice_ok = if segs.len() >= 2 {
                 let (lo, hi) = segs.iter().fold((f64::INFINITY, 0.0f64), |(a, b), &v| (a.min(v), b.max(v)));
-                let shift_ok = (hi / lo).log2().abs() < 0.32;
-                let usual_ok = usual.is_none_or(|u| segs.iter().all(|&s| (s / u).log2().abs() < tail_tol));
+                let shift_ok = (hi / lo).log2().abs() < 0.34;
+                // Allow natural declarative downward declination slightly further than upward jumps.
+                let usual_ok = usual.is_none_or(|u| {
+                    segs.iter().all(|&s| {
+                        let d = (s / u).log2();
+                        if d < 0.0 { (-d) < (tail_tol + 0.04).min(0.38) } else { d < tail_tol }
+                    })
+                });
                 shift_ok && usual_ok
             } else {
                 true
@@ -1626,6 +1644,7 @@ impl Engine {
                 return Ok(speech);
             }
             let t = std::time::Instant::now();
+            let had_pre_heard = pre_heard.is_some();
             let (heard, missing) = if let Some(h) = pre_heard {
                 h
             } else if voiced_ok && listen_active && adaptive_tries > 1 {
@@ -1641,8 +1660,13 @@ impl Engine {
             } else {
                 asr::heard_ok(heard, &missing)
             };
+            let heard_clean = heard.is_some() && words_ok && missing.is_empty() && heard.unwrap() >= 0.9;
+            if heard_clean {
+                dur_ok = solid <= 1.6 * expected_loose;
+            }
+            let solid_ok = frac >= min_frac + 0.05 || heard_clean && frac >= min_frac.min(0.40);
             let b = |x: bool| if x { 1.0 } else { 0.0 };
-            let key = [b(voiced_ok), b(same_voice), b(complete), b(hit_eos), b(words_ok), b(dur_ok), b(pace_ok), -(missing.len() as f64), heard.unwrap_or(1.0),
+            let key = [b(voiced_ok), b(same_voice), b(complete), b(hit_eos), b(words_ok), b(solid_ok), b(dur_ok), b(pace_ok || heard_clean), -(missing.len() as f64), heard.unwrap_or(1.0),
                        -(1.0 - ratio).abs(), if dead <= 0.35 { 0.0 } else { -dead }];
             if best_key.is_none_or(|bk| key.partial_cmp(&bk) == Some(std::cmp::Ordering::Greater)) {
                 best = Some(speech.clone());
@@ -1654,13 +1678,8 @@ impl Engine {
                 best_heard = Some((heard, missing.clone()));
             }
             reason(5);
-            let heard_clean = heard.is_some() && words_ok && missing.is_empty() && heard.unwrap() >= 0.9;
-            if heard_clean {
-                dur_ok = solid <= 1.6 * expected_loose;
-            }
-            let solid_ok = frac >= min_frac + 0.05 || heard_clean && frac >= min_frac.min(0.40);
-            if !listen_active && voiced_ok && same_voice && complete && solid_ok && !words_bad {
-                return Ok(best.unwrap());
+            if !listen_active && voiced_ok && same_voice && complete && solid_ok && dead <= 0.35 && !words_bad && (!shell_listen || had_pre_heard) {
+                return Ok(speech);
             }
             if voiced_ok && same_voice && hit_eos && words_ok && dur_ok && (pace_ok || heard_clean) && solid_ok && dead <= 0.35 {
                 if pace_ok && tokens >= 6 && solid > 0.2 {
@@ -1682,12 +1701,11 @@ impl Engine {
                         v.drain(..n - 40);
                     }
                 }
-                let chosen = best.unwrap();
                 if let Some((memo, prompt)) = cache {
-                    memo.remember(voice.id, prompt, chunk, &chosen);
+                    memo.remember(voice.id, prompt, chunk, &speech);
                 }
                 self.save_stats(false);
-                return Ok(chosen);
+                return Ok(speech);
             }
             if missing.len() == 1 && missing[0].ends_with('$') && heard.is_some_and(|h| h >= 0.85) {
                 cut_short += 1;
@@ -1892,7 +1910,7 @@ impl Engine {
         if sentences.is_empty() {
             return Ok(Vec::new());
         }
-        let speed = speed.clamp(0.5, 2.0);
+        let speed = speed.clamp(0.5, 2.5);
         if cancel() {
             return Err("cancelled".to_string());
         }
@@ -2093,7 +2111,7 @@ impl Engine {
 }
 
 /// Bump when what the learned values mean changes, so old files are ignored instead of misread.
-const STATS_VERSION: u64 = 1;
+const STATS_VERSION: u64 = 2;
 
 fn load_stats() -> HashMap<String, HashMap<String, Vec<f64>>> {
     let Ok(bytes) = crate::vault::read_bytes(&crate::platform::data_dir().join("voice_stats.json")) else {
@@ -2116,10 +2134,6 @@ fn load_stats() -> HashMap<String, HashMap<String, Vec<f64>>> {
             Some((k.to_string(), m))
         })
         .collect()
-}
-
-fn gcd(a: usize, b: usize) -> usize {
-    if b == 0 { a } else { gcd(b, a % b) }
 }
 
 fn clearly_truncated(words: usize, duration_fraction: f64, relative_pace: f64, hit_eos: bool) -> bool {
@@ -2505,7 +2519,7 @@ fn speech_abbreviations(text: &str) -> String {
     let t = sub_fn(r"(?<![\d/.])([1۱][34۳۴]\d\d)/(\d{1,2})/(\d{1,2})(?![\d/])", text, |c| date(&c[0], &c[1], &c[2], &c[3]));
     let t = sub_fn(r"(?<![\d/.])(\d{1,2})/(\d{1,2})/([1۱][34۳۴]\d\d)(?![\d/])", &t, |c| date(&c[0], &c[3], &c[2], &c[1]));
     // a two-digit year («۱۴/۴/۴۶», «۴۰/۲/۶» in Samad's letters): the end that is above 31 can only be the year
-    let t = sub_fn(r"(?<![\d/.])([۰-۹]{1,2})/([۰-۹]{1,2})/([۰-۹]{1,2})(?![\d/])", &t, |c| match (digit_number(&c[1]), digit_number(&c[3])) {
+    let t = sub_fn(r"(?<![\d/.])(\d{1,2})/(\d{1,2})/(\d{1,2})(?![\d/])", &t, |c| match (digit_number(&c[1]), digit_number(&c[3])) {
         (d, y) if d <= 31 && y > 31 => date(&c[0], &c[3], &c[2], &c[1]),
         (y, d) if d <= 31 && y > 31 => date(&c[0], &c[1], &c[2], &c[3]),
         _ => c[0].to_string(),
@@ -2555,18 +2569,25 @@ fn speech_numbers(text: &str) -> String {
     t = sub(r"(?<=\d)[ \t]?°", " درجه", &t);
     // «ساعت ۱۵:۳۰», «از ۸:۳۰ صبح تا ۱۰:۴۵», «ساعت ۱۰/۳۰»; «دقیقه‌ی ۱۵:۳۶» of a film. Not the verse «۲:۲۵»
     let clock = t.clone();
+    let strip_lead_zero = |s: &str| {
+        let trimmed = s.trim_start_matches(['0', '۰', '٠']);
+        if trimmed.is_empty() { s.chars().last().map_or_else(|| "۰".to_string(), |c| c.to_string()) } else { trimmed.to_string() }
+    };
     t = sub_fn(r"(?<![\d:/.])(\d{1,2})([:/.])(\d\d)(?![\d:/%٪])", &clock, |c| {
         let m = c.get(0).unwrap();
         let (h, min) = (digit_number(&c[1]), digit_number(&c[3]));
+        let (hs, mins) = (strip_lead_zero(&c[1]), strip_lead_zero(&c[3]));
         let before: String = { let mut b: Vec<char> = clock[..m.start()].chars().rev().take_while(|x| !matches!(x, '\n' | '؛' | '!' | '؟')).take(34).collect(); b.reverse(); b.into_iter().collect() };
         let after = clock[m.end()..].trim_start();
         if h > 24 || min > 59 { return c[0].to_string(); }
-        if &c[2] == ":" && search(r"دقیقه(?:\x{200c}?ی|ٔ|ِ)?[ \t]*$", &before) { return format!("{} و {} ثانیه", &c[1], &c[3]); }
+        if &c[2] == ":" && search(r"دقیقه(?:\x{200c}?ی|ٔ|ِ)?[ \t]*$", &before) {
+            return if min == 0 { hs } else { format!("{hs} و {mins} ثانیه") };
+        }
         let hour = if &c[2] == ":" { search(r"(?<![\p{L}])ساع(?:ت|ات)", &before) || search(r"^(?:صبح|عصر|شب|ظهر|بامداد|بعد ?از ?ظهر|نیمه|دقیقه)(?![\p{L}])", after) } else { search(r"(?<![\p{L}])ساعت[ \t]+$", &before) };
         if !hour { c[0].to_string() }
-        else if min == 0 { c[1].to_string() }
-        else if after.starts_with("دقیقه") { format!("{} و {}", &c[1], &c[3]) }
-        else { format!("{} و {} دقیقه", &c[1], &c[3]) }
+        else if min == 0 { hs }
+        else if after.starts_with("دقیقه") { format!("{hs} و {mins}") }
+        else { format!("{hs} و {mins} دقیقه") }
     });
     // «۱/۲ لیوان» half a glass, «۱/۲ میلیون» one point two million
     t = sub_fn(r"(?<![\d/.٫])(\d)/(\d)(?=[ \t]+(?:لیوان|پیمانه|قاشق|فنجان|استکان|کیلو|لیتر)(?![\p{L}]))", &t, |c| match (digit_number(&c[1]), digit_number(&c[2])) {
@@ -2605,8 +2626,9 @@ fn speech_numbers(text: &str) -> String {
 /// the sentence. (Not «و.»; a page number or a calendar is written out before this.)
 fn initials(text: &str) -> String {
     const LETTER: &str = "[ابپتثجچحخدذرزژسشصضطظعغفقکگلمنهی]";
-    // «ب- نوشته‌اند», «ج- به دو قسمت»: a letter that counts the items of a list, at the beginning of a line
+    // «ب- نوشته‌اند», «ج- به دو قسمت», «و ب- گفت‌وگو»: a letter that counts list items at line start or after conjunction/punctuation
     let text = &sub_fn(&format!(r"(?m)^([ \t]*)({LETTER})[ \t]?[-–—ـ)](?=[ \t]+[\p{{L}}«])"), text, |c| format!("{}{}:", &c[1], letter_name(&c[2])));
+    let text = &sub_fn(&format!(r"((?:[،؛.!؟(][ \t]*|(?<![\p{{L}}\x{{200c}}])و[ \t]+))((?!ص-){LETTER})[ \t]?[-–—ـ)](?=[ \t]+[\p{{L}}«])"), text, |c| format!("{}{}:", &c[1], letter_name(&c[2])));
     sub_fn(&format!(r"(?<![\p{{L}}\p{{M}}\x{{200c}}.])((?:{LETTER}\.[ \t]?)+)(?=([\p{{L}}]*))"), text, |c| {
         let letters: Vec<&str> = c[1].split('.').map(str::trim).filter(|l| !l.is_empty()).collect();
         let before_christ = letters.first() == Some(&"ق") && (letters.get(1) == Some(&"م") || &c[2] == "م");
@@ -2771,8 +2793,9 @@ pub fn speech_clean(text: &str) -> String {
     let text = &sub(r"(?<![\p{L}\x{200c}])شخم\x{200c}زن(?![\p{L}])", "شخمزن", text);
     // («ننه‌م میگه», my mother: read "naneham", her and too)
     let text = &sub(r"(?<![\p{L}\x{200c}])ننه\x{200c}م(?![\p{L}\x{200c}])", "ننهم", text);
-    // («بیا کفش‌ها را»: said as one word, also with a comma between them)
+    // («بیا کفش‌ها را», «ولی کفش‌هایش»: G2P merges short words onto «کفش‌ها» and drops h)
     let text = &sub(r"(?<![\p{L}\x{200c}])بیا(?=[ \t]+کفش\x{200c}?ها)", "بیا!", text);
+    let text = &sub(r"(?<![\p{L}\x{200c}])ولی(?=[ \t]+کفش\x{200c}?ها)", "ولی،", text);
     // («پیف ف ف!», a cat's hiss: the lone letter is no word, and was said "fa")
     let text = &sub(r"(?<![\p{L}\x{200c}])پیف(?:[ \t]+ف)+(?![\p{L}\x{200c}])", "پیف", text);
     // (and these lose the doubled letter: "hoqe bAz", "bi maze")
@@ -2789,8 +2812,8 @@ pub fn speech_clean(text: &str) -> String {
     let text = &sub(&format!(r"{SPOKEN}(?:[!؟]|(?<! و)(?<! و )…|(?<! و\.)(?<! و \.)\.\.))»(?=[ \t]*(?!{ITS_OWN})[\p{{L}}«(])"), "\\1»،", text);
     // («ص- یک», over a page)
     let text = &sub(r"(?<![\w\x{200c}])ص- (?=(?:یک|دو|سه|چهار|پنج)(?![\p{L}\x{200c}]))", "صفحه\u{200c}ی ", text);
-    // «۳۰۰ گرم», the weight: after a figure the voice says "garm" (warm) or "ram", after the number in words it says it right
-    let text = &sub_fn(r"(?<![\d./٫,٬])(\d{1,4})(?=[ \t\x{200c}]+گرم(?![\p{L}\x{200c}]))", text, |c| crate::normfa::number_to_words(digit_number(&c[1])));
+    // «۳۰۰ گرم», «۵۰۰ گرمی», the weight: after a figure the voice says "garm" (warm) or "rami", after the number in words it says it right
+    let text = &sub_fn(r"(?<![\d./٫,٬])(\d{1,4})(?=[ \t\x{200c}]+گرم(?:ی)?(?![\p{L}\x{200c}]))", text, |c| crate::normfa::number_to_words(digit_number(&c[1])));
     // «فی المثل», for instance: one word
     let text = &sub(r"(?<![\p{L}\x{200c}])فی المثل(?![\p{L}\x{200c}])", "فی\u{200c}المثل", text);
     // «سبع السموات و الارض»: the seven heavens of the Koran, said as one and apart from the word before

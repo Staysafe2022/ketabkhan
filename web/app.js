@@ -104,11 +104,11 @@ const DARK_THEMES = ["moderndark", "modernblack", "dark", "night", "black", "bla
 const osDark = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
 function markDark() {
   const d = document.documentElement.dataset;
-  const device = d.osdark === undefined ? !!(osDark && osDark.matches) : d.osdark === "1";
+  const device = !!(osDark && osDark.matches);
   const dark = DARK_THEMES.includes(d.theme) || d.theme === "auto" && device ? "1" : "0";
   if (d.dark !== dark) d.dark = dark;
 }
-new MutationObserver(markDark).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-osdark"] });
+new MutationObserver(markDark).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 if (osDark) osDark.addEventListener("change", markDark);
 function applySettings() {
   const s = S.settings;
@@ -122,7 +122,7 @@ function applySettings() {
   $("visionBtn").setAttribute("aria-label", "تنظیمات خواندن برای دید کم؛ حالت دید کم " + (s.lowVision ? "روشن است" : "خاموش است"));
   document.querySelectorAll("input[name=lvColor]").forEach(r => r.checked = r.value === (s.lowVisionColor === "white" ? "white" : "yellow"));
   document.body.classList.toggle("focus-reading", !!s.focusMode);
-  $("focusBtn").textContent = s.focusMode ? "همه‌ی ابزارها" : "نمای خلوت";
+  { const n = [...$("focusBtn").childNodes].reverse().find(x => x.nodeType === 3); if (n) n.textContent = s.focusMode ? "همه‌ی ابزارها" : "نمای خلوت"; }
   $("focusBtn").setAttribute("aria-pressed", String(!!s.focusMode));
   document.querySelectorAll('[data-ui-scale]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.uiScale) === uiScale)));
   document.querySelectorAll('[data-vision-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.visionTheme === s.theme)));
@@ -173,7 +173,8 @@ function applySettings() {
   $("speedChip").textContent = pct(s.speed);
   $("speedChip").classList.toggle("changed", Number(s.speed) !== 1);
   $("speedChip").setAttribute("aria-label", "سرعت " + pct(s.speed) + "؛ برای سرعت عادی بزنید");
-  const chosenTheme = s.theme === undefined ? "modern" : s.theme;
+  const rawTheme = s.theme === undefined ? "modern" : s.theme;
+  const chosenTheme = rawTheme === "hc" || rawTheme === "highContrast" || rawTheme === "blackYellow" ? "blackyellow" : rawTheme;
   document.documentElement.dataset.theme = THEMES.includes(chosenTheme) ? chosenTheme : "auto";
   markDark();
   document.querySelectorAll("input[name=comma]").forEach(r => r.checked = r.value === (s.commaPause || "short"));
@@ -433,7 +434,7 @@ window.khanaMenu = cmd => {
   else if (cmd === "mp3") { if (S.doc) $("mp3Btn").click(); else toast("اول یک فایل را باز کنید."); }
   else if (cmd === "pdf") {
     if (!S.doc) toast("اول یک فایل را باز کنید.");
-    else if (!S.doc.canTranslate) toast("این سند فارسی است و ترجمه لازم ندارد.");
+    else if (!S.doc.canTranslate) toast(S.doc.lang && S.doc.lang !== "fa" ? "این نسخه بدون مدل ترجمه‌ی آفلاین ساخته شده است." : "این سند فارسی است و ترجمه لازم ندارد.");
     else $("pdfBtn").click();
   }
 };
@@ -840,7 +841,7 @@ function renderLexicon() {
   $("lexSummary").textContent = "فهرست اصلاح‌ها (" + fa(n) + ")";
   $("lexList").innerHTML = Object.entries(lex).map(([w, p]) =>
     `<div class="lexrow"><span class="w">${esc(w)} ← <b>${esc(p)}</b></span>` +
-    `<button type="button" data-say="${esc(w)}">▶</button><button type="button" data-del="${esc(w)}">حذف</button></div>`).join("");
+    `<button type="button" data-say="${esc(w)}">▶</button><button type="button" data-edit="${esc(w)}">ویرایش</button><button type="button" data-del="${esc(w)}">حذف</button></div>`).join("");
 }
 let lexGen = 0;
 async function saveLexicon(lex) {
@@ -921,8 +922,9 @@ $("lexTest").onclick = async () => {
 };
 $("lexMarks").onclick = () => openPronunciation($("lexWord").value);
 $("lexList").addEventListener("click", async e => {
-  const say = e.target.closest("[data-say]"), del = e.target.closest("[data-del]");
+  const say = e.target.closest("[data-say]"), ed = e.target.closest("[data-edit]"), del = e.target.closest("[data-del]");
   if (say) sayWord(say.dataset.say, (S.settings.lexicon || {})[say.dataset.say] || "", say);
+  if (ed) openPronunciation(ed.dataset.edit);
   if (del) { const lex = { ...(S.settings.lexicon || {}) }; delete lex[del.dataset.del]; await saveLexicon(lex); }
 });
 if ($("lexExport")) $("lexExport").onclick = async () => {
@@ -1067,7 +1069,7 @@ function openPronunciation(word) {
   word = stripWordPunct(word);
   if (!word || word.length > 80) return toast("یک کلمه را انتخاب کنید.");
   try { const sel = getSelection(); if (sel) sel.removeAllRanges(); } catch (e) {}
-  if (reader.active) {
+  if (reader.active && !reader.paused) {
     const pos = currentPiece();
     pronunciation.resume = pos && pos.page === S.page ? { doc: S.doc && S.doc.id, page: pos.page, para: pos.p, start: pos.start || 0 } : null;
     pronunciation.resumeOnCancel = !!pronunciation.resume;
@@ -1076,21 +1078,22 @@ function openPronunciation(word) {
     pronunciation.resumeOnCancel = false;
   }
   stopReading();
+  const normWord = word.replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/\u0640/g, "");
   pronunciation.generation++;
-  pronunciation.word = word;
-  const saved = (S.settings.lexicon || {})[word] || "";
-  const initial = saved || word;
-  pronunciation.letters = markedLetters(/\p{Script=Arabic}/u.test(initial) ? initial : word);
+  pronunciation.word = normWord;
+  const saved = (S.settings.lexicon || {})[normWord] || (S.settings.lexicon || {})[word] || "";
+  const initial = saved || normWord;
+  pronunciation.letters = markedLetters(/\p{Script=Arabic}/u.test(initial) ? initial : normWord);
   pronunciation.selected = pronunciation.letters.findIndex(c => /\p{Script=Arabic}/u.test(c) && /\p{L}/u.test(c));
-  $("pronTitle").textContent = "اصلاح تلفظ «" + word + "»";
+  $("pronTitle").textContent = "اصلاح تلفظ «" + normWord + "»";
   if ($("pronLookup")) { $("pronLookup").hidden = true; $("pronLookup").textContent = ""; }
   if ($("pronText")) $("pronText").value = initial;
   if ($("pronReset")) $("pronReset").hidden = !saved;
   renderPronunciation(false);
   openPanel("pronPanel");
   const lang = (S.doc && S.doc.lang) || "en";
-  jget(`/api/lookup?word=${encodeURIComponent(word)}&lang=${encodeURIComponent(lang)}`).then(r => {
-    if (!$("pronLookup") || pronunciation.word !== word || !r) return;
+  jget(`/api/lookup?word=${encodeURIComponent(normWord)}&lang=${encodeURIComponent(lang)}`).then(r => {
+    if (!$("pronLookup") || pronunciation.word !== normWord || !r) return;
     const parts = [];
     if (r.inDict && r.readable) parts.push("تلفظ واژه‌نامه: " + r.readable);
     if (r.translation) parts.push("ترجمه‌ی آفلاین: " + r.translation);
@@ -1099,7 +1102,7 @@ function openPronunciation(word) {
   if ($("pronMicStatus")) { $("pronMicStatus").hidden = true; $("pronMicStatus").textContent = ""; }
   if ($("pronMicUse")) $("pronMicUse").hidden = true;
   // the microphone can tell the short vowels by matching the app's voices saying each version: make them now
-  if ($("pronMic") && !$("pronMic").hidden) api("/api/vowel_prep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ word }) }).catch(() => {});
+  if ($("pronMic") && !$("pronMic").hidden) api("/api/vowel_prep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ word: normWord }) }).catch(() => {});
   const first = $("pronLetters").querySelector('button[aria-pressed="true"]');
   if (first) first.focus({ preventScroll: true });
 }
@@ -1122,15 +1125,17 @@ new MutationObserver(() => {
 if ($("pronMic")) $("pronMic").onclick = async () => {
   const button = $("pronMic"), status = $("pronMicStatus");
   // The dictionary can open this panel without an active book.
-  if (!navigator.mediaDevices || window.KHANA_NO_MIC || voiceBusy) return;
+  if (!navigator.mediaDevices || voiceBusy) return;
+  const gen = pronunciation.generation;
   voiceBusy = true; button.disabled = true; status.hidden = false; status.textContent = "گوش می‌دهم…";
   try {
     if ($("pronMicUse")) $("pronMicUse").hidden = true;
     const result = await listenOnce(12000, "free", 1.35, {
-      quiet: true, over: () => $("pronPanel").hidden,
+      quiet: true, over: () => gen !== pronunciation.generation || $("pronPanel").hidden,
       query: "&word=" + encodeURIComponent(pronunciation.word),
-      sending: () => { status.textContent = "می‌سنجم چه گفتید…"; },
+      sending: () => { if (gen === pronunciation.generation && !$("pronPanel").hidden) status.textContent = "می‌سنجم چه گفتید…"; },
     });
+    if (gen !== pronunciation.generation || $("pronPanel").hidden || document.body.classList.contains("locked")) return;
     // A lone «و» before or after one word is the recognizer hearing a breath or a click («و ملک», «ظرف و»)
     let words = clean(result.text).split(/\s+/).filter(Boolean);
     while (words.length > 1 && words[0] === "و") words.shift();
@@ -1143,6 +1148,14 @@ if ($("pronMic")) $("pronMic").onclick = async () => {
     // The same word: the app matched the recording against its voices saying each vowel version
     const v = result.vowels;
     const ltr = t => "\u2066" + t + "\u2069";
+    if (v && v.silent) {
+      status.textContent = "صدایی شنیده نشد؛ نزدیک‌تر به میکروفون و واضح‌تر بگویید.";
+      return;
+    }
+    if (v && v.only) {
+      status.textContent = "این کلمه تنها یک خوانش کوتاه دارد؛ در صورت نیاز با حرکت یا فینگلیش اصلاح کنید.";
+      return;
+    }
     if (v && v.spelling) {
       const heard = `«${v.spelling}» (${ltr(v.sounds)})`;
       if (v.level === "sure" && v.same) {
@@ -1227,18 +1240,24 @@ if ($("pronEzafe")) $("pronEzafe").onclick = () => {
   if (/\p{Script=Arabic}/u.test(spelling)) {
     const trimmed = spelling.replace(/[\u064b-\u0650\u0652-\u0655\u0670]+$/u, "");
     const last = trimmed.slice(-1);
-    if (last === "ه" || last === "ۀ" || last === "ة") spelling = trimmed + "\u0654";
+    const bare = trimmed.replace(/[\u064b-\u0655\u0670\u200c]/gu, "");
+    const consonantHeh = /(?:[آاو]ه|^(?:ده|مه|زره|وجه|فقه|بده|شبه|فربه|متوجه|موجه|مرفه|منزه|شبیه|فقیه|وجیه|توجیه|تشبیه|تنبیه))$/u.test(bare);
+    if (last === "ه" && consonantHeh) spelling = trimmed + "\u0650";
+    else if (last === "ۀ") spelling = trimmed;
+    else if (last === "ه" || last === "ة") spelling = trimmed + "\u0654";
     else if (last === "ا" || last === "آ" || last === "و") spelling = trimmed + "ی\u0650";
     else spelling = trimmed + "\u0650";
   } else {
-    spelling = spelling.replace(/e+$/i, "") + "e";
+    spelling = /[aeiou]$/i.test(spelling) ? spelling + "ye" : spelling + "e";
   }
   $("pronText").value = spelling;
   $("pronText").dispatchEvent(new Event("input", { bubbles: true }));
 };
 $("pronListen").onclick = () => {
-  if ($("pronMic") && !$("pronMic").hidden) api("/api/vowel_prep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ word: "" }) }).catch(() => {});
-  sayWord(pronunciation.word, currentPronSpelling(), $("pronListen"));
+  const sp = currentPronSpelling().trim();
+  const hasSaved = !!(S.settings.lexicon || {})[pronunciation.word];
+  const override = (!sp || (sp === pronunciation.word && !hasSaved)) ? "" : sp;
+  sayWord(pronunciation.word, override, $("pronListen"));
 };
 $("pronSave").onclick = async () => {
   const word = pronunciation.word, spelling = currentPronSpelling();
@@ -1305,17 +1324,6 @@ function syncModalState() {
   panelStack.forEach((p, i) => p.style.zIndex = String(70 + i));
   syncWelcomeMedia();
 }
-async function syncBatteryOpt() {
-  const box = $("batteryOptBox");
-  if (!box || !isAndroidShell()) return;
-  try {
-    const r = await jget("/api/battery_opt");
-    box.hidden = !r || r.ignoring !== false;
-  } catch (_) { box.hidden = true; }
-}
-if ($("batteryOptBtn")) $("batteryOptBtn").onclick = () => {
-  jpost("/api/battery_opt_open", {}).catch(() => {});
-};
 function openPanel(id) {
   if (document.body.classList.contains("locked")) return;
   // a message from before this window must not lie over its buttons (one said with the opening stays, and one to be touched)
@@ -1327,7 +1335,6 @@ function openPanel(id) {
   if (at >= 0) panelStack.splice(at, 1);
   panelStack.push($(id));
   syncModalState();
-  if (id === "settings") syncBatteryOpt();
   addListenButtons($(id));
   // (the close button, not «گوش دادن» beside it, is where a window starts)
   $(id).querySelector("button:not(.listen-set),select,input")?.focus();
@@ -1398,7 +1405,6 @@ function guideVolume() {
 function applyGuideVolume() {
   const v = guideVolume();
   if (readGain) readGain.gain.value = v * sleepTimer.fade;
-  if (window.setGuideVolume) window.setGuideVolume(v);  // (the tablet's own player)
   $("togetherBtn").classList.toggle("on", togetherPrefs().on);
 }
 function syncTogether() {
@@ -1745,7 +1751,11 @@ $("aboutBtn").onclick = () => S.doc ? closeCurrentDoc(false, "") : openPanel("ab
 // The address to write to is copied in the same way: the app sends nothing.
 async function copyLine(id, done) {
   const line = $(id).textContent;
-  try { await api("/api/clip", { method: "POST", body: line }); toast(done); return; } catch (e) {}
+  try { await api("/api/clip", { method: "POST", body: line }); toast(done); return; } catch (e) {
+    if (isAndroidShell() || !e || e.locked || e.status !== 404) {
+      return toast(errorText(e, "کپی انجام نشد."));
+    }
+  }
   try { await navigator.clipboard.writeText(line); toast(done); }
   catch (e) {
     const r = document.createRange(); r.selectNodeContents($(id));
@@ -2487,6 +2497,7 @@ async function openFile(file, images, opts = {}) {
     if (!images && d.pages > 0) d.placeKey = placeKey(file, d);
     playlistKnow(d, file, images, opts.key);
     if (sleepTimer.untilPage) clearSleep();
+    exitEditMode();
     S.doc = d; S.page = 1; S.letters = null;
     S.view = "text";
     loadLengths();
@@ -2539,7 +2550,7 @@ function pdfjsFrame() {
   pdfFrame.setAttribute("sandbox", "allow-scripts");
   pdfFrame.setAttribute("allow", "");
   pdfFrame.setAttribute("referrerpolicy", "no-referrer");
-  pdfFrame.src = location.host === "khana.invalid" ? "https://khana-pdf.invalid/pdfjs/frame.html" : "pdfjs/frame.html";
+  pdfFrame.src = "pdfjs/frame.html";
   const frame = pdfFrame;
   pdfReady = new Promise((ok, no) => {
     const timeout = setTimeout(() => {
@@ -3000,7 +3011,7 @@ $("misCopy").onclick = async () => {
   try {
     await api("/api/clip", { method: "POST", body: text });
   } catch (e) {
-    if (isAndroidShell() || (e && (e.locked || e.status === 423 || e.status === 413))) {
+    if (isAndroidShell() || !e || e.locked || e.status !== 404) {
       return toast(errorText(e, "کپی انجام نشد."));
     }
     try { await navigator.clipboard.writeText(text); } catch (x) { return toast(x.message); }
@@ -3964,7 +3975,7 @@ $("copy").onclick = async () => {
     toast("متن صفحه کپی شد. پس از یک دقیقه و نیم از حافظه‌ی کپی پاک می‌شود.");
     return;
   } catch (e) {
-    if (isAndroidShell() || (e && (e.locked || e.status === 423 || e.status === 413))) {
+    if (isAndroidShell() || !e || e.locked || e.status !== 404) {
       return toast(errorText(e, "کپی نشد؛ متن را انتخاب و کپی کنید."));
     }
   }
@@ -5475,7 +5486,8 @@ function showBookTime() {
   el.hidden = !(left > 0);
   if (!(left > 0)) return;
   const ch = nextChapterPage(), chLeft = ch ? secondsLeft(ch - 1) : 0;
-  el.textContent = (chLeft > 0 ? durText(chLeft) + " تا پایان فصل · " : "") + durText(left) + " تا پایان کتاب";
+  const donePct = S.doc && S.doc.pages > 0 ? Math.min(100, Math.max(0, Math.round((S.page / S.doc.pages) * 100))) : 0;
+  el.textContent = (donePct > 0 ? fa(donePct) + "٪ · " : "") + (chLeft > 0 ? durText(chLeft) + " تا پایان فصل · " : "") + durText(left) + " تا پایان کتاب";
   el.title = "با سرعت " + pct(S.settings.speed) + "؛ کل کتاب: " + durText(listenSeconds(1, S.doc.pages) * repeatStretch()) + " شنیدن";
   syncSleepMenu();
 }
@@ -6371,7 +6383,7 @@ $("textView").addEventListener("keydown", e => {
 });
 function openWordEditor(from) {
   const position = currentPiece();
-  pronunciation.resume = reader.active && position && position.page === S.page
+  pronunciation.resume = reader.active && !reader.paused && position && position.page === S.page
     ? { doc: S.doc && S.doc.id, page: position.page, para: position.p, start: position.start || 0 }
     : null;
   const selection = getSelection(), node = selection && selection.anchorNode;
@@ -6469,7 +6481,16 @@ function syncTypeControls(statusMsg) {
   }
 }
 window.syncTypeControls = syncTypeControls;
+function exitEditMode() {
+  if (!S.editing) return;
+  S.editing = false;
+  document.body.classList.remove("editing-text");
+  if ($("editBar")) $("editBar").hidden = true;
+  if ($("textView")) $("textView").classList.remove("editing");
+  if ($("editBtn")) $("editBtn").classList.remove("primary");
+}
 function closeCurrentDoc(clearTypedBox = false, toastMsg = "") {
+  exitEditMode();
   resetPdfFrame();
   picturesGiven.clear();
   const wasTyped = !!(S.doc && S.doc.isTyped), which = S.doc ? "?doc=" + S.doc.id : "";
@@ -6525,6 +6546,7 @@ async function openTyped(stayInPanel = false) {
     resetPdfFrame();
     lastTypedKey = t + "|" + fg;
     if (sleepTimer.untilPage) clearSleep();
+    exitEditMode();
     S.doc = d; S.page = 1; S.view = "text"; S.letters = null;
     pageCache.clear();
     $("fileName").textContent = bookName(d.name);
@@ -7010,16 +7032,18 @@ window.khanaBack = function () {
   // (a turned picture keeps its old box in the page: the margins make room for the turned one, and it is shrunk to fit the width)
   const applyView = () => {
     const stage = $("pageStage"), img = $("pageImg");
-    stage.style.transform = ""; stage.style.marginBlock = "";
+    stage.style.transform = ""; stage.style.marginBlock = ""; stage.style.marginBottom = "";
     if (pdfZoom === 1 && rot === 0) return;
     const w = img.offsetWidth, h = img.offsetHeight, odd = rot % 180 !== 0;
     const fit = odd && h ? Math.min(1, ($("pageView").clientWidth || w) / h) : 1;
-    if (odd) stage.style.marginBlock = ((w * fit - h) / 2) + "px";
+    if (odd) stage.style.marginBlock = ((w * fit * pdfZoom - h) / 2) + "px";
+    else if (pdfZoom > 1 && h) stage.style.marginBottom = Math.ceil(h * (pdfZoom - 1)) + "px";
     stage.style.transform = `rotate(${rot}deg) scale(${pdfZoom * fit})`;
     stage.style.transformOrigin = odd ? "center center" : "top center";
   };
   const turn = d => { rot = (rot + d + 360) % 360; applyView(); $("zoomMenu").hidden = true; };
   $("pageImg").addEventListener("load", applyView);
+  addEventListener("resize", () => { if (S.doc && S.view === "page") applyView(); });
   window.resetPdfZoom = () => { rot = 0; updateZoom(1); }; // Reset zoom when opening new document
   $("zoomBtn").onclick = e => { const menu = $("zoomMenu"); menu.hidden = !menu.hidden; };
   document.addEventListener("pointerdown", e => { const m = $("zoomMenu"); if (m && !m.hidden && !m.contains(e.target) && !e.target.closest("#zoomBtn")) m.hidden = true; });
@@ -7050,6 +7074,8 @@ window.khanaBack = function () {
     }
     lastDistance = distance;
   }, { passive: true });
+  document.addEventListener("touchend", () => { lastDistance = 0; }, { passive: true });
+  document.addEventListener("touchcancel", () => { lastDistance = 0; }, { passive: true });
   $("zoomBtn").hidden = true;
 })();
 
@@ -7117,6 +7143,9 @@ window.khanaOnLock = () => {
   try { stopReading(); } catch (e) {}
   try { stopRecording(false); } catch (e) {}
   try { clearBrowserClip(); } catch (e) {}
+  exitEditMode();
+  if (voiceTalk) voiceTalk.ended = true;
+  if ($("voiceStatus")) { $("voiceStatus").textContent = ""; $("voiceStatus").hidden = true; }
   if (typeof sttRec !== "undefined" && sttRec) { sttRec.cancel = true; sttRec.stop = true; }
   document.querySelectorAll(".confirm-back .confirm-no").forEach(b => b.click());
   if ($("zoomMenu")) $("zoomMenu").hidden = true;
@@ -7135,7 +7164,7 @@ window.khanaOnLock = () => {
   Object.assign(misread, { list: [], pick: null, resume: false });
   Object.assign(marks, { key: "", list: [], picked: null });
   if (typeof bookChapters !== "undefined") { bookChapters.doc = ""; bookChapters.list = []; }
-  if (reader.pageParas) reader.pageParas.clear();
+  reader.pageParas = {};
   if (typeof heard !== "undefined" && Array.isArray(heard)) heard.length = 0;
   if (typeof pairBufs !== "undefined") pairBufs.clear();
   stopUiSpeech();

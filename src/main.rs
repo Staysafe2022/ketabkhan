@@ -8,6 +8,7 @@ mod mac_main;
 mod win_main;
 
 fn main() {
+    khana::vocab::lock_env_overrides();
     #[cfg(not(windows))]
     mac_main::run();
     #[cfg(windows)]

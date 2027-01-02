@@ -486,7 +486,10 @@ impl OnnxG2P {
         {
             let mut m = self.memo.lock().unwrap();
             if m.len() > 24000 {
-                m.clear();
+                for (mut k, mut v) in m.drain() {
+                    crate::ffi::wipe::string(&mut k);
+                    crate::ffi::wipe::string(&mut v);
+                }
             }
             m.insert(t, out.clone());
         }

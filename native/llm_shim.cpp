@@ -100,6 +100,8 @@ int answer(Llm* m, std::vector<llama_token>& all, int max_new, float penalty, st
     char b[256];
     int k = llama_token_to_piece(m->vocab, t, b, sizeof b, 0, false);
     if (k > 0) out.append(b, static_cast<size_t>(k));
+    volatile unsigned char* vp = reinterpret_cast<volatile unsigned char*>(b);
+    for (size_t i = 0; i < sizeof b; i++) vp[i] = 0;
     if (llama_decode(m->ctx, llama_batch_get_one(&t, 1))) return -1;
   }
   return 0;
@@ -145,10 +147,10 @@ KHANA_API void* khana_llm_new(const char* path, long long from, long long len, i
       m->model = path && !from && !len ? llama_model_load_from_file(path, mp) : nullptr;
 #else
       std::lock_guard<std::mutex> one(slice_lock);
+      struct SliceReset { ~SliceReset() { slice_from = slice_len = 0; } } reset;
       slice_from = static_cast<off_t>(from);
       slice_len = static_cast<off_t>(len);
       m->model = path ? llama_model_load_from_file(path, mp) : nullptr;
-      slice_from = slice_len = 0;
 #endif
     }
     if (!m->model) {

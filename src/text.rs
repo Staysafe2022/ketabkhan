@@ -1854,7 +1854,7 @@ const OTHER_WORDS: &[(&str, &[&str])] = &[
     ("it", &["il", "di", "che", "e", "per", "una", "non", "con", "del", "della", "sono", "gli", "nel", "alla", "anche", "come", "più", "dei", "delle", "questo"]),
     ("pt", &["o", "os", "que", "e", "do", "da", "em", "um", "uma", "para", "com", "não", "por", "mais", "dos", "das", "como", "mas", "foi", "ao"]),
     ("tr", &["ve", "bir", "bu", "için", "ile", "olarak", "olan", "gibi", "daha", "çok", "ama", "ise", "kadar", "değil", "sonra", "her", "ancak", "veya", "çünkü", "artık"]),
-    ("az", &["və", "üçün", "ilə", "kimi", "çox", "amma", "qədər", "deyil", "hər", "çünki", "mən", "sən", "biz", "onlar", "öz", "elə", "belə", "nə", "yox", "var"]),
+    ("az", &["və", "bir", "bu", "üçün", "ilə", "kimi", "çox", "amma", "qədər", "deyil", "hər", "çünki", "mən", "sən", "biz", "onlar", "öz", "elə", "belə", "nə", "yox", "var"]),
     ("pl", &["i", "w", "na", "z", "że", "się", "nie", "do", "to", "jest", "jak", "ale", "po", "co", "przez", "dla", "od", "są", "już", "tylko"]),
 ];
 
@@ -1900,7 +1900,8 @@ pub fn detect_language(pages: &[Vec<String>]) -> &'static str {
     let r = rtl_count(&sample);
     let latin = sample.chars().filter(|c| c.is_ascii_alphabetic()).count();
     if r >= latin || (latin < 40 && r > 0) {
-        let rtl_words = findall(r"[\u{0621}-\u{06CC}\u{0670}]+", &sample);
+        let rtl_sample = translate_map(&sample, YEH_KAF);
+        let rtl_words = findall(r"[\u{0621}-\u{06CC}\u{0670}]+", &rtl_sample);
         let azb = rtl_words.iter().filter(|w| AZB_WORDS.contains(&w.as_str())).count();
         let fa = rtl_words.iter().filter(|w| FA_WORDS.contains(&w.as_str())).count();
         // Only classify as South Azerbaijani when Azeri words strongly dominate Persian stopwords

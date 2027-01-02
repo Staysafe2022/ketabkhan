@@ -67,7 +67,7 @@
         $("lockGo").hidden = true;
         $("lockErr").textContent = "";
         $("lockUpgrade").hidden = false;
-        $("lockUpgradePw").focus();
+        $("lockUpgradeCurrent").focus();
       } else hide();
     } catch (e) {
       $("lockErr").textContent = errorText(e);
@@ -90,7 +90,7 @@
       $("lockUpgradeCurrent").value = "";
       $("lockUpgradePw").value = "";
       $("lockUpgradeRep").value = "";
-      $("lockUpgradePw").focus();
+      $("lockUpgradeCurrent").focus();
     } finally {
       $("lockUpgradeGo").disabled = false;
     }

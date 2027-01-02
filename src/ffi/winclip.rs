@@ -106,6 +106,19 @@ fn register_format(name: &str) -> u32 {
     unsafe { RegisterClipboardFormatW(wide.as_ptr()) }
 }
 
+fn open_clipboard_retry() -> bool {
+    for i in 0..8 {
+        // SAFETY: acquires the clipboard with the app's HWND; callers pair success with CloseClipboard.
+        if unsafe { OpenClipboard(owner_hwnd()) != 0 } {
+            return true;
+        }
+        if i + 1 < 8 {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    false
+}
+
 /// Copies `text` to the Windows clipboard, excluded from Clipboard History and Cloud Clipboard,
 /// and clears it automatically after `clear_secs` if still unchanged. Returns `true` on success.
 pub fn copy_transient(text: &str, clear_secs: u64) -> bool {
@@ -126,9 +139,7 @@ pub fn copy_transient(text: &str, clear_secs: u64) -> bool {
     let fmt_cloud = register_format("CanUploadToCloudClipboard");
     let zero = 0u32.to_le_bytes();
 
-    // SAFETY: acquires the clipboard with the app's HWND; CloseClipboard is always paired.
-    let opened = unsafe { OpenClipboard(owner_hwnd()) != 0 };
-    if !opened {
+    if !open_clipboard_retry() {
         crate::ffi::wipe::vec_u8(&mut bytes);
         return false;
     }
@@ -140,9 +151,12 @@ pub fn copy_transient(text: &str, clear_secs: u64) -> bool {
         let _ = set_bytes(fmt_cloud, &zero);
     }
     crate::ffi::wipe::vec_u8(&mut bytes);
+    // Read the sequence number before releasing the clipboard so a concurrent clipboard writer
+    // cannot advance it between CloseClipboard and GetClipboardSequenceNumber.
     let seq = unsafe {
+        let s = GetClipboardSequenceNumber();
         let _ = CloseClipboard();
-        GetClipboardSequenceNumber()
+        s
     };
     if ok && seq != 0 {
         LAST_SEQ.store(seq, Ordering::SeqCst);
@@ -168,17 +182,17 @@ fn clear_if_seq(expected: Option<u32>) {
         let _ = LAST_SEQ.compare_exchange(want, 0, Ordering::SeqCst, Ordering::SeqCst);
         return;
     }
-    // SAFETY: Paired OpenClipboard / EmptyClipboard / CloseClipboard.
-    let opened = unsafe {
-        if OpenClipboard(owner_hwnd()) != 0 {
+    let opened = if open_clipboard_retry() {
+        // SAFETY: clipboard is open via `open_clipboard_retry`; CloseClipboard always pairs it.
+        unsafe {
             if GetClipboardSequenceNumber() == want {
                 let _ = EmptyClipboard();
             }
             let _ = CloseClipboard();
-            true
-        } else {
-            false
         }
+        true
+    } else {
+        false
     };
     if opened {
         let _ = LAST_SEQ.compare_exchange(want, 0, Ordering::SeqCst, Ordering::SeqCst);

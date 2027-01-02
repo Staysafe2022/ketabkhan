@@ -100,6 +100,7 @@ pub struct Document {
     pub name: String,
     pub is_typed: std::sync::atomic::AtomicBool,
     pub is_finglish: std::sync::atomic::AtomicBool,
+    pub closed: std::sync::atomic::AtomicBool,
     pub n_pages: usize,
     pub had_scans: bool,
     /// More than half of the pages were to be read by OCR when the book was opened
@@ -272,6 +273,7 @@ impl Document {
             name: name.to_string(),
             is_typed: std::sync::atomic::AtomicBool::new(false),
             is_finglish: std::sync::atomic::AtomicBool::new(false),
+            closed: std::sync::atomic::AtomicBool::new(false),
             n_pages,
             had_scans,
             mostly_ocr,
@@ -467,7 +469,7 @@ impl Document {
 
     pub fn spoken_title(self: &Arc<Self>, opts: Opts) -> String {
         let t = self.title();
-        if !(opts.translate && self.can_translate()) || findall(r"[A-Za-zÀ-ž]{2,}", &t).len() < 2 {
+        if !(opts.translate && self.can_translate()) || (self.lang() != "azb" && findall(r"[A-Za-zÀ-ž]{2,}", &t).is_empty()) {
             return t;
         }
         if let Some(fa) = self.st.lock().unwrap().title_fa.clone() {
@@ -580,35 +582,57 @@ impl Document {
         self.lang() != "fa" && self.engines.translate.is_some()
     }
 
+    pub fn mark_closed(&self) {
+        self.closed.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn translation_aborted(&self) -> bool {
+        self.closed.load(std::sync::atomic::Ordering::SeqCst) || crate::vault::is_locked()
+    }
+
     fn translated_page(self: &Arc<Self>, n: usize) -> Vec<String> {
-        let done = self.translate_page_only(n);
+        self.translated_page_inner(n, false)
+    }
+
+    fn translated_page_inner(self: &Arc<Self>, n: usize, already_claimed: bool) -> Vec<String> {
+        let done = self.translate_page_only(n, already_claimed);
+        if self.translation_aborted() {
+            return done;
+        }
         let needed = {
-            let st = self.st.lock().unwrap();
+            let st = self.st.lock().unwrap_or_else(|e| e.into_inner());
             n < self.n_pages && !st.translated.contains_key(&(n + 1)) && !st.partial.contains_key(&(n + 1))
         };
         if needed && !self.mt_prefetch.swap(true, std::sync::atomic::Ordering::SeqCst) {
             let d = self.clone();
             std::thread::spawn(move || {
-                if Arc::strong_count(&d) > 1 { d.translate_page_only(n + 1); }
+                if Arc::strong_count(&d) > 1 && !d.translation_aborted() {
+                    d.translate_page_only(n + 1, false);
+                }
                 d.mt_prefetch.store(false, std::sync::atomic::Ordering::SeqCst);
             });
         }
         done
     }
 
-    fn translate_page_only(self: &Arc<Self>, n: usize) -> Vec<String> {
-        loop {
-            {
-                let mut st = self.st.lock().unwrap();
-                if let Some(r) = st.translated.get(&n) {
-                    return r.clone();
+    fn translate_page_only(self: &Arc<Self>, n: usize, already_claimed: bool) -> Vec<String> {
+        if !already_claimed {
+            loop {
+                if self.translation_aborted() {
+                    return Vec::new();
                 }
-                if let std::collections::hash_map::Entry::Vacant(e) = st.partial.entry(n) {
-                    e.insert(Vec::new());
-                    break;
+                {
+                    let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(r) = st.translated.get(&n) {
+                        return r.clone();
+                    }
+                    if let std::collections::hash_map::Entry::Vacant(e) = st.partial.entry(n) {
+                        e.insert(Vec::new());
+                        break;
+                    }
                 }
+                std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            std::thread::sleep(std::time::Duration::from_millis(100));
         }
         struct Unmark<'a>(&'a Mutex<State>, usize, bool);
         impl Drop for Unmark<'_> {
@@ -617,14 +641,22 @@ impl Document {
             }
         }
         let mut unmark = Unmark(&self.st, n, false);
-        let paras = self.raw(n, true);
-        if paras.is_empty() && self.pdfjs && self.st.lock().unwrap().scanned.contains(&n) {
+        if self.translation_aborted() {
+            return Vec::new();
+        }
+        let paras = self.clean_source_paras(n, Opts { reversed: false, persian_yeh: true, translate: false });
+        if paras.is_empty() && self.pdfjs && self.st.lock().unwrap_or_else(|e| e.into_inner()).scanned.contains(&n) {
             return Vec::new();
         }
         let batch_cap = if cfg!(shell) { 450 } else { 1500 };
         let mut done: Vec<String> = Vec::with_capacity(paras.len());
+        let mut had_failure = false;
+        let lang = self.lang();
         let mut i = 0;
         while i < paras.len() {
+            if self.translation_aborted() {
+                return Vec::new();
+            }
             let mut j = i + 1;
             if i > 0 {
                 let mut size = len(&paras[i]);
@@ -633,23 +665,35 @@ impl Document {
                     j += 1;
                 }
             }
+            let slice = &paras[i..j];
             let out = {
                 let _g = self.mt_lock.lock().unwrap_or_else(|e| e.into_inner());
+                if self.translation_aborted() {
+                    return Vec::new();
+                }
                 let Some(tr) = self.engines.translate.as_ref() else {
                     return paras;
                 };
-                tr(&paras[i..j], self.lang())
+                tr(slice, lang)
             };
+            // Detect silent fallback where LLM failed and returned raw untranslated Latin text.
+            let batch_has_latin = lang != "azb" && slice.iter().any(|p| p.chars().filter(|c| c.is_ascii_alphabetic()).count() >= 12);
+            if out.len() != slice.len() || (batch_has_latin && out == slice) {
+                had_failure = true;
+            }
             done.extend(out);
             self.st.lock().unwrap_or_else(|e| e.into_inner()).partial.insert(n, done.clone());
             i = j;
         }
-        {
+        if self.translation_aborted() {
+            return Vec::new();
+        }
+        if !had_failure {
             let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
             st.partial.remove(&n);
             st.translated.insert(n, done.clone());
+            unmark.2 = true;
         }
-        unmark.2 = true;
         done
     }
 
@@ -673,7 +717,7 @@ impl Document {
         if should_spawn {
             let d = self.clone();
             std::thread::spawn(move || {
-                d.translated_page(n);
+                d.translated_page_inner(n, true);
             });
         }
         let boxes = self.translated_boxes(n, &paras);
@@ -736,10 +780,14 @@ impl Document {
             let raw = self.translated_page(n);
             return raw.iter().map(|p| repair_default(p)).filter(|t| !t.is_empty()).collect();
         }
+        self.clean_source_paras(n, opts)
+    }
+
+    fn clean_source_paras(self: &Arc<Self>, n: usize, opts: Opts) -> Vec<String> {
         let raw = self.raw(n, true);
         // (a book set from a text checked by eye is read as it is: mending cut «اوراباد», a village, into «او را باد». The
         // checked scans keep the spelling of their print, which mending makes the same as in the other books)
-        if !opts.reversed && { let st = self.st.lock().unwrap(); st.checked && st.ocr_lines.is_empty() } {
+        if !opts.reversed && { let st = self.st.lock().unwrap_or_else(|e| e.into_inner()); st.checked && st.ocr_lines.is_empty() } {
             return raw;
         }
         let joined = |p: &String| if opts.reversed { p.clone() } else { join_split_words(p, &self.words) };
@@ -762,7 +810,7 @@ impl Document {
         paras.retain(|p| !crate::text::archive_path(p));
         if self.lang() == "fa" {
             paras.retain(|p| rtl(p) || !search(CITATION_LINE, p));
-            if !self.own_lines && self.lang.lock().unwrap().is_some() {
+            if !self.own_lines && self.lang.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
                 paras.retain(|p| !latin_only_paragraph(p));
             }
             paras.retain(|p| rtl(p) || !(split_ws(p).len() >= 25 || search(r"^\s*(?:Title|Abstract|Keywords|Key words)\s*:", p)));
@@ -1674,6 +1722,7 @@ pub fn open_typed(name: &str, text: &str, finglish: bool, engines: Arc<Engines>)
         name: name.to_string(),
         is_typed: std::sync::atomic::AtomicBool::new(true),
         is_finglish: std::sync::atomic::AtomicBool::new(finglish),
+        closed: std::sync::atomic::AtomicBool::new(false),
         n_pages,
         had_scans: false, mostly_ocr: false, ocr_sample: Mutex::new(Vec::new()),
         pictures: HashSet::new(),

@@ -115,6 +115,7 @@ fn reset_conn_locked(slot: &mut Option<XpcObj>) {
 pub fn available() -> bool {
     static AVAIL: OnceLock<bool> = OnceLock::new();
     *AVAIL.get_or_init(|| {
+        #[cfg(debug_assertions)]
         if std::env::var("KHANA_OCR_INPROC").is_ok() {
             return false;
         }

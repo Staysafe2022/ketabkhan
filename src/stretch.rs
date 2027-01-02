@@ -21,7 +21,7 @@ pub fn stretch_curve(input: &[f32], rate: usize, speed_fn: impl Fn(f64, f64) -> 
     let mut remaining = 0usize;
     let mut prev_period = 0usize;
     while position + max_required <= input.len() {
-        let speed = speed_fn(position as f64 / rate as f64, total_secs).clamp(0.55, 2.0);
+        let speed = speed_fn(position as f64 / rate as f64, total_secs).clamp(0.5, 2.5);
         if (speed - 1.0).abs() < 0.008 {
             let n = (rate / 50).min(input.len() - position - max_required).max(1);
             out.extend_from_slice(&input[position..position + n]);
@@ -58,7 +58,7 @@ pub fn stretch_curve(input: &[f32], rate: usize, speed_fn: impl Fn(f64, f64) -> 
     }
     let tail = &input[position.min(input.len())..];
     if !tail.is_empty() {
-        let end_speed = speed_fn(total_secs, total_secs).clamp(0.55, 2.0);
+        let end_speed = speed_fn(total_secs, total_secs).clamp(0.5, 2.5);
         let n = ((tail.len() as f64) / end_speed).round().max(1.0) as usize;
         for i in 0..n {
             let x = i as f64 * (tail.len() - 1) as f64 / (n.max(2) - 1) as f64;
@@ -128,10 +128,10 @@ mod tests {
         let signal: Vec<f32> = (0..rate * 4)
             .map(|i| (std::f32::consts::TAU * 180.0 * i as f32 / rate as f32).sin())
             .collect();
-        for speed in [0.85, 0.97, 1.03, 1.18] {
+        for speed in [0.5, 0.85, 0.97, 1.03, 1.18, 2.0, 2.5] {
             let actual = super::stretch(&signal, speed, rate).len() as f64;
             let expected = signal.len() as f64 / speed;
-            assert!((actual - expected).abs() < rate as f64 * 0.025, "{speed}: {actual} vs {expected}");
+            assert!((actual - expected).abs() < rate as f64 * 0.04, "{speed}: {actual} vs {expected}");
         }
     }
 }

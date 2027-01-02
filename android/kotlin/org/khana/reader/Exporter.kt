@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import android.widget.Toast
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -104,7 +103,7 @@ internal object Exporter {
         val safe = underSaved(ctx, f) ?: return
         var s = byPath[safe.path]
         if (s == null && safe.isFile) {
-            val kind = mapOf(".mp3" to "mp3", ".wav" to "wav", ".m4a" to "m4a", ".json" to "json", ".md" to "md", ".khana-backup" to "backup").entries.firstOrNull { safe.name.endsWith(it.key) }?.value
+            val kind = mapOf(".mp3" to "mp3", ".wav" to "wav", ".m4a" to "m4a", ".pdf" to "pdf", ".epub" to "epub", ".json" to "json", ".md" to "md", ".khana-backup" to "backup").entries.firstOrNull { safe.name.endsWith(it.key) }?.value
             if (kind != null) s = Saved(safe, kind).also { byPath[safe.path] = it }
         }
         if (s == null) return
@@ -136,20 +135,20 @@ internal object Exporter {
         File(ctx.filesDir, "saved").listFiles()?.forEach { if (it.isFile) AudioDecode.wipeAndDelete(it) }
     }
 
-    /** Wipes any unsaved one-shot plaintext/backup exports left in private staging when App Lock engages. */
+    /** Wipes any unsaved transient plaintext/document/backup exports left in private staging when App Lock engages. */
     @Synchronized
     fun wipeOneShotExports(ctx: Context) {
         val it = waiting.iterator()
         while (it.hasNext()) {
             val s = it.next()
-            if (s.kind == "json" || s.kind == "md" || s.kind == "backup") {
+            if (s.leavesTheApp) {
                 it.remove()
                 byPath.remove(s.file.path)
                 AudioDecode.wipeAndDelete(s.file)
             }
         }
         File(ctx.filesDir, "saved").listFiles()?.forEach { f ->
-            if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".md") || f.name.endsWith(".khana-backup"))) {
+            if (f.isFile && (f.name.endsWith(".pdf") || f.name.endsWith(".epub") || f.name.endsWith(".json") || f.name.endsWith(".md") || f.name.endsWith(".khana-backup"))) {
                 byPath.remove(f.path)
                 AudioDecode.wipeAndDelete(f)
             }
@@ -204,8 +203,7 @@ internal object Exporter {
                 } else {
                     "یک رونوشت ذخیره شد. فایل در «فایل‌های من» هم می‌ماند."
                 }
-            } catch (e: Exception) {
-                Log.w("Khana", "saving failed: " + e.javaClass.simpleName) // (not the message: it can hold the file's name)
+            } catch (_: Exception) {
                 if (s.kind == "json" || s.kind == "backup" || s.kind == "md") {
                     AudioDecode.wipeAndDelete(s.file)
                     synchronized(this) { byPath.remove(s.file.path) }

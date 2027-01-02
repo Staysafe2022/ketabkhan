@@ -8,6 +8,12 @@ pub struct Edits {
     pub words: Vec<(String, String)>,
 }
 
+impl Drop for Edits {
+    fn drop(&mut self) {
+        self.wipe();
+    }
+}
+
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '\u{200c}' || ('\u{064b}'..='\u{0655}').contains(&c) || c == '\u{0670}'
 }
@@ -101,9 +107,9 @@ impl Edits {
     pub fn load_book(path: &Path) -> Edits {
         let mut e = Edits::load(path);
         let g = Edits::load(&global_words_file());
-        for (a, b) in g.words {
-            e.words.retain(|(x, _)| *x != a);
-            e.words.push((a, b));
+        for (a, b) in &g.words {
+            e.words.retain(|(x, _)| x != a);
+            e.words.push((a.clone(), b.clone()));
         }
         e
     }

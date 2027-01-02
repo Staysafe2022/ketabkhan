@@ -106,6 +106,7 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
+          $env:RUSTFLAGS = "--remap-path-prefix=$($env:USERPROFILE)=/build --remap-path-prefix=$((Get-Location).Path)=/khana"
           cargo build --locked --release --bin khana --bin khana-cli
 
       - name: Package

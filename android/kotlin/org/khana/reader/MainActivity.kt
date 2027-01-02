@@ -21,6 +21,7 @@ import android.provider.Settings
 import android.system.Os
 import android.util.Base64
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -51,6 +52,7 @@ import org.khana.reader.ui.LockScreen
 import org.khana.reader.ui.PdfSandbox
 import org.khana.reader.ui.ReaderScreen
 import org.khana.reader.ui.ShelfCatalog
+import org.khana.reader.ui.SpeechPracticeDialogs
 import org.khana.reader.ui.Theme
 import org.khana.reader.ui.ToolsAndSettingsDialogs
 import org.khana.reader.ui.VoiceAndPronunciationDialogs
@@ -82,6 +84,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
     private var canListen = false
     private var appVersion = "2.05"
     @Volatile private var isLockedUi = false
+    @Volatile private var immediateLock = false
     @Volatile private var currentPdfId = 0
     private val openingDoc = AtomicBoolean(false)
 
@@ -111,8 +114,19 @@ internal class MainActivity : Activity(), Exporter.Asker {
 
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c)
-        applyBarColors(theme.bg)
+        if (settings.optString("theme", "auto") == "auto") {
+            applyThemeFromSettings()
+            if (readerScreen != null) readerScreen?.applyTheme()
+            else if (!isLockedUi && coreReady.get()) showHome()
+        } else {
+            applyBarColors(theme.bg)
+        }
         applyFullScreen()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (ev?.action == MotionEvent.ACTION_DOWN && !isLockedUi) core?.touchActivity()
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -134,7 +148,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
 
         theme = Theme(this)
-        theme.apply(if (night()) "dark" else "light", false, 19f, 1.7f)
+        theme.apply("auto", false, 19f, 1.7f, isNight = night())
 
         outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -255,11 +269,17 @@ internal class MainActivity : Activity(), Exporter.Asker {
         bootstrapUi()
     }
 
+    private fun updateLockMeta(status: JSONObject) {
+        lockStatus = status
+        immediateLock = status.optBoolean("enabled", false) && !status.optBoolean("locked", true) && status.optInt("timeout", -1) == 0
+        readerScreen?.updateLockEnabled(status.optBoolean("enabled", false))
+    }
+
     private fun bootstrapUi() {
         val c = core ?: return
         c.getJson("/api/lock_status") { lockRes ->
             if (isDestroyed) return@getJson
-            lockStatus = lockRes.json ?: JSONObject()
+            updateLockMeta(lockRes.json ?: JSONObject())
             if (lockStatus.optBoolean("locked", false)) {
                 showLockedState()
                 return@getJson
@@ -286,9 +306,10 @@ internal class MainActivity : Activity(), Exporter.Asker {
             applyScreenGuard()
 
             // Reattach running export monitor if app reopened mid-export
-            val jobId = j.optJSONObject("job")?.optString("id").orEmpty()
+            val jobObj = j.optJSONObject("job")
+            val jobId = jobObj?.optString("id").orEmpty()
             if (jobId.isNotEmpty()) {
-                ToolsAndSettingsDialogs.showJobMonitor(this, theme, c, jobId)
+                ToolsAndSettingsDialogs.showJobMonitor(this, theme, c, jobId, pdf = pdfSandbox, pdfId = currentPdfId, docId = jobObj?.optString("docId").orEmpty())
             }
 
             c.getJson("/api/recent") { recRes ->
@@ -305,11 +326,12 @@ internal class MainActivity : Activity(), Exporter.Asker {
     }
 
     private fun applyThemeFromSettings() {
-        val t = settings.optString("theme", if (night()) "dark" else "light")
+        val t = settings.optString("theme", "auto")
         val lv = settings.optBoolean("lowVision", false)
         val fs = settings.optDouble("fontSize", 19.0).toFloat()
         val lh = settings.optDouble("lineHeight", 1.7).toFloat()
-        theme.apply(t, lv, fs, lh)
+        val fnt = settings.optString("font", "vazir")
+        theme.apply(t, lv, fs, lh, isNight = night(), font = fnt)
         root.setBackgroundColor(theme.bg)
         applyBarColors(theme.bg)
     }
@@ -317,18 +339,24 @@ internal class MainActivity : Activity(), Exporter.Asker {
     private fun showLockedState() {
         if (isDestroyed) return
         isLockedUi = true
+        immediateLock = false
         DialogGuard.screenSecure = true
         DialogGuard.dismissAll()
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (Build.VERSION.SDK_INT >= 34) outer.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
         Server.clearClipboard(this)
         Exporter.wipeOneShotExports(this)
+        VoiceAndPronunciationDialogs.stopPreview()
+        SpeechPracticeDialogs.stopAll()
         ReadService.stop()
         ReadService.forget(this)
         AudioFileService.stop()
         pdfSandbox?.cancelPassword()
         pdfSandbox?.reset()
         closeReaderInternal(closeCoreDoc = false)
+        settings = JSONObject()
+        voices = JSONArray()
+        recentCopyKeys = emptySet()
         lockScreen?.scrubInputs()
         val ls = LockScreen(
             this,
@@ -344,7 +372,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
             },
         )
         lockScreen = ls
-        setUiView(ls.buildView())
+        setUiView(ls.buildView(lockStatus.optInt("wait", 0)))
     }
 
     private fun showHome() {
@@ -369,6 +397,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
                     onSavePlaylist = { updated -> savePlaylist(updated) },
                 )
             },
+            onOpenSpeechPractice = { openSpeechPracticeDialog() },
             onOpenSettings = { openSettingsDialog() },
             onLockNow = { lockNow() },
         )
@@ -379,7 +408,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
         val c = core ?: return
         c.getJson("/api/lock_status") { lr ->
             if (isDestroyed || isLockedUi) return@getJson
-            lockStatus = lr.json ?: lockStatus
+            updateLockMeta(lr.json ?: lockStatus)
             ToolsAndSettingsDialogs.showSettingsDialog(
                 ctx = this,
                 theme = theme,
@@ -390,17 +419,24 @@ internal class MainActivity : Activity(), Exporter.Asker {
                 onSettingsUpdated = { updated ->
                     settings = updated
                     applyThemeFromSettings()
-                    if (readerScreen != null) readerScreen?.refreshControlLabels()
-                    else showHome()
+                    if (readerScreen != null) {
+                        readerScreen?.applyTheme()
+                        readerScreen?.refreshControlLabels()
+                        readerScreen?.syncPlaybackIfActive()
+                    } else showHome()
                 },
                 onLockChanged = {
                     c.getJson("/api/lock_status") { r2 ->
                         if (isDestroyed || isLockedUi) return@getJson
-                        lockStatus = r2.json ?: lockStatus
+                        updateLockMeta(r2.json ?: lockStatus)
                         if (readerScreen == null) showHome()
                     }
                 },
                 onImportBackupPick = { launchFilePicker(PICK_BACKUP, "*/*", multiple = false) },
+                onImportLexiconPick = { launchFilePicker(PICK_LEXICON, "*/*", multiple = false) },
+                onEditLexiconWord = { w -> openPronunciationDialog(w) },
+                onOpenVoices = { openVoicePickerDialog() },
+                voices = voices,
                 onLockNow = { lockNow() },
                 onForgotten = {
                     closeReaderInternal(closeCoreDoc = false)
@@ -408,6 +444,23 @@ internal class MainActivity : Activity(), Exporter.Asker {
                 },
             )
         }
+    }
+
+    private fun openSpeechPracticeDialog() {
+        val c = core ?: return
+        SpeechPracticeDialogs.showHub(
+            ctx = this,
+            theme = theme,
+            core = c,
+            settingsProvider = { settings },
+            canRecordMic = hasMicInManifest(),
+            requestMic = { act -> requestMicPermission(act) },
+            onSettingsUpdated = { updated ->
+                settings = updated
+                readerScreen?.refreshControlLabels()
+                readerScreen?.syncPlaybackIfActive()
+            },
+        )
     }
 
     private fun lockNow() {
@@ -456,7 +509,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
                     runOnUiThread { Toast.makeText(this, res.error ?: "نسخه‌ی این کتاب پیدا نشد.", Toast.LENGTH_LONG).show(); showHome() }
                     return@runBg
                 }
-                openBytesDocument(bytes, name, name, key, page, saveCopy = false, autoPlay = autoPlay, statusView = wait)
+                openBytesDocument(bytes, name, name.substringBeforeLast('.').ifEmpty { name }, key, page, saveCopy = false, autoPlay = autoPlay, statusView = wait)
             } finally {
                 openingDoc.set(false)
             }
@@ -486,7 +539,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
                 runOnUiThread {
                     if (isDestroyed || isLockedUi) return@runOnUiThread
                     if (res.ok && j != null) {
-                        openReaderScreen(j, bookKey = "", displayTitle = title, pdfId = 0, initialPage = 1, autoPlay = false)
+                        openReaderScreen(j, bookKey = "", fileName = title, displayTitle = title, pdfId = 0, initialPage = 1, autoPlay = false)
                     } else {
                         wait.text = res.error ?: "باز کردن متن ممکن نشد."
                         Toast.makeText(this, res.error ?: "باز کردن متن ممکن نشد.", Toast.LENGTH_LONG).show()
@@ -547,7 +600,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
         val j = res.json
         runOnUiThread {
             if (isDestroyed || isLockedUi) return@runOnUiThread
-            if (res.ok && j != null) openReaderScreen(j, "", title, 0, 1, autoPlay = false)
+            if (res.ok && j != null) openReaderScreen(j, "", title, title, 0, 1, autoPlay = false)
             else { Toast.makeText(this, res.error ?: "تصاویر باز نشد.", Toast.LENGTH_LONG).show(); showHome() }
         }
     }
@@ -605,7 +658,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
                 currentPdfId = newPdfId
                 if (oldPdf > 0 && oldPdf != newPdfId) sb.closeDoc(oldPdf)
                 runOnUiThread {
-                    if (!isDestroyed && !isLockedUi) openReaderScreen(docJson, bookKey, displayTitle, newPdfId, initialPage, autoPlay)
+                    if (!isDestroyed && !isLockedUi) openReaderScreen(docJson, bookKey, fileName, displayTitle, newPdfId, initialPage, autoPlay)
                 }
             } else {
                 runOnUiThread { statusView.text = "در حال باز کردن سند…" }
@@ -622,7 +675,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
                 currentPdfId = 0
                 if (oldPdf > 0) sb?.closeDoc(oldPdf)
                 runOnUiThread {
-                    if (!isDestroyed && !isLockedUi) openReaderScreen(docJson, bookKey, displayTitle, 0, initialPage, autoPlay)
+                    if (!isDestroyed && !isLockedUi) openReaderScreen(docJson, bookKey, fileName, displayTitle, 0, initialPage, autoPlay)
                 }
             }
         } finally {
@@ -630,13 +683,17 @@ internal class MainActivity : Activity(), Exporter.Asker {
         }
     }
 
-    private fun openReaderScreen(docJson: JSONObject, bookKey: String, displayTitle: String, pdfId: Int, initialPage: Int, autoPlay: Boolean) {
+    private fun openReaderScreen(docJson: JSONObject, bookKey: String, fileName: String, displayTitle: String, pdfId: Int, initialPage: Int, autoPlay: Boolean) {
         val c = core ?: return
         val sb = pdfSandbox ?: return
         readerScreen?.destroy()
         val docId = docJson.optString("id")
         val nPages = docJson.optInt("pages", 1).coerceAtLeast(1)
         val canTr = docJson.optBoolean("canTranslate", false)
+        val docLang = docJson.optString("lang", "fa")
+        if (!canTr && docLang != "fa") {
+            Toast.makeText(this, "این نسخه بدون مدل ترجمه‌ی آفلاین است؛ کتاب به زبان اصلی نمایش داده می‌شود.", Toast.LENGTH_LONG).show()
+        }
         val rs = ReaderScreen(
             ctx = this,
             theme = theme,
@@ -644,14 +701,15 @@ internal class MainActivity : Activity(), Exporter.Asker {
             pdf = sb,
             docId = docId,
             bookKey = bookKey,
+            fileName = fileName,
             title = displayTitle,
             pages = nPages,
             pdfId = pdfId,
             canTranslate = canTr,
+            initialLang = docLang,
             initialPage = initialPage,
             settingsProvider = { settings },
             voicesProvider = { voices },
-            canListen = canListen,
             lockEnabled = lockStatus.optBoolean("enabled", false),
             onBackHome = {
                 closeReaderInternal(closeCoreDoc = true)
@@ -665,6 +723,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
             onOpenPronunciation = { word -> openPronunciationDialog(word) },
             onAddToPlaylist = { k, n -> addBookToPlaylist(k, n) },
             onOpenNextPlaylistBook = { k, n -> openPlaylistBook(k, n, autoPlay = true) },
+            onOpenSpeechPractice = { openSpeechPracticeDialog() },
             onOpenSettings = { openSettingsDialog() },
             onLockNow = { lockNow() },
         )
@@ -705,6 +764,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
                     if (res.ok && res.json != null) {
                         settings = res.json
                         readerScreen?.refreshControlLabels()
+                        readerScreen?.syncPlaybackIfActive()
                     }
                 }
             },
@@ -718,25 +778,43 @@ internal class MainActivity : Activity(), Exporter.Asker {
         )
     }
 
+    private fun normalizeLexiconKey(w: String): String =
+        w.trim()
+            .trim { it in "«»()[]{}،؛:.!?؟\"'-–—" }
+            .replace('ي', 'ی')
+            .replace('ى', 'ی')
+            .replace('ك', 'ک')
+            .replace("\u0640", "")
+
     private fun openPronunciationDialog(word: String) {
         val c = core ?: return
+        val normWord = normalizeLexiconKey(word).ifEmpty { word.trim() }
         val lex = settings.optJSONObject("lexicon") ?: JSONObject()
+        val existing = lex.optString(normWord, "").ifEmpty { lex.optString(word, "") }
         VoiceAndPronunciationDialogs.showPronunciationDialog(
             ctx = this,
             theme = theme,
             core = c,
-            word = word,
+            word = normWord,
+            bookLang = readerScreen?.currentLang() ?: "en",
             currentVoice = settings.optString("voice", "seda14"),
-            existingSpelling = lex.optString(word, ""),
+            existingSpelling = existing,
             canListen = canListen && hasMicInManifest(),
             requestMic = { action -> requestMicPermission(action) },
             onSaveLexicon = { w, sp ->
+                val nk = normalizeLexiconKey(w).ifEmpty { w }
                 val nextLex = JSONObject(lex.toString())
-                if (sp == null) nextLex.remove(w) else nextLex.put(w, sp)
+                if (sp == null) {
+                    nextLex.remove(nk)
+                    nextLex.remove(w)
+                } else {
+                    nextLex.put(nk, sp)
+                }
                 c.postJson("/api/settings", JSONObject().put("lexicon", nextLex)) { res ->
                     if (res.ok && res.json != null) {
                         settings = res.json
-                        Toast.makeText(this, if (sp == null) "اصلاح تلفظ حذف شد." else "تلفظ «$w» ذخیره شد.", Toast.LENGTH_SHORT).show()
+                        readerScreen?.syncPlaybackIfActive()
+                        Toast.makeText(this, if (sp == null) "اصلاح تلفظ حذف شد." else "تلفظ «$nk» ذخیره شد.", Toast.LENGTH_SHORT).show()
                     }
                 }
             },
@@ -876,9 +954,10 @@ internal class MainActivity : Activity(), Exporter.Asker {
         if (isLockedUi || !coreReady.get()) return
         val c = core ?: return
         c.runBg {
-            val stream = Opened.take(this) ?: return@runBg
-            if (!openingDoc.compareAndSet(false, true)) {
-                try { stream.close() } catch (_: Exception) { }
+            if (!openingDoc.compareAndSet(false, true)) return@runBg
+            val stream = Opened.take(this)
+            if (stream == null) {
+                openingDoc.set(false)
                 return@runBg
             }
             val chunks = ArrayList<ByteArray>()
@@ -906,7 +985,10 @@ internal class MainActivity : Activity(), Exporter.Asker {
                     val n = br.read(buf)
                     if (n <= 0) break
                     total += n
-                    if (total > MAX_DOC_BYTES) return@runBg
+                    if (total > MAX_DOC_BYTES) {
+                        runOnUiThread { Toast.makeText(this, "فایل ارسالی بزرگ‌تر از ۳۰۰ مگابایت است.", Toast.LENGTH_LONG).show() }
+                        return@runBg
+                    }
                     chunks.add(buf.copyOf(n))
                 }
                 val bytes = ByteArray(total.toInt())
@@ -948,7 +1030,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
                     val docJ = res.json
                     runOnUiThread {
                         if (isDestroyed || isLockedUi) return@runOnUiThread
-                        if (res.ok && docJ != null) openReaderScreen(docJ, "", name, 0, 1, autoPlay = false)
+                        if (res.ok && docJ != null) openReaderScreen(docJ, "", name, name, 0, 1, autoPlay = false)
                         else { Toast.makeText(this, res.error ?: "تصویر باز نشد.", Toast.LENGTH_LONG).show(); showHome() }
                     }
                     return@runBg
@@ -1003,6 +1085,10 @@ internal class MainActivity : Activity(), Exporter.Asker {
                 pickingExternal = false
                 if (u != null) importBackupFile(u)
             }
+            PICK_LEXICON -> {
+                pickingExternal = false
+                if (u != null) importLexiconFile(u)
+            }
             SAVE -> {
                 val save = saving
                 saving = null
@@ -1044,6 +1130,50 @@ internal class MainActivity : Activity(), Exporter.Asker {
         }
     }
 
+    private fun importLexiconFile(uri: Uri) {
+        val c = core ?: return
+        c.runBg {
+            val raw = readUriBytes(uri, 512L * 1024L)
+            if (raw == null) {
+                runOnUiThread { Toast.makeText(this, "فایل واژه‌نامه خوانده نشد یا بیش از ۵۱۲ کیلوبایت است.", Toast.LENGTH_LONG).show() }
+                return@runBg
+            }
+            val txt = try { String(raw, Charsets.UTF_8) } finally { raw.fill(0) }
+            val parsed = try { JSONObject(txt) } catch (_: Exception) { null }
+            val src = parsed?.optJSONObject("lexicon") ?: parsed
+            if (src == null) {
+                runOnUiThread { Toast.makeText(this, "قالب فایل JSON معتبر نیست.", Toast.LENGTH_LONG).show() }
+                return@runBg
+            }
+            val merged = JSONObject(settings.optJSONObject("lexicon")?.toString() ?: "{}")
+            var added = 0
+            val ks = src.keys()
+            while (ks.hasNext() && merged.length() < 2000) {
+                val k = ks.next().trim()
+                val v = src.optString(k).trim()
+                if (k.isNotEmpty() && v.isNotEmpty() && k.length <= 60 && v.length <= 120) {
+                    merged.put(k, v)
+                    added++
+                }
+            }
+            if (added == 0) {
+                runOnUiThread { Toast.makeText(this, "واژه‌ی معتبری در فایل پیدا نشد.", Toast.LENGTH_LONG).show() }
+                return@runBg
+            }
+            val count = added
+            c.postJson("/api/settings", JSONObject().put("lexicon", merged)) { res ->
+                if (isDestroyed || isLockedUi) return@postJson
+                if (res.ok && res.json != null) {
+                    settings = res.json
+                    readerScreen?.syncPlaybackIfActive()
+                    Toast.makeText(this, "${Theme.faDigits(count)} اصلاح تلفظ اضافه شد.", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(this, res.error ?: "ذخیره‌ی واژه‌نامه ممکن نشد.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     private fun importBackupFile(uri: Uri) {
         val c = core ?: return
         c.runBg {
@@ -1056,6 +1186,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
             runOnUiThread {
                 if (isDestroyed || isLockedUi) return@runOnUiThread
                 ToolsAndSettingsDialogs.showBackupImportPasswordDialog(this, theme, c, b64) { restored ->
+                    closeReaderInternal(closeCoreDoc = true)
                     settings = restored
                     applyThemeFromSettings()
                     showHome()
@@ -1182,10 +1313,11 @@ internal class MainActivity : Activity(), Exporter.Asker {
     }
 
     private fun showBootMessage(text: String): TextView {
+        val ready = coreReady.get()
         val t = TextView(this).apply {
             this.text = text
-            setTextColor(BOOT_INK)
-            setBackgroundColor(BOOT_BLACK)
+            setTextColor(if (ready) theme.ink else BOOT_INK)
+            setBackgroundColor(if (ready) theme.bg else BOOT_BLACK)
             gravity = Gravity.CENTER
             textSize = 17f
             typeface = theme.regular
@@ -1229,12 +1361,22 @@ internal class MainActivity : Activity(), Exporter.Asker {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun applyBarColors(ground: Int) {
         outer.setBackgroundColor(ground)
+        if (Build.VERSION.SDK_INT < 35) {
+            window.statusBarColor = ground
+            window.navigationBarColor = ground
+        }
         val light = 0.299 * Color.red(ground) + 0.587 * Color.green(ground) + 0.114 * Color.blue(ground) > 150
         if (Build.VERSION.SDK_INT >= 30) {
             val f = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             window.insetsController?.setSystemBarsAppearance(if (light) f else 0, f)
+        } else {
+            var vis = window.decorView.systemUiVisibility
+            val mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            vis = if (light) (vis or mask) else (vis and mask.inv())
+            window.decorView.systemUiVisibility = vis
         }
     }
 
@@ -1260,6 +1402,18 @@ internal class MainActivity : Activity(), Exporter.Asker {
 
     override fun onPause() {
         if (saving == null) Exporter.setAsker(null)
+        // Synchronously engage FLAG_SECURE & lock UI before Android captures the Recents snapshot.
+        if (!pickingExternal && saving == null && !isChangingConfigurations && immediateLock) {
+            showLockedState()
+            guardWorker.execute {
+                try {
+                    Native.withToken { tok ->
+                        val body = Native.utf8("{}")
+                        try { Native.send("POST", "/api/lock_now", "", tok, body)?.fill(0) } finally { body.fill(0) }
+                    }
+                } catch (_: Throwable) { }
+            }
+        }
         super.onPause()
     }
 
@@ -1309,6 +1463,31 @@ internal class MainActivity : Activity(), Exporter.Asker {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Ignore TRIM_MEMORY_UI_HIDDEN so active background reading does not thrash; purge caches on background pressure.
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            trimBackgroundMemory()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        trimBackgroundMemory()
+    }
+
+    private fun trimBackgroundMemory() {
+        readerScreen?.trimBitmapCache()
+        if (coreReady.get() && !ReadService.reading()) {
+            guardWorker.execute {
+                try {
+                    Native.withToken { tok -> Native.send("POST", "/api/trim_memory", "", tok, null)?.fill(0) }
+                } catch (_: RuntimeException) { }
+            }
+        }
+    }
+
     override fun onDestroy() {
         screenOffReceiver?.let { try { unregisterReceiver(it) } catch (_: Throwable) { } }
         screenOffReceiver = null
@@ -1317,6 +1496,8 @@ internal class MainActivity : Activity(), Exporter.Asker {
             if (isFinishing) Opened.clear()
         }
         Exporter.setAsker(null)
+        VoiceAndPronunciationDialogs.stopPreview()
+        SpeechPracticeDialogs.stopAll()
         DialogGuard.dismissAll()
         if (isFinishing) Server.clearClipboard(this)
         lockScreen?.scrubInputs()
@@ -1345,6 +1526,7 @@ internal class MainActivity : Activity(), Exporter.Asker {
         private const val SAVE = 3
         private const val PICK_VOICE_AUDIO = 4
         private const val PICK_BACKUP = 5
+        private const val PICK_LEXICON = 6
 
         private const val BOOT_BLACK = Color.BLACK
         private val BOOT_INK = Color.rgb(235, 238, 244)

@@ -36,7 +36,7 @@ fn slot() -> &'static Mutex<Loaded> {
 }
 
 fn with_model<R>(f: impl FnOnce(&mut Model) -> R) -> Option<R> {
-    if !translator_ready() {
+    if !translator_ready() || crate::vault::is_locked() {
         return None;
     }
     let mut l = slot().lock().unwrap_or_else(|e| e.into_inner());
@@ -437,7 +437,12 @@ pub fn written_forms(s: &str) -> String {
 
 const HE_VERBS: &str = "گفت|پرسید|جواب داد|پاسخ داد|خندید|رفت|آمد|دید|نگاه کرد|خواست|نوشت|فکر کرد|می‌دانست|نمی‌دانست|می‌گفت|می‌گوید|ایستاد|نشست|برگشت|کجا|کی|چرا|چگونه|چطور|بود|شد|کرد|داشت";
 
+#[cfg(test)]
 fn tidy_farsi(src: &str, s: &str) -> String {
+    tidy_farsi_lang(src, s, "en")
+}
+
+fn tidy_farsi_lang(src: &str, s: &str, lang: &str) -> String {
     let once = collapse_echo(src, s);
     let s = once.as_str();
     match strip(src) {
@@ -450,7 +455,7 @@ fn tidy_farsi(src: &str, s: &str) -> String {
         return strip(src).chars().map(|c| if c.is_ascii_digit() { char::from_u32('۰' as u32 + (c as u32 - '0' as u32)).unwrap() } else { c }).collect();
     }
     let s = translate_map(&sub(r"\s*<unk>\s*", " ", s), &[('ي', "ی"), ('ك', "ک")]);
-    let mut s = persons_and_things(src, &s);
+    let mut s = if matches!(lang, "en" | "de" | "nl" | "fr") { persons_and_things(src, &s) } else { s };
     for (a, b) in FA_FIXES {
         s = sub(a, b, &s);
     }
@@ -762,7 +767,7 @@ pub fn translate_sentences(sentences: &[String], lang: &str) -> Vec<String> {
     if std::env::var("KHANA_RAW_TRANSLATION").is_ok() {
         return words;
     }
-    words.iter().zip(sentences).map(|(h, src)| tidy_farsi(src, h)).collect()
+    words.iter().zip(sentences).map(|(h, src)| tidy_farsi_lang(src, h, lang)).collect()
 }
 
 pub fn translate_title(title: &str, lang: &str) -> String {
@@ -884,6 +889,7 @@ mod tests {
 
     #[test]
     fn hy_mt_translates_when_it_is_here() {
+        let _guard = crate::vault::test_lock();
         // (with KHANA_TRANSLATE_MODEL=hy-mt3-1.8b and the model in place; nothing to test without them)
         if !crate::ffi::llm::usable(&translate_dir()) {
             return;

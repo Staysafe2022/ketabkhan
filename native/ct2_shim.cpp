@@ -69,8 +69,8 @@ char* ct2_translate(void* t, const char* tokens, const char* prefix, int beam, i
   if (!t || !tokens || !prefix || beam <= 0 || max_batch < 0 || max_len <= 0) return nullptr;
   std::string s(tokens);
   std::string out;
+  std::vector<std::vector<std::string>> src;
   try {
-    std::vector<std::vector<std::string>> src;
     size_t start = 0;
     while (start <= s.size()) {
       size_t end = s.find('\n', start);
@@ -117,6 +117,9 @@ char* ct2_translate(void* t, const char* tokens, const char* prefix, int beam, i
     zero_string(out);
     return r;
   } catch (...) {
+    for (auto& row : src) {
+      for (auto& tok : row) zero_string(tok);
+    }
     zero_string(s);
     zero_string(out);
     return nullptr;

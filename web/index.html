@@ -2,7 +2,7 @@
 <html lang="fa" dir="rtl" class="boot-dark">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src 'self' https://khana-pdf.invalid; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="khana-token" content="__KHANA_TOKEN__">
 <title>کتاب‌خوان</title>
@@ -53,7 +53,7 @@
               </div>
               <div class="group" role="group" aria-label="ترجمه و بزرگ‌نمایی">
                 <button id="zoomBtn" type="button" hidden title="بزرگ‌نمایی و چرخش PDF" aria-haspopup="menu" aria-controls="zoomMenu"><svg class="ui-icon ic-blue" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M11 8.5v5M8.5 11h5M16 16l4 4"/></g></svg>بزرگ‌نمایی و چرخش</button>
-                <button id="trBtn" type="button" hidden title="ترجمه‌ی ماشینی و آفلاین (انگلیسی، هلندی، آلمانی، فرانسوی، اسپانیایی، ایتالیایی، پرتغالی، ترکی، لهستانی)"><svg class="ui-icon ic-blue" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.8 12h16.4M12 3.5c2.4 2.4 3.7 5.4 3.7 8.5s-1.3 6.1-3.7 8.5c-2.4-2.4-3.7-5.4-3.7-8.5S9.6 5.9 12 3.5Z"/></g></svg>ترجمه به فارسی</button>
+                <button id="trBtn" type="button" hidden title="ترجمه‌ی ماشینی و آفلاین (انگلیسی، هلندی، آلمانی، فرانسوی، اسپانیایی، ایتالیایی، پرتغالی، ترکی، ترکی آذربایجانی، لهستانی)"><svg class="ui-icon ic-blue" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.8 12h16.4M12 3.5c2.4 2.4 3.7 5.4 3.7 8.5s-1.3 6.1-3.7 8.5c-2.4-2.4-3.7-5.4-3.7-8.5S9.6 5.9 12 3.5Z"/></g></svg>ترجمه به فارسی</button>
                 <button id="sourceBtn" type="button" hidden aria-haspopup="dialog" aria-controls="sourcePanel"><svg class="ui-icon ic-teal" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.4"/><path d="M12 4.5v15"/></g></svg>مقایسه با اصل</button>
               </div>
             </div>
@@ -106,7 +106,7 @@
       <input id="fileInput" type="file" hidden multiple accept=".pdf,.doc,.docx,.pptx,.epub,.rtf,.odt,.txt,.md,.html,.htm,.fb2,.png,.jpg,.jpeg,.webp,.gif,.bmp,.heic,image/*">
     </div>
     <!-- the open book's tools, in three groups: how it is shown, working on its text, saving it -->
-    <div class="row" id="editBar" hidden>
+    <div class="row needs-doc" id="editBar" hidden>
 
       <button id="edWordBtn" type="button"><svg class="ui-icon ic-orange" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 4.2-.8L19.5 7.9a2.1 2.1 0 0 0-3-3L5.2 16.2Z"/><path d="m14.5 6.5 3 3"/></g></svg>اصلاح کلمه</button>
       <button id="edUndo" type="button" title="آخرین تغییر بند یا کلمه؛ تا زمانی که این کتاب باز است" disabled><svg class="ui-icon ic-blue" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></g></svg>برگرداندن آخرین تغییر</button>
@@ -787,11 +787,6 @@
       <label class="lbl" for="backStepSel">دکمه‌های برگشت و جلو</label>
       <span class="hint">با هر بار زدن، این اندازه عقب یا جلو می‌روند.</span>
       <select id="backStepSel"><option value="5">۵ ثانیه</option><option value="10">۱۰ ثانیه</option><option value="15">۱۵ ثانیه</option><option value="30">۳۰ ثانیه</option><option value="60">۶۰ ثانیه</option><option value="-1">یک بند</option><option value="-2">یک صفحه</option><option value="-3">یک فصل</option></select>
-    </div>
-    <div class="field" data-set="reading" id="batteryOptBox" hidden>
-      <span class="lbl">خواندن با صفحه‌ی خاموش</span>
-      <span class="hint">محدودیت باتری اندروید می‌تواند خواندن را قطع کند. باتری «کتاب‌خوان» را روی «نامحدود» (Unrestricted) بگذارید.</span>
-      <button type="button" id="batteryOptBtn">باز کردن تنظیمات باتری</button>
     </div>
     <div class="field" data-set="reading" id="lexField" data-find="فینگلیش غلط خواندن واژه">
       <span class="lbl">اصلاح تلفظ کلمه‌ها</span>

@@ -25,6 +25,7 @@ internal class CoreClient(context: Context, private val onLocked: () -> Unit) {
     private val ui = Handler(Looper.getMainLooper())
     private val pool = Executors.newFixedThreadPool(6)
     @Volatile private var lastLocked = false
+    @Volatile private var lastActivityMs = 0L
 
     class ApiResult(val status: Int, val json: JSONObject?, val bytes: ByteArray?, val error: String?) {
         val ok: Boolean get() = status == 200
@@ -37,8 +38,13 @@ internal class CoreClient(context: Context, private val onLocked: () -> Unit) {
         pool.execute(task)
     }
 
-    fun postUi(task: () -> Unit) {
-        ui.post(task)
+    /** Resets the Rust App Lock idle timer on active user interaction (throttled to every 25 s). */
+    fun touchActivity() {
+        if (lastLocked) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastActivityMs < 25_000L) return
+        lastActivityMs = now
+        pool.execute { postJsonSync("/api/activity", JSONObject()) }
     }
 
     fun getJsonSync(path: String, query: String = ""): ApiResult = callSync("GET", path, query, null, wantBytes = false)

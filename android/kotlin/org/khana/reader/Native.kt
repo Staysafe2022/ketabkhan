@@ -39,10 +39,9 @@ internal object Native {
     fun ask(method: String, path: String, query: String, token: ByteArray?, body: ByteArray?): Reply =
         Reply(send(method, path, query, token, body))
 
-    /** A reply of Native.handle: status, headers (Content-Type first), body. */
+    /** A reply of Native.handle: status and body (headers are skipped without extra allocation). */
     class Reply(r: ByteArray?) {
         val status: Int
-        val headers: MutableMap<String, String> = LinkedHashMap()
         val body: ByteArray
 
         init {
@@ -60,12 +59,7 @@ internal object Native {
                     if (n in 0..256) {
                         var valid = true
                         repeat(n) {
-                            if (valid) {
-                                val k = stringOrNull(b)
-                                val v = if (k != null) stringOrNull(b) else null
-                                if (k != null && v != null) headers[k] = v
-                                else valid = false
-                            }
+                            if (valid && (!skipField(b) || !skipField(b))) valid = false
                         }
                         if (valid) {
                             parsedBody = ByteArray(b.remaining())
@@ -88,17 +82,12 @@ internal object Native {
             }
         }
 
-        private fun stringOrNull(b: ByteBuffer): String? {
-            if (b.remaining() < 4) return null
+        private fun skipField(b: ByteBuffer): Boolean {
+            if (b.remaining() < 4) return false
             val len = b.getInt()
-            if (len < 0 || len > b.remaining()) return null
-            val s = ByteArray(len)
-            return try {
-                b.get(s)
-                String(s, Charsets.UTF_8)
-            } finally {
-                s.fill(0)
-            }
+            if (len < 0 || len > b.remaining()) return false
+            b.position(b.position() + len)
+            return true
         }
     }
 }

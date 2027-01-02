@@ -68,6 +68,17 @@ pub fn shut() {
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = VaultState::Locked;
 }
 
+/// True while App Lock is active and locked (vault key has been cleared).
+pub fn is_locked() -> bool {
+    matches!(*STATE.lock().unwrap_or_else(|e| e.into_inner()), VaultState::Locked)
+}
+
+#[cfg(test)]
+pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+    TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Legacy PBKDF2-HMAC-SHA256 key derivation (for existing `v: 1` locks and `KHANA-BKP-V1` backups).
 pub fn derive_key(pw: &str, lock_salt: &[u8], iter: u32) -> VaultKey {
     let mut norm = lock::normalize(pw);
@@ -224,7 +235,7 @@ pub fn read_bytes(path: &Path) -> io::Result<Vec<u8>> {
     if !meta.file_type().is_file() {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "vault path is not a regular file"));
     }
-    if meta.len() > MAX_VAULT_BYTES as u64 {
+    if meta.len() > (MAX_VAULT_BYTES + HEADER_V2_LEN + TAG_V2_LEN) as u64 {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "vault file too large"));
     }
     let raw = std::fs::read(path)?;
@@ -463,7 +474,7 @@ pub fn decrypt_backup(password: &str, data: &[u8]) -> Result<Vec<u8>, String> {
         let m = u32::from_be_bytes(data[s0 + BACKUP_SALT_LEN..s0 + BACKUP_SALT_LEN + 4].try_into().unwrap());
         let t = u32::from_be_bytes(data[s0 + BACKUP_SALT_LEN + 4..s0 + BACKUP_SALT_LEN + 8].try_into().unwrap());
         let p = u32::from_be_bytes(data[s0 + BACKUP_SALT_LEN + 8..hdr_v2].try_into().unwrap());
-        if !(8_192..=524_288).contains(&m) || !(1..=32).contains(&t) || !(1..=16).contains(&p) || m < 8 * p {
+        if !(8_192..=131_072).contains(&m) || !(1..=16).contains(&t) || !(1..=16).contains(&p) || m < 8 * p {
             return Err("فایل پشتیبان معتبر نیست یا آسیب دیده است.".into());
         }
         let key = derive_key_argon2id(password, salt, m, t, p);

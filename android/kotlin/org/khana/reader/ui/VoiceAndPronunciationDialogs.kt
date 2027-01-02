@@ -20,8 +20,10 @@ import android.widget.Toast
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONObject
+import org.khana.reader.Server
 
 /**
  * Native Voice Picker, «صدای من» AudioRecord/SAF importer,
@@ -30,6 +32,21 @@ import org.json.JSONObject
  */
 internal object VoiceAndPronunciationDialogs {
     private val ui = Handler(Looper.getMainLooper())
+    private val previewGen = AtomicInteger(0)
+    private val previewLock = Any()
+    private var activePreviewTrack: AudioTrack? = null
+
+    fun stopPreview() {
+        previewGen.incrementAndGet()
+        synchronized(previewLock) {
+            val t = activePreviewTrack
+            activePreviewTrack = null
+            if (t != null) {
+                try { t.stop() } catch (_: RuntimeException) { }
+                try { t.release() } catch (_: RuntimeException) { }
+            }
+        }
+    }
 
     fun showVoicePicker(
         ctx: Context,
@@ -126,6 +143,7 @@ internal object VoiceAndPronunciationDialogs {
                 .setTitle("انتخاب صدا")
                 .setView(scroll)
                 .setNegativeButton("بستن", null),
+            onDismiss = { stopPreview() },
         )
     }
 
@@ -135,12 +153,21 @@ internal object VoiceAndPronunciationDialogs {
             orientation = LinearLayout.VERTICAL
             setPadding(theme.dp(18), theme.dp(14), theme.dp(18), theme.dp(10))
         }
-        val status = theme.label(ctx, "جمله‌ای فارسی با صدای آرام و واضح (۱۰ تا ۳۰ ثانیه) بخوانید.", 14f)
+        val status = theme.label(ctx, "متن نمونه را با صدای آرام و واضح (۱۰ تا ۳۰ ثانیه) بخوانید:", 14f, boldText = true)
+        val sampleCard = theme.card(ctx).apply {
+            addView(theme.label(
+                ctx,
+                "«امروز هوا آرام و روشن است. در کتاب‌خوان می‌توانید هر کتابی را با صدای دلخواه خود، بدون نیاز به اینترنت و با خیال آسوده بشنوید. پژوهش، اندیشه و گفتگو راه دانایی را هموار می‌کند.»",
+                13f,
+                muted = true,
+            ))
+        }
         val timerLbl = theme.label(ctx, "۰ ثانیه", 20f, boldText = true).apply {
             gravity = Gravity.CENTER
-            setPadding(0, theme.dp(12), 0, theme.dp(12))
+            setPadding(0, theme.dp(10), 0, theme.dp(10))
         }
         box.addView(status)
+        box.addView(sampleCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = theme.dp(6) })
         box.addView(timerLbl)
 
         val recording = AtomicBoolean(false)
@@ -238,6 +265,7 @@ internal object VoiceAndPronunciationDialogs {
         theme: Theme,
         core: CoreClient,
         word: String,
+        bookLang: String = "en",
         currentVoice: String,
         existingSpelling: String,
         canListen: Boolean,
@@ -262,7 +290,7 @@ internal object VoiceAndPronunciationDialogs {
         input.setSelection(input.text.length)
         box.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = theme.dp(8) })
 
-        // Interactive Persian Harakat strip
+        // Interactive Persian Harakat & Ezafe strip
         val harakat = listOf(
             "زبر ـَ" to "\u064E",
             "زیر ـِ" to "\u0650",
@@ -270,10 +298,13 @@ internal object VoiceAndPronunciationDialogs {
             "ساکن ـْ" to "\u0652",
             "تشدید ـّ" to "\u0651",
             "تنوین ـً" to "\u064B",
+            "همزه ـٔ" to "\u0654",
+            "الف‌مقصوره ـٰ" to "\u0670",
             "نیم‌فاصله" to "\u200C",
         )
         val hRow1 = LinearLayout(ctx).apply { theme.rtl(this); orientation = LinearLayout.HORIZONTAL }
         val hRow2 = LinearLayout(ctx).apply { theme.rtl(this); orientation = LinearLayout.HORIZONTAL }
+        val hRow3 = LinearLayout(ctx).apply { theme.rtl(this); orientation = LinearLayout.HORIZONTAL }
         harakat.forEachIndexed { idx, (label, ch) ->
             val b = theme.button(ctx, label) {
                 val s = input.selectionStart.coerceAtLeast(0)
@@ -283,39 +314,69 @@ internal object VoiceAndPronunciationDialogs {
                 input.text.replace(lo, hi, ch)
                 input.setSelection(lo + ch.length)
             }
-            val target = if (idx < 4) hRow1 else hRow2
+            val target = when { idx < 3 -> hRow1; idx < 6 -> hRow2; else -> hRow3 }
             target.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = theme.dp(2)
                 marginEnd = theme.dp(2)
             })
         }
-        box.addView(hRow1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = theme.dp(6) })
-        box.addView(hRow2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = theme.dp(10) })
+        val ezafeBtn = theme.button(ctx, "اضافه (ـِ / ـه‌ی)") {
+            val cur = input.text.toString().trim()
+            if (cur.isEmpty()) return@button
+            val next = when {
+                cur.endsWith("\u0650") || cur.endsWith("\u0654") || cur.endsWith("\u200Cی") -> cur
+                cur.endsWith("ۀ") -> cur
+                cur.endsWith("ه") -> "$cur\u200Cی"
+                cur.endsWith("ا") || cur.endsWith("و") -> "${cur}ی"
+                cur.all { it.code < 128 } -> if (cur.endsWith("e", ignoreCase = true) || cur.endsWith("a", ignoreCase = true) || cur.endsWith("i", ignoreCase = true) || cur.endsWith("o", ignoreCase = true) || cur.endsWith("u", ignoreCase = true)) "${cur}ye" else "${cur}e"
+                else -> "$cur\u0650"
+            }
+            input.setText(next)
+            input.setSelection(next.length)
+        }
+        box.addView(hRow1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = theme.dp(4) })
+        box.addView(hRow2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = theme.dp(4) })
+        box.addView(hRow3, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = theme.dp(6) })
+        box.addView(ezafeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = theme.dp(10) })
 
         val testRow = LinearLayout(ctx).apply { theme.rtl(this); orientation = LinearLayout.HORIZONTAL }
         val testBtn = theme.button(ctx, "شنیدن تلفظ") {
             val sp = input.text.toString().trim()
-            playPreview(ctx, core, word, currentVoice, sp.ifEmpty { null })
+            // If user hasn't edited the word and no prior override exists, preview how the app currently reads it.
+            val overrideSp = if (sp.isEmpty() || (sp == word && existingSpelling.isEmpty())) null else sp
+            playPreview(ctx, core, word, currentVoice, overrideSp)
         }
         testRow.addView(testBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = theme.dp(6) })
 
         val micStatus = theme.label(ctx, "", 12f, muted = true).apply { setPadding(0, theme.dp(6), 0, theme.dp(4)) }
         val recording = AtomicBoolean(false)
+        val cancelled = AtomicBoolean(false)
         if (canListen) {
             core.postJson("/api/vowel_prep", JSONObject().put("word", word)) {}
-            val micBtn = theme.button(ctx, "تلفظ با میکروفون") {
-                if (recording.get()) return@button
+            lateinit var micBtn: android.widget.Button
+            micBtn = theme.button(ctx, "تلفظ با میکروفون") {
+                if (recording.get()) {
+                    // Tapping again stops capture immediately instead of waiting out the full 3 seconds.
+                    recording.set(false)
+                    micBtn.text = "در حال بررسی…"
+                    return@button
+                }
+                if (cancelled.get()) return@button
                 requestMic {
+                    if (cancelled.get()) return@requestMic
                     recording.set(true)
-                    micStatus.text = "در حال شنیدن (۳ ثانیه)… کلمه را واضح بگویید."
+                    micBtn.text = "■ پایان ضبط"
+                    micStatus.text = "در حال شنیدن… کلمه را بگویید و «پایان ضبط» را بزنید (تا ۳ ثانیه)."
                     Thread({
                         val chunks = ArrayList<ByteArray>()
                         try {
                             val used = recordPcm(16_000, 3, recording, chunks) {}
+                            if (cancelled.get() || Server.isLocked()) return@Thread
                             if (used <= 0) {
                                 ui.post {
                                     recording.set(false)
-                                    micStatus.text = "میکروفون آماده نشد."
+                                    micBtn.text = "تلفظ با میکروفون"
+                                    if (!cancelled.get()) micStatus.text = "میکروفون آماده نشد."
                                 }
                                 return@Thread
                             }
@@ -328,20 +389,47 @@ internal object VoiceAndPronunciationDialogs {
                                 c.fill(0)
                             }
                             chunks.clear()
+                            if (cancelled.get() || Server.isLocked()) {
+                                raw.fill(0)
+                                return@Thread
+                            }
                             val res = core.postBytesSync("/api/listen", raw, "mode=free&word=${core.enc(word)}", wipeInput = true)
                             ui.post {
                                 recording.set(false)
+                                micBtn.text = "تلفظ با میکروفون"
+                                if (cancelled.get() || Server.isLocked()) return@post
                                 val j = res.json
                                 val v = j?.optJSONObject("vowels")
-                                val picked = v?.optString("spelling")?.takeIf { it.isNotEmpty() }
-                                    ?: j?.optString("text")?.replace("[unk]", "")?.trim().orEmpty()
-                                if (picked.isNotEmpty()) {
-                                    input.setText(picked)
-                                    input.setSelection(picked.length)
-                                    micStatus.text = "پیشنهاد تشخیص داده‌شده: $picked"
-                                } else {
-                                    micStatus.text = "صدای واضحی تشخیص داده نشد. دوباره امتحان کنید یا با حرکت بنویسید."
+                                if (v != null && v.optBoolean("silent")) {
+                                    micStatus.text = "صدایی شنیده نشد. نزدیک‌تر به میکروفون و واضح‌تر بگویید."
+                                    return@post
                                 }
+                                if (v != null && v.optBoolean("only")) {
+                                    micStatus.text = "این کلمه تنها یک خوانش کوتاه دارد؛ در صورت نیاز با حرکت یا فینگلیش بنویسید."
+                                    return@post
+                                }
+                                val vSpell = v?.optString("spelling")?.takeIf { it.isNotEmpty() }
+                                val level = v?.optString("level").orEmpty()
+                                val same = v?.optBoolean("same") == true
+                                if (vSpell != null) {
+                                    if (level == "sure") {
+                                        if (same) {
+                                            micStatus.text = "صدای شما مثل تلفظ فعلی برنامه شنیده شد ($vSpell). در صورت نیاز با حرکت یا فینگلیش اصلاح کنید."
+                                        } else {
+                                            input.setText(vSpell)
+                                            input.setSelection(vSpell.length)
+                                            micStatus.text = "تلفظ تشخیص داده‌شده: $vSpell (با «شنیدن تلفظ» بررسی کنید)"
+                                        }
+                                    } else if (level == "guess") {
+                                        input.setText(vSpell)
+                                        input.setSelection(vSpell.length)
+                                        micStatus.text = "حدس نزدیک: $vSpell — حتماً با «شنیدن تلفظ» بررسی کنید."
+                                    } else {
+                                        micStatus.text = "تفاوت حرکت‌ها واضح نبود. دوباره آرام‌تر بگویید یا با دکمه‌های حرکت بنویسید."
+                                    }
+                                    return@post
+                                }
+                                micStatus.text = "تلفظ دقیق تشخیص داده نشد. با دکمه‌های حرکت یا فینگلیش (مثل dehi) بنویسید."
                             }
                         } finally {
                             recording.set(false)
@@ -356,7 +444,8 @@ internal object VoiceAndPronunciationDialogs {
         box.addView(testRow)
         box.addView(micStatus)
 
-        core.getJson("/api/lookup", "word=${core.enc(word)}") { res ->
+        val lookupQ = "word=${core.enc(word)}" + if (bookLang.isNotEmpty() && bookLang != "fa") "&lang=${core.enc(bookLang)}" else ""
+        core.getJson("/api/lookup", lookupQ) { res ->
             val j = res.json
             if (res.ok && j != null) {
                 val read = j.optString("readable", "")
@@ -384,21 +473,28 @@ internal object VoiceAndPronunciationDialogs {
             b.setNeutralButton("حذف اصلاح") { _, _ -> onSaveLexicon(word, null) }
         }
         DialogGuard.show(b, onDismiss = {
+            cancelled.set(true)
             recording.set(false)
+            stopPreview()
             input.setText("")
             if (canListen) core.postJson("/api/vowel_prep", JSONObject().put("word", "")) {}
         })
     }
 
     fun playPreview(ctx: Context, core: CoreClient, text: String, voice: String, spelling: String?) {
+        stopPreview()
+        val gen = previewGen.incrementAndGet()
         Thread({
+            if (previewGen.get() != gen || Server.isLocked()) return@Thread
             val req = JSONObject().put("text", text).put("voice", voice).put("speed", 1.0).put("quick", true)
             if (!spelling.isNullOrEmpty()) req.put("spelling", spelling)
             val res = core.postBytesForBytesSync("/api/tts", req)
             val wav = res.bytes
-            if (!res.ok || wav == null || wav.size <= 44) {
+            if (!res.ok || wav == null || wav.size <= 44 || previewGen.get() != gen || Server.isLocked()) {
                 wav?.fill(0)
-                ui.post { Toast.makeText(ctx, res.error ?: "پخش نمونه ممکن نشد.", Toast.LENGTH_SHORT).show() }
+                if (previewGen.get() == gen && !Server.isLocked()) {
+                    ui.post { Toast.makeText(ctx, res.error ?: "پخش نمونه ممکن نشد.", Toast.LENGTH_SHORT).show() }
+                }
                 return@Thread
             }
             try {
@@ -422,14 +518,28 @@ internal object VoiceAndPronunciationDialogs {
                     .setBufferSizeInBytes(maxOf(minBuf, pcmLen))
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build()
+                synchronized(previewLock) {
+                    if (previewGen.get() != gen || Server.isLocked()) {
+                        track.release()
+                        return@Thread
+                    }
+                    activePreviewTrack = track
+                }
                 try {
                     track.write(wav, 44, pcmLen)
                     track.play()
-                    val ms = ((pcmLen / 2.0) / rate * 1000.0).toLong().coerceIn(200L, 12_000L)
-                    Thread.sleep(ms + 150L)
+                    val endAt = System.currentTimeMillis() + ((pcmLen / 2.0) / rate * 1000.0).toLong().coerceIn(200L, 12_000L) + 150L
+                    while (System.currentTimeMillis() < endAt && previewGen.get() == gen && !Server.isLocked()) {
+                        Thread.sleep(50L)
+                    }
                 } finally {
-                    try { track.stop() } catch (_: RuntimeException) { }
-                    track.release()
+                    synchronized(previewLock) {
+                        if (activePreviewTrack === track) {
+                            activePreviewTrack = null
+                            try { track.stop() } catch (_: RuntimeException) { }
+                            try { track.release() } catch (_: RuntimeException) { }
+                        }
+                    }
                 }
             } catch (_: Exception) {
             } finally {

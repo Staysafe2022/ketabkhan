@@ -362,10 +362,20 @@ fn canonical_number_ph(w: &str) -> String {
 }
 
 pub fn number_rhythm(ph: &str) -> String {
+    const KEEP_EZ_NEXT: &[&str] = &[
+        "farvardin", "ordibeheSt", "?ordibeheSt", "xordAd", "tir", "mordAd", "Sahrivar", "mehr", "?AbAn", "AbAn", "?Azar", "Azar", "dey", "bahman", "?esfand", "esfand",
+        "moharram", "safar", "ramazAn", "SavvAl", "rajab", "Sa?bAn",
+        "sobh", "zohr", "ba?dazzohr", "?asr", "qorub", "Sab", "bAmdAd", "nimeSab",
+    ];
+    const KEEP_EZ_PREV: &[&str] = &[
+        "sA?ate", "safheye", "fasle", "kelAse", "darse", "nomreye", "SomAreye", "mAddeye", "?asle", "bande", "pelAke", "baxSe", "jelde",
+    ];
     let mut w: Vec<String> = split_ws(ph).iter().map(|s| canonical_number_ph(s)).collect();
     for i in 0..w.len() {
+        let keep_ez = w.get(i + 1).is_some_and(|n| KEEP_EZ_NEXT.contains(&n.trim_end_matches('1')))
+            || (i > 0 && KEEP_EZ_PREV.contains(&w[i - 1].trim_end_matches('1')));
         if let Some(base) = w[i].strip_suffix("e1")
-            && number_word(base) {
+            && number_word(base) && !keep_ez {
             w[i] = base.to_string();
             continue;
         }

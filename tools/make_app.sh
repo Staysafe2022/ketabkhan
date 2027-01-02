@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 source tools/macos_signing.sh
 export PATH="$HOME/.cargo/bin:$PATH"
 # (no folder names of this computer inside the program)
-export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$PWD=/khana"$'\x1f'"--remap-path-prefix=$HOME/.cargo=/cargo"$'\x1f'"--remap-path-prefix=$HOME/.rustup=/rustup"
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"$'\x1f'"--remap-path-prefix=$PWD=/khana"$'\x1f'"--remap-path-prefix=$HOME/.cargo=/cargo"$'\x1f'"--remap-path-prefix=$HOME/.rustup=/rustup"
 VENDOR_ARGS=()
 if [ -d "$PWD/vendor/crates" ]; then
   VENDOR_ARGS=(--offline --config "source.crates-io.replace-with='vendored-sources'" --config "source.vendored-sources.directory='$PWD/vendor/crates'")

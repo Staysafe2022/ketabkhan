@@ -104,7 +104,8 @@ pub fn no_ezafe_before_verb(ph: &str) -> String {
         "midehad", "mideham", "midehi", "midehim", "midehid", "midehand",
         "nemidahad", "nemidaham", "nemidahi", "nemidahim", "nemidahid", "nemidahand",
         "nemidehad", "nemideham", "nemidehi", "nemidehim", "nemidehid", "nemidehand",
-        "bedahad", "bedeham", "bedehi", "bedehim", "bedehid", "bedahand",
+        "bedahad", "bedaham", "bedahi", "bedahim", "bedahid", "bedahand",
+        "bedehad", "bedeham", "bedehi", "bedehim", "bedehid", "bedehand",
         "Savad", "Savam", "Savi", "Savim", "Savid", "Savand",
         "miSavad", "miSavam", "miSavi", "miSavim", "miSavid", "miSavand",
         "nemiSavad", "nemiSavam", "nemiSavi", "nemiSavim", "nemiSavid", "nemiSavand",
@@ -137,6 +138,14 @@ pub fn no_ezafe_before_verb(ph: &str) -> String {
             v.strip_prefix(s).is_some_and(|e| ["am", "i", "yi", "ei", "im", "id", "and", "ast", "?am", "?i", "?and", "eam", "ei", "eand"].contains(&e))
         })
     };
+    const KEEP_EZ_NEXT: &[&str] = &[
+        "farvardin", "ordibeheSt", "?ordibeheSt", "xordAd", "tir", "mordAd", "Sahrivar", "mehr", "?AbAn", "AbAn", "?Azar", "Azar", "dey", "bahman", "?esfand", "esfand",
+        "moharram", "safar", "ramazAn", "SavvAl", "rajab", "Sa?bAn",
+        "sobh", "zohr", "ba?dazzohr", "?asr", "qorub", "Sab", "bAmdAd", "nimeSab",
+    ];
+    const KEEP_EZ_PREV: &[&str] = &[
+        "sA?ate", "safheye", "fasle", "kelAse", "darse", "nomreye", "SomAreye", "mAddeye", "?asle", "bande", "pelAke", "baxSe", "jelde",
+    ];
     let mut w: Vec<String> = split_ws(ph).iter().map(|s| s.to_string()).collect();
     for i in 0..w.len().saturating_sub(1) {
         // «نقطه‌ی دید», «زاویه‌ی دید»: the word «دید», sight
@@ -144,8 +153,9 @@ pub fn no_ezafe_before_verb(ph: &str) -> String {
         let noun_did = ["noqte", "zAviye", "tarze", "dide", "jAye"].iter().any(|n| w[i].starts_with(n))
             || w.get(i + 2).is_some_and(|x| ["?o", "va", "o"].contains(&x.as_str())) && w.get(i + 3).is_some_and(|x| x.starts_with("bAzdid"));
         let verb = |v: &str| MORE.contains(&v) && !(v == "did" && noun_did) || perfect(v);
-        let number = NUMBERS.contains(&w[i].trim_end_matches("e1")) && !NUMBERS.contains(&w[i + 1].as_str()) && w[i + 1] != "?o";
         let next_w = w[i + 1].trim_end_matches('1');
+        let keep_num_ez = KEEP_EZ_NEXT.contains(&next_w) || (i > 0 && KEEP_EZ_PREV.contains(&w[i - 1].trim_end_matches('1')));
+        let number = !keep_num_ez && NUMBERS.contains(&w[i].trim_end_matches("e1")) && !NUMBERS.contains(&w[i + 1].as_str()) && w[i + 1] != "?o";
         if (VERBS.contains(&next_w) || verb(next_w) || number) && w[i].ends_with("e1") && (w[i].chars().count() > 3 || number) {
             let base = &w[i][..w[i].len() - 2];
             let base = if base.ends_with('y') && base[..base.len() - 1].ends_with(['A', 'u', 'o', 'i', 'e']) { &base[..base.len() - 1] } else { base };
@@ -545,7 +555,7 @@ const GENERAL_LEXICON: &[(&str, &str)] = &[
     ("مصلی", "mosallA"), ("مرودشت", "marvdaSt"), ("شهرری", "Sahre rey"), ("شهر ری", "Sahre rey"), ("والامقام", "vAlAmaqAm"),
     ("دیون", "doyun"), ("هامبورگ", "hAmburg"), ("زیمنس", "zimens"), ("وبر", "veber"), ("لیبل", "leybel"), ("تیمم", "tayammom"),
     ("ازن", "?ozon"), ("بهموقع", "bemoqe?"), ("به‌موقع", "bemoqe?"), ("عبارتاند", "?ebAratand"), ("عبارت‌اند", "?ebAratand"),
-    ("مردد", "moraddad"), ("سهیلی", "sohayli"), ("سهیلا", "soheylA"), ("امثالهم", "?amsAlehem"), ("نهجالبلاغه", "nahjolbalAqe"),
+    ("مردد", "moraddad"), ("سهیلی", "sohayli"), ("سهیلا", "soheylA"), ("امثالهم", "?amsAlohom"), ("نهجالبلاغه", "nahjolbalAqe"),
     ("نهج‌البلاغه", "nahjolbalAqe"), ("اینشتین", "?inSteyn"),
     ("مبداء", "mabda?"), ("میلر", "miler"), ("مشاع", "moSA?"), ("تیمملی", "time melli"), ("پلیر", "pleyer"), ("مفتح", "mofatteh"),
     ("مفسد", "mofsed"), ("لوپز", "lopez"), ("کوانتوم", "kuAntom"), ("بیوقفه", "bivaqfe"), ("بی‌وقفه", "bivaqfe"), ("مجد", "majd"),
@@ -830,8 +840,8 @@ const GENERAL_LEXICON: &[(&str, &str)] = &[
     ("خرد می‌کند", "xord mikonad"),
     ("خرده‌فرهنگ", "xordefarhang"),
     ("خرده فرهنگ", "xordefarhang"),
-    ("خرده‌بورژوازی", "xordebur;vAzi"),
-    ("خرده بورژوازی", "xordebur;vAzi"),
+    ("خرده‌بورژوازی", "xordebor;uvAzi"),
+    ("خرده بورژوازی", "xordebor;uvAzi"),
     ("خرده‌فروشی", "xordeforuSi"),
     ("خرده فروشی", "xordeforuSi"),
     ("خرده‌فروش", "xordeforuS"),
@@ -1386,10 +1396,16 @@ const RUST_LEXICON: &[(&str, &str)] = &[
     ("قهقهه\u{200c}ی", "qahqaheye"),
     ("قبول نکنید", "qabul nakonid"),
     ("در می\u{200c}برید", "dar mibarid"),
-    ("حقه باز", "hoqe bAz"),
-    ("حقه\u{200c}باز", "hoqe bAz"),
-    ("آی حقه باز", "?Ay hoqe bAz"),
-    ("آی حقه\u{200c}باز", "?Ay hoqe bAz"),
+    ("حقه باز", "hoqqe bAz"),
+    ("حقه\u{200c}باز", "hoqqe bAz"),
+    ("آی حقه باز", "?Ay hoqqe bAz"),
+    ("آی حقه\u{200c}باز", "?Ay hoqqe bAz"),
+    ("دور تا دور", "dor tA dore1"),
+    ("به\u{200c}آسانی", "be?AsAni"),
+    ("شگفت\u{200c}انگیز", "Segeft?angiz"),
+    ("مسؤلیت\u{200c}پذیری", "mas?uliyatpaziri"),
+    ("مسئولیت\u{200c}پذیری", "mas?uliyatpaziri"),
+    ("قصه\u{200c}ای", "qesse?i"),
     ("تو کارت", "tu kArat"),
     ("شلپی", "Solopi"),
     ("بکشیمش", "bekoSimaS"),
@@ -2277,10 +2293,11 @@ pub struct LexiconG2P {
 }
 
 fn ipa_dictionary_key(word: &str) -> String {
-    word.chars().filter_map(|ch| match ch {
+    let trimmed = word.trim().trim_matches(|c: char| "«»()[]{}،؛:.!?؟\"'-–—".contains(c));
+    trimmed.chars().filter_map(|ch| match ch {
         'ي' | 'ى' => Some('ی'),
         'ك' => Some('ک'),
-        '\u{200c}' | '\u{0640}' => None,
+        '\u{200c}' | '\u{0640}' | '\u{064b}'..='\u{0655}' | '\u{0670}' => None,
         ch => Some(ch),
     }).collect()
 }
@@ -2601,14 +2618,30 @@ impl LexiconG2P {
         if let Some(p) = self.plain.lock().unwrap().get(spelling) {
             return Ok(p.clone());
         }
-        let p = self.phonemise_marked(&repair_default(spelling), true)?;
+        let cleaned = repair_default(spelling);
+        let explicit_ezafe = cleaned.ends_with(['\u{0650}', '\u{0654}']) || cleaned.ends_with("\u{200c}ی");
+        let p = if !cleaned.contains(' ')
+            && let Some((_, ph)) = builtin_lexicon_entries().iter().find(|(w, _)| *w == cleaned)
+        {
+            if explicit_ezafe { ph.clone() } else { ph.trim_end_matches('1').to_string() }
+        } else {
+            let raw = self.phonemise_marked(&cleaned, explicit_ezafe)?;
+            if explicit_ezafe { raw } else { raw.trim_end_matches('1').to_string() }
+        };
         self.plain.lock().unwrap().insert(spelling.to_string(), p.clone());
         Ok(p)
     }
 
     pub fn set_lexicon(&self, user: &[(String, String)]) {
-        let mut sorted_user: Vec<(String, String)> = user.to_vec();
-        sorted_user.sort();
+        // Normalize keys first so Arabic/Persian duplicates resolve deterministically (newer/normalized wins).
+        let mut norm_map: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+        for (w, s) in user {
+            let clean_w = repair_default(w.trim().trim_matches(|c: char| "«»()[]{}،؛:.!?؟\"'-–—".contains(c)));
+            if !clean_w.is_empty() {
+                norm_map.insert(clean_w, s.clone());
+            }
+        }
+        let sorted_user: Vec<(String, String)> = norm_map.into_iter().collect();
         {
             let last = self.last_user.lock().unwrap();
             if last.as_deref() == Some(sorted_user.as_slice()) {
@@ -2617,22 +2650,20 @@ impl LexiconG2P {
         }
         let mut lex: Vec<(String, String)> = builtin_lexicon_entries().clone();
         let mut idx_by_word: HashMap<String, usize> = lex.iter().enumerate().map(|(i, (w, _))| (w.clone(), i)).collect();
-        for (w, s) in &sorted_user {
-            let clean_w = repair_default(w.trim().trim_matches(|c: char| "«»()[]{}،؛:.!?؟\"'-–—".contains(c)));
-            if clean_w.is_empty() {
-                continue;
-            }
-            let ph = mark_internal_ezafe(&clean_w, &self.spelling_phonemes(s).unwrap_or_default());
+        let user_explicit: std::collections::HashSet<String> = sorted_user.iter().map(|(w, _)| w.clone()).collect();
+        for (clean_w, s) in &sorted_user {
+            let ph = mark_internal_ezafe(clean_w, &self.spelling_phonemes(s).unwrap_or_default());
             if ph.is_empty() {
                 continue;
             }
-            if let Some(&idx) = idx_by_word.get(&clean_w) {
+            if let Some(&idx) = idx_by_word.get(clean_w) {
                 lex[idx].1 = ph.clone();
             } else {
                 idx_by_word.insert(clean_w.clone(), lex.len());
                 lex.push((clean_w.clone(), ph.clone()));
             }
-            // Auto-cover ezafe forms for user-taught single Persian words (unless user provided an explicit ezafe entry).
+            // Auto-cover ezafe forms for user-taught single Persian words, overwriting built-in ezafe
+            // entries unless the user explicitly taught that ezafe key themselves.
             let plain_single = !clean_w.contains(' ')
                 && !clean_w.ends_with(['\u{0650}', '\u{0654}'])
                 && !clean_w.ends_with("\u{200c}ی")
@@ -2641,6 +2672,9 @@ impl LexiconG2P {
                 let mut variants: Vec<(String, String)> = Vec::new();
                 if clean_w.ends_with('ه') {
                     let eph = if ph.ends_with('e') { format!("{ph}ye") } else { format!("{ph}e") };
+                    if ph.ends_with('h') {
+                        variants.push((format!("{clean_w}\u{0650}"), eph.clone()));
+                    }
                     variants.push((format!("{clean_w}\u{200c}ی"), eph.clone()));
                     variants.push((format!("{clean_w}\u{0654}"), eph));
                 } else if clean_w.ends_with(['ا', 'و']) {
@@ -2654,7 +2688,12 @@ impl LexiconG2P {
                     variants.push((format!("{clean_w}\u{0650}"), ph.clone()));
                 }
                 for (ew, eph) in variants {
-                    if !idx_by_word.contains_key(&ew) {
+                    if user_explicit.contains(&ew) {
+                        continue;
+                    }
+                    if let Some(&idx) = idx_by_word.get(&ew) {
+                        lex[idx].1 = eph;
+                    } else {
                         idx_by_word.insert(ew.clone(), lex.len());
                         lex.push((ew, eph));
                     }
@@ -2681,10 +2720,19 @@ impl LexiconG2P {
         *self.last_user.lock().unwrap_or_else(|e| e.into_inner()) = Some(sorted_user);
     }
 
-    /// Whether the user has set this word's sound
+    /// Whether the user has set this word's sound (including auto-generated ezafe variants and words in user-taught phrases)
     pub(crate) fn taught(&self, word: &str) -> bool {
-        self.last_user.lock().unwrap().iter().flatten()
-            .any(|(w, _)| repair_default(w.trim().trim_matches(|c: char| "«»()[]{}،؛:.!?؟\"'-–—".contains(c))) == word)
+        fn base_of(s: &str) -> &str {
+            let s = s.trim_end_matches(['\u{0650}', '\u{0654}']);
+            s.strip_suffix("\u{200c}ی").unwrap_or(s)
+        }
+        let wb = base_of(word);
+        self.last_user.lock().unwrap().iter().flatten().any(|(w, _)| {
+            let clean = repair_default(w.trim().trim_matches(|c: char| "«»()[]{}،؛:.!?؟\"'-–—".contains(c)));
+            clean == word
+                || (!clean.contains(' ') && base_of(&clean) == wb && !wb.is_empty())
+                || (clean.contains(' ') && clean.split_whitespace().any(|part| part == word || base_of(part) == wb))
+        })
     }
 
     pub fn phonemise(&self, text: &str, keep_ezafe: bool) -> R {
@@ -2703,7 +2751,7 @@ impl LexiconG2P {
     }
 
     fn phonemise_uncached(&self, text: &str, keep_ezafe: bool) -> R {
-        let text_norm = translate_map(text, YEH_KAF);
+        let text_norm = translate_map(&translate_map(text, YEH_KAF), HEH).replace('\u{0640}', "");
         let mut text = sub(r"ق\.\s?م\.?", "قبل از میلاد", &text_norm);
         text = sub(r"(?<![\w\u200c])نوار‌پیچ(?![\w\u200c])", "نوارپیچ", &text);
         // PDF text can use an Arabic yeh, a presentation form, or an extra half-space.
@@ -2816,13 +2864,14 @@ impl LexiconG2P {
                 for c in re.captures_iter(text.as_str()).flatten() {
                     let m = c.get(0).unwrap();
                     let ph = lex.0.iter().find(|x| x.0 == c[1]).map(|x| x.1.clone()).unwrap_or_default();
-                    // «ترس برش داشت», «خرد کردن»: another word than the list's, and `readings` knows it by its neighbours
-                    if &c[1] == "برش" && ph == "boreS" && search(r"((ترس|فکر|خیال|شک|زود|دور و|سر و) برش$)", &text[..m.end()])
+                    // «ترس برش داشت», «خرد کردن»: another word than the list's, and `readings` knows it by its neighbours (unless user explicitly taught it)
+                    if !self.taught(&c[1]) && (
+                        &c[1] == "برش" && ph == "boreS" && search(r"((ترس|فکر|خیال|شک|زود|دور و|سر و) برش$)", &text[..m.end()])
                         || &c[1] == "برش" && ph == "boreS" && search(r"^برش (گرد|برگرد|برمی|داشت|دار|می.?دار|می.?داشت|نگرد|آورد|گفت|خرید|فرست|گذاشت|داد|بده|برد|ساخت|نوشت|پخت|دوخت|گرفت|انداخت|کشید|یک|یه)", &text[m.start()..])
-                        || matches!(&c[1], "تو این" | "تو آن" | "تو فکر") && !self.taught(&c[1]) && crate::readings::you(&text[..m.start()], &text[m.start() + "تو ".len()..])
+                        || matches!(&c[1], "تو این" | "تو آن" | "تو فکر") && crate::readings::you(&text[..m.start()], &text[m.start() + "تو ".len()..])
                         || &c[1] == "خرد" && ph == "xerad" && search(r"^خرد ((می.?|ن|نمی.?)?(کن|کرد|شد|شو)|و (خمیر|خاکشیر|خاکستر|خراب))", &text[m.start()..])
-                        || &c[1] == "خواهی" && !self.taught("خواهی") && search(r"(?<![آ-ی\u200c])ن?می\s+$", &text[..m.start()])
-                    {
+                        || &c[1] == "خواهی" && search(r"(?<![آ-ی\u200c])ن?می\s+$", &text[..m.start()])
+                    ) {
                         continue;
                     }
                     // the list has one reading, the sentence may ask for the other («جرم زمین» jerm); what the user taught stays
@@ -2855,7 +2904,10 @@ impl LexiconG2P {
         }
         if found.is_empty() {
             let ph = self.phonemise_marked(&text, keep_ezafe)?;
-            return Ok(if keep_ezafe && mode_is_farsi() { crate::readings::dates(crate::readings::ezafe::settle(&text, crate::readings::once(&text, ph))) } else { ph });
+            return Ok(if keep_ezafe && mode_is_farsi() {
+                let taught = |w: &str| self.taught(w);
+                crate::readings::dates(crate::readings::ezafe::settle(&text, crate::readings::once(&text, ph), &taught), &taught)
+            } else { ph });
         }
         found.sort();
         let mut parts: Vec<String> = Vec::new();
@@ -2923,7 +2975,10 @@ impl LexiconG2P {
         }
         let ph = parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
         // each piece was read without its neighbours: «مثل» is listed, and «مشک» after it saw no hair
-        let ph = if mode_is_farsi() { crate::readings::dates(crate::readings::ezafe::settle(&text, crate::readings::whole(&text, crate::readings::once(&text, ph), &|w| self.taught(w)))) } else { ph };
+        let ph = if mode_is_farsi() {
+            let taught = |w: &str| self.taught(w);
+            crate::readings::dates(crate::readings::ezafe::settle(&text, crate::readings::whole(&text, crate::readings::once(&text, ph), &taught), &taught), &taught)
+        } else { ph };
         Ok(if keep_ezafe { ph } else { ph.replace('1', "") })
     }
 
@@ -3516,7 +3571,7 @@ mod tests {
         assert_eq!(g2p.phonemise("روی من بتابد", false).unwrap(), "ruye man betAbad");
         assert_eq!(g2p.phonemise("قورتتان بدهم", false).unwrap(), "qurtetAn bedaham");
         assert_eq!(g2p.phonemise("همه‌تان را می‌کشم", false).unwrap(), "hametAn rA mikoSam");
-        assert_eq!(g2p.phonemise("آی حقه باز", false).unwrap(), "?Ay hoqe bAz");
+        assert_eq!(g2p.phonemise("آی حقه باز", false).unwrap(), "?Ay hoqqe bAz");
         assert_eq!(g2p.phonemise("خوب کاری ست", false).unwrap(), "xub kAri ?ast");
         assert_eq!(g2p.phonemise("ماهیخوار را بکشم", false).unwrap(), "mAhixAr rA bekoSam");
         assert_eq!(g2p.phonemise("ماهیخوار را بکشی", false).unwrap(), "mAhixAr rA bekoSi");

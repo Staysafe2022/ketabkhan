@@ -40,14 +40,15 @@ internal object FarsiPdf {
     @Throws(IOException::class)
     fun write(ctx: Context, recs: ByteArray, out: OutputStream) {
         val font = loadFont(ctx)
-        val title = paint(font, 18f, INK)
-        val small = paint(font, 9f, GREY)
-        val text = paint(font, 12f, INK)
+        val title = paint(font, 18f, INK, 700)
+        val small = paint(font, 9f, GREY, 400)
+        val text = paint(font, 12f, INK, 400)
         val pdf = PdfDocument()
         try {
             val p = Pages(pdf, small)
             var i = 0
             while (i < recs.size && p.number < 20000) {
+                if (Server.isLocked()) throw IOException("locked")
                 var j = i
                 while (j < recs.size && recs[j] != 0x1E.toByte()) j++
                 if (j > i + 1) {
@@ -60,17 +61,23 @@ internal object FarsiPdf {
                         .setAlignment(if (kind == 'T' || kind == 'S') Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
                         .setTextDirection(TextDirectionHeuristics.RTL)
                         .setLineSpacing(0f, 1.4f)
-                        .setIncludePad(false)
+                        .setIncludePad(true)
                         .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
                         .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
                         .setJustificationMode(if (kind == 'P') Layout.JUSTIFICATION_MODE_INTER_WORD else Layout.JUSTIFICATION_MODE_NONE)
                         .build()
-                    if (p.page != null && p.y > TOP) p.y += before
+                    // Avoid orphan page headings at the very bottom of a PDF page.
+                    if (kind == 'H' && p.page != null && BOTTOM - (p.y + before) < 84f) {
+                        p.startFreshPage()
+                    } else if (p.page != null && p.y > TOP) {
+                        p.y += before
+                    }
                     p.draw(l)
                     p.y += after
                 }
                 i = j + 1
             }
+            if (Server.isLocked()) throw IOException("locked")
             p.finishPage()
             pdf.writeTo(out)
         } finally {
@@ -78,11 +85,11 @@ internal object FarsiPdf {
         }
     }
 
-    private fun paint(font: Typeface, size: Float, ink: Int): TextPaint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+    private fun paint(font: Typeface, size: Float, ink: Int, weight: Int): TextPaint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
         typeface = font
         textSize = size
         color = ink
-        setFontVariationSettings("'wght' 400") // (Vazirmatn's regular weight, if it is the variable font)
+        setFontVariationSettings("'wght' $weight")
     }
 
     /** The pages being filled: the open page and how far down it is. */
@@ -90,6 +97,8 @@ internal object FarsiPdf {
         var page: PdfDocument.Page? = null
         var number = 0
         var y = 0f
+
+        fun startFreshPage() = newPage()
 
         private fun newPage() {
             finishPage()
@@ -119,7 +128,7 @@ internal object FarsiPdf {
                 val height = l.getLineBottom(last - 1) - top
                 val c = page!!.canvas
                 c.save()
-                c.clipRect(LEFT, y, LEFT + WIDTH, y + height)
+                c.clipRect(LEFT, y - 4f, LEFT + WIDTH, y + height + 6f)
                 c.translate(LEFT, y - top)
                 l.draw(c)
                 c.restore()

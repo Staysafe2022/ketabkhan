@@ -55,7 +55,7 @@ jobs:
           export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang++"
           export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android26-clang"
-          export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$PWD=/khana"$'\x1f'"--remap-path-prefix=$HOME/.cargo=/cargo"$'\x1f'"--remap-path-prefix=$HOME/.rustup=/rustup"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,relro"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,now"
+          export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"$'\x1f'"--remap-path-prefix=$PWD=/khana"$'\x1f'"--remap-path-prefix=$HOME/.cargo=/cargo"$'\x1f'"--remap-path-prefix=$HOME/.rustup=/rustup"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,relro"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,now"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,max-page-size=16384"$'\x1f'"-C"$'\x1f'"link-arg=-Wl,-z,common-page-size=16384"
           mkdir -p android/build/jniLibs/arm64-v8a
           # Generate a link-time ELF stub for libvosk.so (ABI-identical DT_NEEDED + PLT entries;
           # the real zero-telemetry libvosk.so is packaged into the APK at packaging time).
@@ -92,6 +92,12 @@ jobs:
           cargo rustc --locked --release --lib --target aarch64-linux-android --crate-type cdylib
           mkdir -p dist/android-arm64/jniLibs/arm64-v8a
           "$NDK_BIN/llvm-strip" --strip-unneeded -o dist/android-arm64/jniLibs/arm64-v8a/libkhana.so target/aarch64-linux-android/release/libkhana.so
+          BAD_ALIGN=$("$NDK_BIN/llvm-readelf" -lW dist/android-arm64/jniLibs/arm64-v8a/libkhana.so | awk '$1 == "LOAD" && $NF != "0x4000" { print }')
+          if [ -n "$BAD_ALIGN" ]; then
+            echo "error: libkhana.so does not have 16 KB (0x4000) LOAD alignment:" >&2
+            echo "$BAD_ALIGN" >&2
+            exit 1
+          fi
           if LC_ALL=C grep -q -a "$HOME" dist/android-arm64/jniLibs/arm64-v8a/libkhana.so; then
             echo "Build host path leaked into libkhana.so" >&2
             exit 1
@@ -178,7 +184,9 @@ jobs:
 
       - name: Build Rust binary
         shell: pwsh
-        run: cargo build --locked --release --bin khana --bin khana-cli
+        run: |
+          $env:RUSTFLAGS = "--remap-path-prefix=$($env:USERPROFILE)=/build --remap-path-prefix=$((Get-Location).Path)=/khana"
+          cargo build --locked --release --bin khana --bin khana-cli
 
       - name: Verify MSVC binary protections (ASLR, NX, CFG, CET)
         shell: pwsh
@@ -267,7 +275,7 @@ jobs:
 
       - name: Build Rust binary
         run: |
-          export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$PWD=/khana"$'\x1f'"--remap-path-prefix=$HOME/.cargo=/cargo"$'\x1f'"--remap-path-prefix=$HOME/.rustup=/rustup"
+          export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"$'\x1f'"--remap-path-prefix=$PWD=/khana"$'\x1f'"--remap-path-prefix=$HOME/.cargo=/cargo"$'\x1f'"--remap-path-prefix=$HOME/.rustup=/rustup"
           cargo build --locked --release --bin khana --bin khana-ocr
 
       - name: Package macOS ${{ matrix.edition }} DMG
@@ -277,6 +285,16 @@ jobs:
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks" "$APP/Contents/XPCServices/local.khana.reader.rust.ocr.xpc/Contents/MacOS" dist/stage
           cp target/release/khana "$APP/Contents/MacOS/KhanaReaderRust"
           cp target/release/khana-ocr "$APP/Contents/XPCServices/local.khana.reader.rust.ocr.xpc/Contents/MacOS/khana-ocr"
+          # Strip any external Cargo/build LC_RPATH entries so only @executable_path/../Frameworks stays.
+          for bin in "$APP/Contents/MacOS/KhanaReaderRust" "$APP/Contents/XPCServices/local.khana.reader.rust.ocr.xpc/Contents/MacOS/khana-ocr"; do
+            for rp in $(otool -l "$bin" | awk '/cmd LC_RPATH/{f=1} f && /path /{print $2; f=0}'); do
+              case "$rp" in
+                @executable_path/*|@loader_path/*) ;;
+                *) install_name_tool -delete_rpath "$rp" "$bin" ;;
+              esac
+            done
+          done
+          bash tools/check_engines.sh vendor/lib/*.dylib
           cp packaging/OcrXpc-Info.plist "$APP/Contents/XPCServices/local.khana.reader.rust.ocr.xpc/Contents/Info.plist"
           cp packaging/Info.plist "$APP/Contents/"
           cp packaging/AppIcon.icns "$APP/Contents/Resources/"

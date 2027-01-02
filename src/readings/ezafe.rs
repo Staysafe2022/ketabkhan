@@ -119,7 +119,7 @@ fn asked(key: &[String], i: usize) -> bool {
 }
 
 /// `ph` (one sound for each word of `text`, «1» after an ezafe) without the ezafes that cannot be
-pub(crate) fn settle(text: &str, ph: String) -> String {
+pub(crate) fn settle(text: &str, ph: String, skip: &dyn Fn(&str) -> bool) -> String {
     // «۳٫۵»: the point of a decimal is joined to nothing (its figures are one word of the text and several sounds, so the
     // words below are not counted out for such a sentence)
     let c: Vec<char> = text.chars().collect();
@@ -176,6 +176,9 @@ pub(crate) fn settle(text: &str, ph: String) -> String {
         }
     }
     for i in 0..words.len() {
+        if skip(&key[i]) || skip(words[i]) {
+            continue;
+        }
         // (nothing is joined over a full stop or a comma: «تو خارج شده است.», «توی کیسه اش بروی.»)
         let shut = (dashed[i] || words[i].trim_end_matches(['»', '«', ')', '"']).ends_with(['،', '؛', '.', '!', '؟', ',', ';', '?'])) && related(&key[i], &pw[i], 0.6);
         // («گربهی سیاه»: an old file that lost the half-space; the «-e» is written)
@@ -466,7 +469,7 @@ mod tests {
     use super::*;
 
     fn read(text: &str, ph: &str, want: &str) {
-        assert_eq!(settle(text, ph.to_string()), want, "{text}");
+        assert_eq!(settle(text, ph.to_string(), &|_| false), want, "{text}");
     }
 
     #[test]

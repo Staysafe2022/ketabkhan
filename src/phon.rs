@@ -235,8 +235,12 @@ pub fn is_plain_finglish_spelling(spelling: &str) -> bool {
         let mut cs = w.chars();
         cs.next().is_some_and(|c| c.is_ascii_uppercase()) && cs.clone().count() >= 1 && cs.all(|c| !c.is_ascii_uppercase())
     };
+    let all_upper = |w: &str| {
+        let letters: Vec<char> = w.chars().filter(|c| c.is_ascii_alphabetic()).collect();
+        letters.len() >= 2 && letters.iter().all(|c| c.is_ascii_uppercase())
+    };
     let has_parsigo_caps = split_ws(s).iter().any(|w| {
-        !title(w) && w.chars().any(|c| matches!(c, 'A' | 'S' | 'C' | '?' | ';'))
+        !title(w) && !all_upper(w) && w.chars().any(|c| matches!(c, 'A' | 'S' | 'C' | '?' | ';'))
     });
     has_alpha && all_latin && !has_parsigo_caps
 }
@@ -345,8 +349,9 @@ pub fn finglish_word_to_phonemes(raw: &str) -> String {
     if let Some((_, ph)) = COMMON.iter().find(|(k, _)| *k == w.as_str()) {
         return (*ph).to_string();
     }
+    let keep_final_h = matches!(w.as_str(), "zereh" | "bedeh" | "fateh" | "motavajjeh" | "movajjeh" | "gereh" | "shobheh" | "tanbeh" | "tarfeh" | "movalleh" | "mostakreh");
     let w = match w.strip_suffix("eh") {
-        Some(stem) if stem.len() >= 2 => format!("{stem}e"),
+        Some(stem) if stem.len() >= 2 && !keep_final_h => format!("{stem}e"),
         _ => w,
     };
     let b: Vec<char> = w.chars().collect();
@@ -543,6 +548,16 @@ pub fn apply_user_marks(marked_word: &str, base_ph: &str) -> String {
             continue;
         }
         if *ch == 'ه' && want_hamza && idx + 1 == total_letters {
+            if base_ph.ends_with('h') {
+                while p < ph_chars.len() {
+                    out.push(ph_chars[p]);
+                    p += 1;
+                }
+                if !out.ends_with('e') {
+                    out.push('e');
+                }
+                continue;
+            }
             while p < ph_chars.len() {
                 p += 1;
             }
